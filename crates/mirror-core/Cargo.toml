@@ -1,0 +1,52 @@
+[package]
+name = "mirror-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Núcleo de Slipcast: identidad, emparejamiento y conexión. Igual en el PC y en el celular"
+
+[dependencies]
+mirror-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+crossbeam-channel.workspace = true
+str0m.workspace = true
+polling.workspace = true
+# Con «all», pedir el puerto en exclusiva en Windows.
+socket2 = { workspace = true, features = ["all"] }
+# Dirección local de cada datagrama y envíos por lotes, iguales en Windows y Android.
+quinn-udp = { version = "0.6", default-features = false }
+if-addrs = "0.16"
+igd-next.workspace = true
+rustls.workspace = true
+sha2.workspace = true
+hkdf.workspace = true
+chacha20poly1305.workspace = true
+ed25519-dalek.workspace = true
+spake2.workspace = true
+rand_core.workspace = true
+getrandom.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+base64.workspace = true
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Media",
+    "Win32_System_IO",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

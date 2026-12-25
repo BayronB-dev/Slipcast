@@ -1,0 +1,2 @@
+# Lo genera `npm run check` a partir de wrangler.jsonc
+worker-configuration.d.ts

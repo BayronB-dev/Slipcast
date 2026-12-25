@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Un trozo de la pared de la que cuelga todo lo demás. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@dimen/quick_esquina" />
+    <gradient
+        android:angle="315"
+        android:centerColor="@color/mesa"
+        android:endColor="@color/mesa4"
+        android:startColor="@color/mesa1" />
+</shape>

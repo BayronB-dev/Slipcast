@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sin tipos de evento ni lectura de ventanas: solo toca y escribe. El editor existe desde Android 13;
+     las versiones anteriores ignoran ese indicador. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagInputMethodEditor"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/accesibilidad_descripcion"
+    android:notificationTimeout="100"
+    android:summary="@string/accesibilidad_resumen"
+    tools:targetApi="tiramisu" />

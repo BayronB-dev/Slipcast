@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Los de design/tokens.json, para lo que se ve antes de que Compose dibuje. Lo comprueba ColoresTest. -->
+    <color name="mesa">#F4EBF3</color>
+    <color name="mesa1">#FFF6E6</color>
+    <color name="mesa4">#D5E3F8</color>
+</resources>

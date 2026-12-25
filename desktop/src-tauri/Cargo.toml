@@ -1,0 +1,68 @@
+[package]
+name = "mirror-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.94"
+license.workspace = true
+publish.workspace = true
+description = "Ventana, bandeja y visor del celular en el PC. Sin privilegios: todo lo pide al servicio"
+
+[lib]
+name = "mirror_desktop"
+
+[[bin]]
+name = "Slipcast"
+path = "src/main.rs"
+
+[features]
+# Con esto la app lleva la página dentro. `tauri dev` lo quita para leerla del servidor de Vite.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+# Así la deja `tauri build` cada vez que empaqueta.
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+mirror-proto.workspace = true
+mirror-cable = { path = "../../crates/mirror-cable" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+crossbeam-channel.workspace = true
+getrandom.workspace = true
+base64.workspace = true
+tauri = { version = "2.13.1", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-window-state = "2.5.1"
+tauri-plugin-notification = "2.8.1"
+# Solo el lado servidor del saludo: el video del celular llega a la página por 127.0.0.1.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# Diálogo de Windows para elegir archivos.
+rfd = { version = "0.18", default-features = false }
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_IO",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+tauri = { version = "2.13.1", features = ["test"] }

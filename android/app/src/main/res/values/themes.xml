@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Mientras arranca se ve la misma pared que después. Android 12 solo admite un color. -->
+    <style name="Theme.Mirror" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/pared</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/mesa</item>
+    </style>
+
+    <!-- Durante una sesión solo existe la imagen del PC. -->
+    <style name="Theme.Mirror.Sesion" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <style name="Theme.Mirror.Invisible" parent="android:Theme.Translucent.NoTitleBar" />
+</resources>

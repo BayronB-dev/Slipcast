@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Al mantener pulsado el icono. Van fijos: así no hay que mantener nada al día. El identificador de la app lo pone
+    build.gradle.kts, porque Android lee estas órdenes con sus propios recursos y no entendería un @string.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/quick_atajo_entrar"
+        android:shortcutId="entrar"
+        android:shortcutLongLabel="@string/quick_entrar_largo"
+        android:shortcutShortLabel="@string/entrar">
+        <intent
+            android:action="dev.mirror.ENTRAR"
+            android:targetClass="dev.mirror.app.quick.QuickActivity"
+            android:targetPackage="${applicationId}" />
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/quick_atajo_despertar"
+        android:shortcutId="despertar"
+        android:shortcutLongLabel="@string/quick_despertar_largo"
+        android:shortcutShortLabel="@string/despertar">
+        <intent
+            android:action="dev.mirror.ENCENDER"
+            android:targetClass="dev.mirror.app.quick.QuickActivity"
+            android:targetPackage="${applicationId}" />
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/quick_atajo_bloquear"
+        android:shortcutId="bloquear"
+        android:shortcutLongLabel="@string/quick_bloquear_largo"
+        android:shortcutShortLabel="@string/bloquear">
+        <intent
+            android:action="dev.mirror.BLOQUEAR"
+            android:targetClass="dev.mirror.app.quick.QuickActivity"
+            android:targetPackage="${applicationId}" />
+    </shortcut>
+</shortcuts>

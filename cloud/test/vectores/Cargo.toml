@@ -1,0 +1,17 @@
+# Genera ../vectores.json a partir de los tipos reales de mirror-proto, para que
+# las pruebas del servidor fallen si el contrato cambia. Desde esta carpeta:
+#   cargo run -q > ../vectores.json
+[package]
+name = "vectores"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+mirror-proto = { path = "../../../crates/mirror-proto" }
+base64 = "0.22"
+ed25519-dalek = "2"
+serde_json = "1"
+serde = "1"

@@ -1,0 +1,19 @@
+[package]
+name = "mirror-proto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Contratos de Slipcast: mensajes entre equipos y entre procesos"
+
+[dependencies]
+serde.workspace = true
+serde_bytes.workspace = true
+postcard.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

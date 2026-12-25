@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El icono de la app de un solo color: las mismas dos figuras, con el celular recortado sobre el monitor. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M72,38.9V34.8a5,5 0 0 0,-5 -5H33.8a5,5 0 0 0,-5 5V57.2a5,5 0 0 0,5 5H57.3a2.5,2.5 0 0 1,0 5H32.3a8.5,8.5 0 0 1,-8.5 -8.5V33.3a8.5,8.5 0 0 1,8.5 -8.5H68.5a8.5,8.5 0 0 1,8.5 8.5V38.9a2.5,2.5 0 0 1,-5 0z" />
+    <path
+        android:pathData="M35.4,44c0.9,-5.6 5.3,-5.6 6.2,0M52.2,44c0.9,-5.6 5.3,-5.6 6.2,0"
+        android:strokeWidth="2.6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43.3,46.4H50.5a0.6,0.6 0 0 1,0.6 0.7a4.3,4.3 0 0 1,-8.4 0a0.6,0.6 0 0 1,0.6 -0.7z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M66.4,43.8H76.5a4,4 0 0 1,4 4V71.5a4,4 0 0 1,-2.6 3.7V77a1.4,1.4 0 0 1,-1.4 1.4H74.4a1.4,1.4 0 0 1,-1.4 -1.4V75.5H69.9V77a1.4,1.4 0 0 1,-1.4 1.4H66.4a1.4,1.4 0 0 1,-1.4 -1.4V75.2a4,4 0 0 1,-2.6 -3.7V47.8a4,4 0 0 1,4 -4zM68.4,54.6a1.35,1.75 0 0 0,0 3.5a1.35,1.75 0 0 0,0 -3.5zM74.5,54.6a1.35,1.75 0 0 0,0 3.5a1.35,1.75 0 0 0,0 -3.5zM69.4,60.2a2.1,2.1 0 0 0,4.1 0z" />
+</vector>

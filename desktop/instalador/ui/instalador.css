@@ -1,0 +1,149 @@
+/* La ventana del instalador, de 440 x 560. Lo común sale de estilo/base.css. */
+
+/* Cuánto color tiene el PC: 0 es barro sin pintar y 1, Slipcast instalado. */
+@property --pintado {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+html { height: 100%; scrollbar-width: thin; scrollbar-color: var(--linea) transparent; }
+
+body {
+  display: grid;
+  grid-template: 1fr auto auto auto / minmax(0, 1fr);
+  /* Todo cabe en la ventana. Si la letra fuera más grande, crece y se desplaza. */
+  min-height: 100%;
+  padding: 8px 28px 28px;
+  overflow: hidden auto;
+}
+
+[hidden] { display: none !important; }
+
+.escena {
+  container-type: size;
+  position: relative;
+  min-height: 0;
+  --pintado: 0;
+  transition: --pintado 450ms linear;
+}
+/* Al abrir la ventana, el PC ya está como tiene que estar. */
+[data-estado="inicio"] .escena { transition: none; }
+.escena > div, .escena img {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  height: 100%;
+  aspect-ratio: 1;
+  -webkit-user-drag: none;
+}
+
+/* La pintura sube desde la base: es el progreso. Son dos copias de la misma imagen, una en barro, para
+   que la cara no se desdoble al pasar por ella. El PC va del 5 al 94 % de su alto. */
+.pc {
+  --linea: calc(96cqh - var(--pintado) * 98cqh);
+  /* Una para las dos copias: donde se cruzan se sumarían dos. */
+  filter: drop-shadow(5px 9px 8px var(--sombreado));
+}
+.pc .color {
+  filter: url(#recorte);
+  mask: url(ola.svg) 0 var(--linea) / 200% 100% no-repeat;
+}
+.pc .barro {
+  filter: url(#barro);
+  /* Llega un poco más abajo que el color, para que en el cruce no se vea la pared. */
+  mask: linear-gradient(#000 calc(var(--linea) + 3cqh), transparent calc(var(--linea) + 6cqh));
+}
+[data-estado="trabajando"] .pc .color { animation: oleaje 2.4s steps(60) infinite; }
+@keyframes oleaje { to { mask-position-x: 100%; } }
+[data-estado="hecho"] .pc .color { animation: brinco 520ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+@keyframes brinco { 35% { transform: translateY(-16px); } 70% { transform: scale(1.02, 0.97); } }
+
+/* Al terminar de instalar, el PC hace sitio, llega el celular con su cable y se enchufa: es lo que
+   toca hacer ahora. La imagen de la pareja es esa misma escena, algo más grande que esta caja. El PC se
+   coloca justo donde está en ella y, cuando el enchufe encaja, una sustituye al otro sin que se note. */
+.pareja { scale: 1.3; filter: drop-shadow(3.2px 5.8px 5.1px var(--sombreado)); }
+.pareja img { filter: url(#recorte); }
+.escena:has(.pareja:not([hidden])) .pc { visibility: hidden; animation: hacerse-a-un-lado 620ms cubic-bezier(0.3, 1.2, 0.5, 1); }
+.pareja { animation: llegar 620ms cubic-bezier(0.5, 0, 0.8, 1), encajar 420ms 620ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+.pareja img { animation: sin-el-pc 620ms; }
+@keyframes hacerse-a-un-lado {
+  from { visibility: visible; }
+  70%, to { visibility: visible; translate: calc(-17.63% * 1.3) calc(-5.84% * 1.3); scale: calc(0.6411 * 1.3); }
+}
+@keyframes llegar { from, 25% { translate: 80% 0; } }
+@keyframes sin-el-pc { from, to { clip-path: polygon(62% 0, 100% 0, 100% 100%, 47% 100%, 47% 59%, 62% 59%); } }
+@keyframes encajar { 25% { translate: -7px 0; } 60% { translate: 2px 0; } }
+
+.texto { min-height: 130px; }
+.texto h1 { margin-bottom: 6px; }
+.texto > .nota { margin-top: 10px; }
+.texto .detalle { user-select: text; }
+
+/* Lo que va a cambiar en el PC, antes de pulsar el botón. La escena le cede el sitio. */
+.cambios {
+  display: grid;
+  gap: 9px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font: var(--t-nota);
+  color: var(--tinta-suave);
+}
+.cambios li {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  align-items: center;
+  gap: var(--e3);
+}
+.cambios b { color: var(--tinta); font-weight: 640; }
+.cambios img {
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(1.4px 2.6px 1.7px var(--sombreado));
+}
+[data-estado="inicio"]:has(.conservar:not([hidden])) .texto { min-height: 82px; }
+
+.conservar {
+  display: flex;
+  align-items: center;
+  gap: var(--e4);
+  padding: var(--e3) var(--e4);
+  cursor: pointer;
+}
+.conservar > span { flex: 1; }
+.conservar span span { display: block; }
+.conservar .pregunta { font-weight: 600; }
+.conservar .interruptor { flex: none; }
+
+.acciones {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 50px;
+  margin-top: 22px;
+}
+
+/* Mientras trabaja, del botón solo queda el hueco: no hay nada que pulsar. */
+.avance {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e3);
+  min-height: 50px;
+  padding: 0 var(--e5);
+  border-radius: calc(var(--d-boton) * 3.7);
+}
+.avance b { font-weight: 680; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Con la letra grande la ventana mide lo mismo y cabe la mitad: menos orilla, y los botones que no quepan, debajo. */
+@media (max-width: 380px) {
+  body { padding: 8px 16px 20px; }
+  .texto h1 { font-size: 24px; line-height: 28px; }
+  .texto, [data-estado="inicio"]:has(.conservar:not([hidden])) .texto { min-height: 0; }
+  .conservar { margin-top: var(--e3); padding: var(--e3); }
+  .acciones { flex-wrap: wrap; row-gap: var(--e1); }
+  .boton { height: auto; min-height: 50px; padding: 5px var(--e5); }
+  .avance { padding: var(--e1) var(--e4); }
+}

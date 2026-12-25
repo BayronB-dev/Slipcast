@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# La firma de la muestra vale solo si no cambia ni un byte.
+crates/mirror-setup/tests/aviso.* -text

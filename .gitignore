@@ -1,0 +1,35 @@
+# Compilaciones
+target/
+dist/
+build/
+.gradle/
+.kotlin/
+node_modules/
+*.apk
+*.aab
+*.so
+
+# Datos locales y secretos: nunca al repositorio
+*.p12
+*.jks
+*.keystore
+local.properties
+secretos.properties
+.dev.vars
+.wrangler/
+datos-prueba/
+
+# Editores
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Se regeneran con design/figuras/generar.py
+design/figuras/salida/
+
+# Los escribe la compilación
+desktop/src-tauri/gen/schemas/
+desktop/instalador/gen/schemas/
+android/app/src/main/assets/licencias.txt

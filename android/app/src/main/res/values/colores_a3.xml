@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Los mismos de design/tokens.json; el teclado no usa Compose. -->
+    <color name="teclado_tinta">#33315A</color>
+    <color name="teclado_tinta_suave">#5C597E</color>
+    <color name="aviso_acento">#F8A272</color>
+</resources>

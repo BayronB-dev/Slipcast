@@ -1,0 +1,154 @@
+# Guía visual de Slipcast
+
+Dos figuras de arcilla pulida colgadas de una pared clara: tu PC (azul) y tu celular (mandarina). Toda la app cuenta una sola cosa: cómo están y si se están tocando. Para verlo moverse: `design/muestras/arcilla-pulida.html`.
+
+## Principios
+
+1. **La escena manda.** Cada pantalla principal muestra a las figuras. Su cara es el estado; el texto de al lado lo confirma.
+2. **Todo es de la misma arcilla:** figuras, iconos y botones comparten material, luz y pared. Con volumen, lo que se toca; hundido, los surcos y los sitios vacíos; plano, los textos y los paneles.
+3. **Una sola luz**, arriba a la izquierda. Las imágenes ya la traen; `.arcilla` y `Modifier.arcilla` la respetan.
+4. **Lisa.** Sin huellas ni bordes irregulares: caras planas, cantos redondos, detalles en crema.
+5. **Un objeto viene de algún sitio y se va a algún sitio.** Nada aparece de la nada si puede llegar rodando, volando o creciendo.
+6. **Nada espera a una animación**, y en reposo no se mueve nada. Una ventana se abre con todo ya en su sitio: lo que entra animado, entra después.
+7. **Durante la sesión no hay interfaz.** La imagen ocupa todo y queda una pestaña en el borde.
+8. **El color nunca informa solo.** Siempre hay palabras.
+
+## El cable
+
+Lo que une a las dos figuras es un cable de arcilla: sale del celular y se enchufa en el PC. Es el elemento propio de Slipcast y dice cómo está la conexión:
+
+| Estado | Cable | Texto |
+|---|---|---|
+| Conectados en casa | grueso, menta, enchufado | Conexión directa en casa |
+| Conectados fuera | algo más fino y suelto | Conexión directa |
+| Por relé | fino y largo | Conexión por relé, algo más lenta |
+| Buscando | el enchufe tantea hacia el PC y vuelve | Buscando tu PC |
+| Interrumpida | el enchufe salta y cuelga gris | Se cortó. Volviendo a conectar |
+| El PC duerme | enchufado, flojo y gris: por ahí se le despierta | según el caso |
+| Sin conexión | cuelga junto al celular | según el caso |
+
+Cuando algo viaja de uno a otro, un bulto recorre el cable por dentro.
+
+## Figuras
+
+Se modelan en `design/figuras/generar.py` y se reparten con `design/figuras/exportar.py`. En la escena van por piezas (cuerpo, ojos, boca, mejillas, luz), que mueve el motor (`desktop/src/lib/stage/engine.ts` y `ui/escena/Motor.kt`); `design/escena.json` dice dónde va cada una y con qué muelles. En avisos pequeños se usa la figura entera.
+
+| Cara | Cuándo |
+|---|---|
+| despierto | encendido y disponible |
+| feliz | alguien lo está usando, o acaba de conectar |
+| dormido | apagado o suspendido |
+| despertando | encendiéndose o reiniciando |
+| ausente | no responde y no se sabe por qué |
+| preocupado | algo falla o falta un permiso |
+
+Con movimiento reducido cambian sin animación.
+
+## Pantallas del celular
+
+```
+ Inicio                      Unir                        Sesión (horizontal)
+┌──────────────────────┐   ┌──────────────────────┐   ┌────────────────────────────┐
+│ Slipcast            ⚙  │   │                      │   │                            │
+│                      │   │      [PC gris]       │   │      pantalla del PC      ┃│
+│      [PC]            │   │        enchufe que   │   │                           ┃│ ← pestaña
+│        ╲ cable       │   │        tantea        │   │                            │
+│      [celular]       │   │      [celular]       │   │ Esc Tab Ctrl Alt Win ← ↑ ↓ │ ← al pedir
+│                      │   │                      │   └────────────────────────────┘   el teclado
+│ PC de la sala        │   │ Une tu PC con tu     │
+│ Despierto, en casa   │   │ celular              │
+│                      │   │ Despacho-PC está en  │
+│ ╭──────────────────╮ │   │ tu red.              │
+│ │      Entrar      │ │   │ ╭──────────────────╮ │
+│ ╰──────────────────╯ │   │ │Unir con Despach…│ │
+│ Bloquear  Reiniciar  │   │ ╰──────────────────╯ │
+│ Apagar               │   │ Escanear el código   │
+└──────────────────────┘   │ Usar el cable USB    │
+                           └──────────────────────┘
+```
+
+- Alineación: la escena al centro; el nombre y el estado, a la izquierda bajo ella; el botón, a todo el ancho.
+- Con el PC apagado el botón es "Despertar", en mandarina. Con el PC ausente es "Reintentar".
+- Las acciones que acompañan van en fila, con su icono de arcilla y la palabra debajo.
+- **Unir** es la misma pantalla en la bienvenida y desde Ajustes, y toda la unión pasa en ella. Mientras busca, el PC está ausente y gris; cuando aparece en la red toma color, y el botón pasa a ser «Unir con» su nombre. El número son seis fichas que salen del celular. Al faltar el sí de Windows, el enchufe espera junto al PC.
+
+## Ventana del PC (880 × 580, mínimo 720 × 520)
+
+```
+┌───────────────────────────────────────────────────────────┐
+│                                                           │
+│        [celular]━━━━━━━━ cable ━━━━━━━━━[PC]              │
+│                                                           │
+│  moto g60                                                 │
+│  Conectado en casa, batería 82 %                          │
+│  ╭───────────────╮   Enviar archivo   Desconectar         │
+│  │  Ver celular  │                                        │
+│  ╰───────────────╯                                        │
+├───────────────────────────────────────────────────────────┤
+│  Añadir dispositivo   Ajustes                 Este PC: …  │
+└───────────────────────────────────────────────────────────┘
+```
+
+Sin ningún equipo unido, el inicio pide el cable: «Une tu PC con tu celular», **Preparar por cable** y, debajo, «Ya tiene Slipcast». «Añadir dispositivo» no sale hasta que haya uno.
+
+**Unir un celular.** El código manda: ocupa todo el alto, para leerlo desde un metro. A su lado, el PC del que sale y una sola cosa que hacer.
+
+```
+┌───────────────────────────────────────────────────────────┐
+│  ╭───────────────────────────╮                            │
+│  │                           │      [PC]                  │
+│  │                           │                            │
+│  │        código QR          ├─▷  enchufe que tantea      │
+│  │                           │                            │
+│  │                           │  “moto g(60)”              │
+│  │                           │  quiere unirse             │
+│  │                           │  Escribe el número que ves │
+│  │                           │  en él.                    │
+│  ╰───────────────────────────╯  [0][4][8]  [ ][ ][ ]      │
+├───────────────────────────────────────────────────────────┤
+│  ← Volver                      Este PC se llama Despach… │
+└───────────────────────────────────────────────────────────┘
+```
+
+- La ficha del código **sale del PC y vuelve a él**; deja un hueco en la pared. Al renovarse se da la vuelta una vez, en 300 ms, sin cuenta atrás. Lo que se está escribiendo no se entera.
+- Cada cuadro del código mide 10 px o más, también en la ventana más pequeña. Va con los menos cuadros posibles (29 × 29) y la corrección que quepa sin añadir ninguno.
+- **Las cifras** son fichas que caen en su hueco, de tres en tres, y el PC las sigue con la mirada. Si no eran, se sacuden y se caen; si eran, se hunden en la pared.
+- Cuando falta aceptar en Windows no hay ningún botón: desde la ventana no se puede, y no se insinúa.
+- Al unirse, el celular llega por delante, ocupa el sitio del código y se enchufa. Por cable ya estaba ahí, y en el inicio sigue enchufado: «Unidos».
+- Si hay un celular enchufado, «Preparar por cable» pasa a ser el botón principal.
+
+El visor del celular es una ventana aparte, sin marco pesado: la imagen con esquinas redondas y una columna fina de botones (Atrás, Inicio, Recientes, Teclado, Enviar archivo, Cerrar). Con el celular tumbado los botones se aplanan hasta caber todos, y las palabras van al lado de las figuras. Ningún aviso tapa la imagen mientras se usa: o se quita, o se aparta al tocarla.
+
+## Componentes
+
+- **Botón principal:** `.arcilla` con `--d-boton`. Al pulsar baja 3 px y se reduce a 0,97; al soltar vuelve con rebote. Alto de 60 px en el celular y 50 px en el PC. Uno por pantalla.
+- **Acción con icono:** pieza de arcilla (`IconoArcilla`, `ClayIcon`) y su palabra debajo. Si la pieza sale de su sitio, queda el hueco.
+- **Acción menor:** texto, con icono de línea si ayuda. Al pulsar, fondo `hundido`.
+- **Ajuste:** fila plana sobre `velada` con radio `fila`; el interruptor es una ficha dentro de un surco.
+- **Cifras:** fichas crema dentro de huecos, tres y tres. Debajo hay un solo campo: se puede pegar, borrar y corregir, y un lector de pantalla las dice una a una.
+- **Aviso:** panel `velada` con la figura pequeña a la izquierda. Dice qué pasó y qué hacer. Se ve uno solo, el más importante: el orden está en el diseño de la 0.4.0, «Orden de los avisos».
+- **Foco visible:** contorno de 3 px en tinta, separado 3 px.
+- **Zonas táctiles:** 48 dp como mínimo.
+- **Iconos de línea:** trazo redondo de 2 px, 22 px. En la web, Tabler; en Android, vectores equivalentes.
+
+## Palabras
+
+Español neutro, de tú, frases cortas, sin signos de exclamación. Un celular y un PC se **unen**, no se emparejan. El nombre de otro equipo va entre comillas (“moto g(60)”) si lo está pidiendo, porque lo escribe él. Los botones dicen lo que hacen: "Entrar", "Despertar", "Ver celular". Los errores dicen qué pasó y cómo arreglarlo, sin disculparse.
+
+| Situación | Texto |
+|---|---|
+| Sin unir | Une tu PC con tu celular. |
+| Código a la vista, en el PC | Abre Slipcast en el celular y lee este código. Si no puedes leerlo, elige este PC en el celular. |
+| Buscando, en el celular | En el PC, abre Slipcast y elige «Añadir dispositivo» o «Ya tiene Slipcast». |
+| Se pide el número | PC: “moto g(60)” quiere unirse. Escribe el número que ves en él. Celular: Escribe este número en Despacho-PC. |
+| El número no era | PC: No coincide. Te quedan 2 intentos. Celular: No coincidió. Escríbelo otra vez. |
+| Falta el sí de Windows | PC: Acepta el aviso de Windows. Celular: Falta aceptar en el PC. |
+| La unión terminó mal | El motivo y qué hacer: «El celular dejó de responder», «En Windows se contestó que no», «Dos celulares usaron el mismo código»… |
+| Cuenta de Windows sin permiso, al ir a unir uno | Hace falta un administrador. Para unir un celular, entra en Windows con una cuenta de administrador. Después podrás usarlo también en esta. |
+| Unidos | Unidos |
+| Un PC sin permiso quiere ver el celular | Despacho-PC quiere ver y manejar este celular. |
+| PC sin respuesta, ayudante activo | Tu PC no responde, pero hay corriente en casa. Puede estar apagado de golpe. |
+| PC y ayudante sin respuesta | No hay señal de tu casa. Puede faltar internet o corriente. |
+| Apagar sin ayudante, fuera de casa | Si lo apagas ahora, no podrás encenderlo hasta volver a casa. |
+| Falta accesibilidad, en el PC | Para manejar este celular desde el PC, abre Slipcast en él y entra en Ajustes > Permisos. |
+| El celular dejó de mostrarse, en el PC | La detuvieron en el celular, o Android la cortó al bloquearse. |

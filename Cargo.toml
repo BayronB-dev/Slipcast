@@ -1,0 +1,83 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mirror-proto",
+    "crates/mirror-core",
+    "crates/mirror-host",
+    "crates/mirror-sim",
+    "crates/mirror-android",
+    "crates/mirror-cable",
+    "crates/mirror-setup",
+    "desktop/src-tauri",
+    "desktop/instalador",
+]
+# Sin argumentos, cargo compila solo lo que corre en este PC.
+default-members = [
+    "crates/mirror-proto",
+    "crates/mirror-core",
+    "crates/mirror-host",
+    "crates/mirror-sim",
+]
+
+[workspace.package]
+version = "0.4.0"
+edition = "2021"
+rust-version = "1.92"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+mirror-proto = { path = "crates/mirror-proto" }
+mirror-core = { path = "crates/mirror-core" }
+
+# Serializacion y utilidades
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_bytes = "0.11"
+postcard = { version = "1", features = ["use-std"] }
+thiserror = "2"
+anyhow = "1"
+log = "0.4"
+parking_lot = "0.12"
+crossbeam-channel = "0.5"
+
+# Conexion
+str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"] }
+polling = "3.12"
+socket2 = "0.6"
+igd-next = "0.18"
+# La misma biblioteca criptográfica que usa str0m
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws-lc-rs"] }
+
+# Criptografia
+sha2 = "0.10"
+hkdf = "0.12"
+chacha20poly1305 = "0.10"
+ed25519-dalek = "2"
+spake2 = { version = "0.4", default-features = false }
+# La versión que usa spake2.
+rand_core = { version = "0.6", default-features = false }
+getrandom = "0.3"
+subtle = "2"
+zeroize = "1"
+base64 = "0.22"
+
+# Windows: una sola version en todo el proyecto (Tauri exige 0.62)
+windows = "=0.62.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 8
+debug = "line-tables-only"
+
+# Las dependencias siempre optimizadas: sin esto, cifrar y empaquetar en modo
+# desarrollo es tan lento que las mediciones no sirven. Sin datos de depuración
+# para que compilar y enlazar sea rápido.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"

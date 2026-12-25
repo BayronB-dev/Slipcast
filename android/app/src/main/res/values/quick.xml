@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Los de design/tokens.json: el widget no usa Compose. Lo comprueba QuickTest. -->
+    <color name="quick_tinta">#33315A</color>
+    <color name="quick_tinta_suave">#5C597E</color>
+    <dimen name="quick_esquina">24dp</dimen>
+</resources>

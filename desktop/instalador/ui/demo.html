@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Instalador de Slipcast: todos los estados</title>
+<link rel="stylesheet" href="estilo/base.css">
+<style>
+  body { padding: 24px; display: flex; flex-wrap: wrap; gap: 24px; background: var(--hundido); }
+  figure { margin: 0; }
+  iframe { width: 440px; height: 560px; border: 0; border-radius: 8px; }
+</style>
+<script>
+  const states = `instalar instalar-permiso instalar-55 instalar-hecho instalar-sin-permiso actualizar
+    actualizar-40 actualizar-hecho actualizar-fallo reparar reparar-hecho desinstalar desinstalar-60 desinstalar-hecho
+    desinstalar-hecho&queda=resto desinstalar-hecho&queda=datos mas-nueva no-esta`.split(/\s+/);
+  for (const state of states) {
+    document.write(`<figure><iframe src="index.html?estado=${state}"></iframe><figcaption>${state}</figcaption></figure>`);
+  }
+</script>
+</html>

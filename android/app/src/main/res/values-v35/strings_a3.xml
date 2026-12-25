@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Desde Android 15 el permiso no espera al siguiente reinicio: se acaba cada vez que se bloquea la pantalla. -->
+    <string name="permiso_captura_detalle">Conecta el cable una vez y prepara el celular desde el PC. Sin eso, Android pide permiso cada vez que se bloquea la pantalla.</string>
+</resources>

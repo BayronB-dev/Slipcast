@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Los textos y la figura son los de la muestra que enseña Android al elegirlo; los pone QuickWidget. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/quick_fondo"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <ImageView
+        android:id="@+id/quick_figura"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter"
+        android:src="@drawable/pc_despierto" />
+
+    <TextView
+        android:id="@+id/quick_nombre"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:importantForAccessibility="no"
+        android:maxLines="1"
+        android:text="@string/app_name"
+        android:textColor="@color/quick_tinta"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/quick_estado"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:importantForAccessibility="no"
+        android:maxLines="1"
+        android:text="@string/quick_despierto"
+        android:textColor="@color/quick_tinta_suave"
+        android:textSize="14sp" />
+</LinearLayout>

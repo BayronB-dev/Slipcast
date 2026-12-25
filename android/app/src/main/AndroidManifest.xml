@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Requisito del servicio de tipo connectedDevice; también para difundir en la red local. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Con la pantalla bloqueada, la pregunta para capturar se abre sola en vez de quedar en un aviso. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Encender la pantalla al empezar a verla desde el PC. Las versiones nuevas exigirán declararlo. -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <!-- Saber si la Protección avanzada de Android 17 impide manejar este celular. No pregunta nada. -->
+    <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
+    <!-- Poner la versión nueva que da el PC. La persona lo permite una vez, o el PC por el cable. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Desde Android 12, las siguientes veces no hace falta confirmarlo. Solo vale para la propia app. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Lo concede el PC por cable: reactiva la accesibilidad si el fabricante la apaga. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="false" />
+    <!--
+        El modo ayudante puede instalarse en un televisor. Con Features.HELPERS apagado no se ofrece en
+        ellos; para hacerlo otra vez faltan dos cosas: android.software.leanback aquí, sin exigirlo, y la
+        categoría LEANBACK_LAUNCHER en MainActivity.
+    -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.wifi"
+        android:required="false" />
+
+    <!-- Nada se copia fuera: las claves no sirven en otro celular, y la identidad no debe salir de este. -->
+    <application
+        android:name=".MirrorApp"
+        android:allowBackup="false"
+        android:banner="@drawable/portada"
+        android:dataExtractionRules="@xml/sin_copias"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Mirror">
+
+        <!-- Con singleTask, volver a la app desde su icono cerraría la sesión que hubiera encima. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/quick_atajos" />
+        </activity>
+
+        <!-- Gira aunque el giro automático esté apagado: el PC solo se ve grande con el celular tumbado. -->
+        <activity
+            android:name=".session.SessionActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="fullSensor"
+            android:theme="@style/Theme.Mirror.Sesion"
+            android:windowSoftInputMode="adjustNothing" />
+
+        <activity
+            android:name=".control.ProjectionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Mirror.SinInterfaz"
+            android:turnScreenOn="true" />
+
+        <activity
+            android:name=".control.UnlockActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Mirror.SinInterfaz"
+            android:turnScreenOn="true" />
+
+        <!-- «Permitir» que un PC vea este celular. Sin showWhenLocked: así Android obliga a desbloquearlo antes. -->
+        <activity
+            android:name=".service.AllowActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Mirror.SinInterfaz" />
+
+        <!-- Sin exportar: los accesos directos los abre Android en nombre de Slipcast, y las demás apps no pueden. -->
+        <activity
+            android:name=".quick.QuickActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Mirror.SinInterfaz" />
+
+        <service
+            android:name=".quick.QuickTile"
+            android:exported="true"
+            android:icon="@drawable/ic_aviso_mirror"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <receiver
+            android:name=".quick.QuickWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_widget" />
+        </receiver>
+
+        <service
+            android:name=".service.MirrorService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|mediaProjection" />
+
+        <service
+            android:name=".control.InputService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/input_service" />
+        </service>
+
+        <service
+            android:name=".control.RemoteIme"
+            android:exported="true"
+            android:label="@string/teclado_nombre"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/remote_ime" />
+        </service>
+
+        <!-- Sin exportar: el sistema puede avisarle igual, las demás apps no. -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Lo que contesta Android al instalar la versión nueva. -->
+        <receiver
+            android:name=".service.InstallReceiver"
+            android:exported="false" />
+
+        <!-- Órdenes del PC por el cable. DUMP solo lo tienen adb y el sistema, nunca otra app. -->
+        <receiver
+            android:name=".service.CableReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

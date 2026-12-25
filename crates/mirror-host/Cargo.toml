@@ -1,0 +1,113 @@
+[package]
+name = "mirror-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Lado Windows de Slipcast: servicio, agente de captura y entrada"
+default-run = "slipcast-host"
+
+[lib]
+name = "mirror_host"
+
+[[bin]]
+name = "slipcast-host"
+path = "src/main.rs"
+
+# Mide la captura y la codificación sin red.
+[[bin]]
+name = "banco"
+path = "src/bin/banco.rs"
+
+# `Prueba de Slipcast.exe`, para voluntarios.
+[[bin]]
+name = "slipcast-prueba"
+path = "src/bin/prueba.rs"
+
+[build-dependencies]
+# El que usa Tauri para poner la ficha y el icono en la app.
+embed-resource = "3.0.12"
+
+[dependencies]
+mirror-proto.workspace = true
+mirror-core.workspace = true
+mirror-setup = { path = "../mirror-setup" }
+serde.workspace = true
+serde_json.workspace = true
+postcard.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+crossbeam-channel.workspace = true
+getrandom.workspace = true
+mini-nvcodec = "=0.2.1"
+opus = "0.4"
+wasapi = "=0.28.0"
+windows-service = "0.8.1"
+# La nombra el código que genera `#[implement]`.
+windows-core = "0.62"
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Services",
+    "Win32_System_Shutdown",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+# Decodificador de prueba para comprobar que lo codificado se ve bien.
+openh264 = "0.9"
+# El celular de las pruebas de extremo a extremo.
+mirror-sim = { path = "../mirror-sim" }
+# Firma los avisos de las pruebas, con claves que solo existen en ellas.
+ed25519-dalek.workspace = true
+
+[dev-dependencies.windows]
+workspace = true
+features = ["Win32_System_ProcessStatus"]

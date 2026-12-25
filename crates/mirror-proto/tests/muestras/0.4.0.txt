@@ -1,0 +1,85 @@
+Signal fbf89a89aa34ac0200 {"ts_ms":1798000000123,"msg_id":300,"body":"Probe"}
+Signal fbf89a89aa34ac0201ffffffffffffffffff01000d5043206465206c612073616c6105302e342e30010001010102030405ff0101020100 {"ts_ms":1798000000123,"msg_id":300,"body":{"ProbeAck":{"probe":18446744073709551615,"state":{"kind":"pc","name":"PC de la sala","app_version":"0.4.0","user_session":true,"locked":false,"busy":true,"macs":[[1,2,3,4,5,255]],"wake_ready":true,"remote_ready":true,"codecs":["hevc","h264"]}}}}
+Signal fbf89a89aa34ac02024d010004616263641665666768696a6b6c6d6e6f707172737475767778797a0909090909090909090909090909090909090909090909090909090909090909030100c80400c0a8010accf502000120010db8000000000000000000000001ccf5020100cb007109d086030200cb00710ad186030301010201009c13b8087801020105302e342e3001 {"ts_ms":1798000000123,"msg_id":300,"body":{"Hello":{"session":77,"want":{"view_pc":true,"view_phone":false},"ice":{"ufrag":"abcd","pwd":"efghijklmnopqrstuvwxyz","fingerprint":[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9],"sctp_init":[1,0,200],"candidates":[{"addr":"192.168.1.10:47820","kind":"Host"},{"addr":"[2001:db8::1]:47820","kind":"Reflexive"},{"addr":"203.0.113.9:50000","kind":"Mapped"},{"addr":"203.0.113.10:50001","kind":"Relay"}]},"view":{"stream":"phone_screen","codecs":["hevc","h264"],"max_width":2460,"max_height":1080,"max_fps":120,"audio":true,"quality":"sharp","monitor":1},"app_version":"0.4.0","asked":true}}}
+Signal fbf89a89aa34ac02034d04616263641665666768696a6b6c6d6e6f707172737475767778797a0909090909090909090909090909090909090909090909090909090909090909030100c80400c0a8010accf502000120010db8000000000000000000000001ccf5020100cb007109d086030200cb00710ad186030305302e342e30 {"ts_ms":1798000000123,"msg_id":300,"body":{"Welcome":{"session":77,"ice":{"ufrag":"abcd","pwd":"efghijklmnopqrstuvwxyz","fingerprint":[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9],"sctp_init":[1,0,200],"candidates":[{"addr":"192.168.1.10:47820","kind":"Host"},{"addr":"[2001:db8::1]:47820","kind":"Reflexive"},{"addr":"203.0.113.9:50000","kind":"Mapped"},{"addr":"203.0.113.10:50001","kind":"Relay"}]},"app_version":"0.4.0"}}}
+Signal fbf89a89aa34ac02044d01 {"ts_ms":1798000000123,"msg_id":300,"body":{"Reject":{"session":77,"reason":"version_mismatch"}}}
+Signal fbf89a89aa34ac02054d00c0a8010accf50200 {"ts_ms":1798000000123,"msg_id":300,"body":{"Candidate":{"session":77,"candidate":{"addr":"192.168.1.10:47820","kind":"Host"}}}}
+Signal fbf89a89aa34ac02060001 {"ts_ms":1798000000123,"msg_id":300,"body":{"Call":{"want":{"view_pc":false,"view_phone":true}}}}
+Signal fbf89a89aa34ac020705 {"ts_ms":1798000000123,"msg_id":300,"body":{"CallAck":{"call":5}}}
+Signal fbf89a89aa34ac020803 {"ts_ms":1798000000123,"msg_id":300,"body":{"Farewell":{"reason":"service_stop"}}}
+Signal fbf89a89aa34ac02090201 {"ts_ms":1798000000123,"msg_id":300,"body":{"Power":{"action":"suspend","force":true}}}
+Signal fbf89a89aa34ac020a0504 {"ts_ms":1798000000123,"msg_id":300,"body":{"PowerAck":{"request":5,"result":"cancelled"}}}
+Signal fbf89a89aa34ac020b01010101010101010101010101010101010102030405ff {"ts_ms":1798000000123,"msg_id":300,"body":{"Wake":{"target":"aeaqcaibaeaqcaibaeaqcaibae","macs":[[1,2,3,4,5,255]]}}}
+Signal fbf89a89aa34ac020c0501 {"ts_ms":1798000000123,"msg_id":300,"body":{"WakeAck":{"request":5,"sent":true}}}
+Signal fbf89a89aa34ac020d {"ts_ms":1798000000123,"msg_id":300,"body":"Unpair"}
+Signal fbf89a89aa34ac020e0102020202020202020202020202020202020954656c657669736f72030303030303030303030303030303030303030303030303030303030303030304040404040404040404040404040404040404040404040404040404040404040100c0a80114cdf502 {"ts_ms":1798000000123,"msg_id":300,"body":{"Introduce":{"friends":[{"id":"aibaeaqcaibaeaqcaibaeaqcai","kind":"watcher","name":"Televisor","public_key":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3],"pair_key":[4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],"addrs":["192.168.1.20:47821"]}]}}}
+Signal fbf89a89aa34ac020f05 {"ts_ms":1798000000123,"msg_id":300,"body":{"IntroduceAck":{"request":5}}}
+Signal fbf89a89aa34ac0210 {"ts_ms":1798000000123,"msg_id":300,"body":"CancelPower"}
+Signal fbf89a89aa34ac0211010a6d6f746f2067283630290100c0a80114cdf502 {"ts_ms":1798000000123,"msg_id":300,"body":{"Here":{"kind":"phone","name":"moto g(60)","addrs":["192.168.1.20:47821"]}}}
+Signal fbf89a89aa34ac0212011b68747470733a2f2f656a656d706c6f2e776f726b6572732e6465764009090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909 {"ts_ms":1798000000123,"msg_id":300,"body":{"Pass":{"cloud_url":"https://ejemplo.workers.dev","pass":[9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9]}}}
+CtlMsg 00010201009c13b80878010201 {"StartView":{"stream":"phone_screen","codecs":["hevc","h264"],"max_width":2460,"max_height":1080,"max_fps":120,"audio":true,"quality":"sharp","monitor":1}}
+CtlMsg 0100 {"StopView":{"stream":"pc_screen"}}
+CtlMsg 020001800fb8083c8014a00b01 {"StreamInfo":{"stream":"pc_screen","codec":"hevc","width":1920,"height":1080,"fps":60,"source_width":2560,"source_height":1440,"monitor":1}}
+CtlMsg 030003 {"StreamEnded":{"stream":"pc_screen","reason":"failed"}}
+CtlMsg 04090101000104010203ff {"CursorShape":{"id":9,"width":1,"height":1,"hot_x":0,"hot_y":1,"rgba":[1,2,3,255]}}
+CtlMsg 050cc3b1616e64c3ba20f09f9982 {"Clipboard":{"text":"ñandú 🙂"}}
+CtlMsg 0604486f6c61 {"TypeText":{"text":"Hola"}}
+CtlMsg 0701000a50616e74616c6c612031800fb808a50101 {"Monitors":[{"index":0,"name":"Pantalla 1","width":1920,"height":1080,"refresh_hz":165,"primary":true}]}
+CtlMsg 08010001 {"Desktop":{"secure":true,"locked":false,"user_session":true}}
+CtlMsg 0901000101005201 {"Phone":{"screen_on":true,"locked":false,"can_control":true,"can_capture":true,"can_type":false,"battery":82,"charging":true}}
+CtlMsg 0a01 {"SetAudio":{"enabled":true}}
+CtlMsg 0b "SecureAttention"
+CtlMsg 0c0000 {"Power":{"action":"shutdown","force":false}}
+CtlMsg 0d010a {"PowerCountdown":{"action":"restart","seconds":10}}
+CtlMsg 0e "CancelPower"
+CtlMsg 0f "Bye"
+CtlMsg 100d5043206465206c612073616c61010102030405ff011b68747470733a2f2f656a656d706c6f2e776f726b6572732e646576 {"Remember":{"name":"PC de la sala","macs":[[1,2,3,4,5,255]],"cloud_url":"https://ejemplo.workers.dev"}}
+CtlMsg 1103 {"NoPicture":{"why":"other_gpu"}}
+BulkMsg 00070d666f746f2061c3b16f2e6a706780e497d012 {"Offer":{"id":7,"name":"foto año.jpg","size":5000000000}}
+BulkMsg 0107 {"Accept":{"id":7}}
+BulkMsg 0207 {"Refuse":{"id":7}}
+BulkMsg 0307808004040001feff {"Chunk":{"id":7,"offset":65536,"data":[0,1,254,255]}}
+BulkMsg 0407848004 {"Progress":{"id":7,"received":65540}}
+BulkMsg 0507 {"Done":{"id":7}}
+BulkMsg 0607 {"Cancel":{"id":7}}
+BulkMsg 07 "WantApp"
+BulkMsg 080705302e352e30f08ecc06 {"OfferApp":{"id":7,"version":"0.5.0","size":13830000}}
+RtMsg 00290700010101ffff0301ef015002d3c003010302c3b104010201ffff03050906 {"Input":{"first_seq":41,"events":[{"Button":{"button":"right","down":true,"pos":{"x":1,"y":65535}}},{"Wheel":{"dx":-120,"dy":40}},{"Key":{"code":57427,"down":true}},{"Text":"ñ"},{"Touch":{"id":1,"phase":"cancel","pos":{"x":1,"y":65535}}},{"Global":"volume_down"},"ReleaseAll"]}}
+RtMsg 0130 {"InputAck":{"next_seq":48}}
+RtMsg 020301ffff03 {"Pointer":{"seq":3,"pos":{"x":1,"y":65535}}}
+RtMsg 0304010101ffff03 {"TouchMove":{"seq":4,"touches":[{"id":1,"pos":{"x":1,"y":65535}}]}}
+RtMsg 040501ffff03010903 {"Cursor":{"seq":5,"pos":{"x":1,"y":65535},"visible":true,"shape":9,"echo":3}}
+RtMsg 05000a0c {"Lost":{"stream":"pc_screen","first":10,"last":12}}
+RtMsg 06c0843d {"ClockPing":{"t0_us":1000000}}
+RtMsg 07c0843d0203ffffffff0f {"ClockPong":{"t0_us":1000000,"t1_us":2,"t2_us":3,"received_bytes":4294967295}}
+RtMsg 08010601d42fe82098f201 {"Report":{"last_frame":1,"frames_shown":6,"frames_dropped":1,"decode_us":6100,"network_us":4200,"total_us":31000}}
+RtMsg 0900010a0200 {"Resend":{"stream":"pc_screen","chunks":[{"frame_id":10,"first":2,"count":0}]}}
+Seek 0505050505050505 {"tag":[5,5,5,5,5,5,5,5]}
+Here 05050505050505050d5043206465206c612073616c61 {"tag":[5,5,5,5,5,5,5,5],"name":"PC de la sala"}
+Ask 060606060606060606060606060606060606060606060606060606060606060601010a6d6f746f206728363029 {"spake":[6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6],"near":true,"kind":"phone","name":"moto g(60)"}
+PcProof 01010101010101010101010101010101010101010101010101010101010101010d5043206465206c612073616c614002020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202 {"public_key":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"name":"PC de la sala","signature":[2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2]}
+PhoneProof 01010101010101010101010101010101010101010101010101010101010101014002020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202 {"public_key":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"signature":[2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2]}
+Accept 0100c0a8010accf502010102030405ff011b68747470733a2f2f656a656d706c6f2e776f726b6572732e646576 {"addrs":["192.168.1.10:47820"],"macs":[[1,2,3,4,5,255]],"cloud_url":"https://ejemplo.workers.dev"}
+Refusal 00 "Declined"
+Refusal 01 "Expired"
+Refusal 02 "TooMany"
+Wrong 0707070707070707 {"proof":[7,7,7,7,7,7,7,7]}
+CloudAuth - {"v":2,"kind":"pc","pk":"cHVibGlj","ts_ms":1798000000123,"sig":"ZmlybWE"}
+CloudAuth - {"v":2,"kind":"phone","pk":"cHVibGlj","ts_ms":1798000000123,"sig":"ZmlybWE","pc":"ZWwtcGM","pass":"cGFzZQ"}
+CloudUp - {"t":"send","to":"aibaeaqcaibaeaqcaibaeaqcai","d":"c29icmU"}
+CloudUp - {"t":"allow","id":"aibaeaqcaibaeaqcaibaeaqcai","pk":"cHVibGlj","kind":"phone","pair":"-opiF6gMubU"}
+CloudUp - {"t":"revoke","id":"aibaeaqcaibaeaqcaibaeaqcai"}
+CloudUp - {"t":"revoke","id":"aibaeaqcaibaeaqcaibaeaqcai","pair":"-opiF6gMubU","sig":"ZmlybWE"}
+CloudUp - {"t":"farewell","reason":"suspend"}
+CloudUp - {"t":"who"}
+CloudUp - {"t":"erase"}
+CloudDown - {"t":"msg","from":"aibaeaqcaibaeaqcaibaeaqcai","d":"c29icmU"}
+CloudDown - {"t":"offline","id":"aibaeaqcaibaeaqcaibaeaqcai"}
+CloudDown - {"t":"presence","members":[{"id":"aeaqcaibaeaqcaibaeaqcaibae","kind":"pc","online":true,"last_seen_ms":1798000000123,"farewell":"restart"}]}
+CloudDown - {"t":"error","code":"not_allowed"}
+CloudDown - {"t":"error","code":"bad_message"}
+CloudDown - {"t":"error","code":"too_large"}
+CloudDown - {"t":"error","code":"rate_limited"}
+CloudDown - {"t":"error","code":"full"}
+CloudDown - {"t":"gone","id":"aibaeaqcaibaeaqcaibaeaqcai","pair":"-opiF6gMubU","sig":"ZmlybWE"}
+CloudDown - {"t":"erased"}

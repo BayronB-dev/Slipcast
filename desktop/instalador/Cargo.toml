@@ -1,0 +1,53 @@
+[package]
+name = "mirror-instalador"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.94"
+license.workspace = true
+publish.workspace = true
+description = "Ventana que instala, actualiza y desinstala Slipcast"
+
+[lib]
+name = "mirror_instalador"
+
+[[bin]]
+name = "Slipcast-Instalador"
+path = "src/main.rs"
+
+# Abre la ventana de verdad, pero invisible: el bucle de eventos necesita el hilo principal.
+[[test]]
+name = "ventana"
+harness = false
+
+[build-dependencies]
+tauri-build = "2.8.1"
+
+[dependencies]
+mirror-setup = { path = "../../crates/mirror-setup" }
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2.13.1", default-features = false, features = ["common-controls-v6", "compression", "wry"] }
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_IO",
+    "Win32_System_Ole",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+mirror-setup = { path = "../../crates/mirror-setup", features = ["fake"] }
+windows = { workspace = true, features = ["Win32_System_Diagnostics_Debug"] }

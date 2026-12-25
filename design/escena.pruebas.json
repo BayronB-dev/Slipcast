@@ -1,0 +1,1524 @@
+{
+ "conectar": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "ausente",
+   "phone": "despierto",
+   "link": "none",
+   "locked": false
+  },
+  "a": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.3,
+    "pc": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.43,
+     "aplasta": 0.997,
+     "giro": 0,
+     "funde": 0.6
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.942,
+     "aplasta": 0.994,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.331,
+     2.799
+    ],
+    "puesto": false,
+    "vida": 0,
+    "holgura": 1.711,
+    "grosor": 0.114,
+    "nudo": [
+     4.814,
+     4
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 0.7,
+    "pc": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 1.998,
+     "y": 1.418,
+     "aplasta": 1.101,
+     "giro": -1.293,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.916,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.123,
+     3.44
+    ],
+    "puesto": true,
+    "vida": 0.135,
+    "holgura": 1.619,
+    "grosor": 0.118,
+    "nudo": [
+     4.569,
+     4.59
+    ],
+    "bultos": [
+     0.977
+    ],
+    "cuentas": 5,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 1.2,
+    "pc": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 2.124,
+     "y": 1.42,
+     "aplasta": 0.999,
+     "giro": 0.012,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.774,
+     "aplasta": 1.009,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.325,
+     3.278
+    ],
+    "puesto": true,
+    "vida": 0.967,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.28,
+     4.585
+    ],
+    "bultos": [
+     0.064
+    ],
+    "cuentas": 5,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 4,
+    "pc": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.213,
+     4.785
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "dormir": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": false
+  },
+  "a": {
+   "pc": "dormido",
+   "phone": "despierto",
+   "link": "none",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.3,
+    "pc": {
+     "cara": "bosteza",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1.038,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.275,
+     3.35
+    ],
+    "puesto": true,
+    "vida": 0.272,
+    "holgura": 1.909,
+    "grosor": 0.104,
+    "nudo": [
+     4.188,
+     5.152
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 0.8,
+    "pc": {
+     "cara": "dormido",
+     "cuerpo": "-dormido",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1.001,
+     "giro": 0,
+     "funde": 0.767
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.319,
+     3.282
+    ],
+    "puesto": true,
+    "vida": 0.003,
+    "holgura": 2.002,
+    "grosor": 0.1,
+    "nudo": [
+     4.195,
+     5.195
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 1,
+    "candado": null
+   },
+   {
+    "t": 2,
+    "pc": {
+     "cara": "dormido",
+     "cuerpo": "-dormido",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.201,
+     5.188
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 2,
+    "candado": null
+   },
+   {
+    "t": 11,
+    "pc": {
+     "cara": "dormido",
+     "cuerpo": "-dormido",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.202,
+     5.188
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "despertar": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "dormido",
+   "phone": "despierto",
+   "link": "none",
+   "locked": false
+  },
+  "a": {
+   "pc": "despertando",
+   "phone": "despierto",
+   "link": "none",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.4,
+    "pc": {
+     "cara": "dormido",
+     "cuerpo": "-dormido",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.787,
+     "aplasta": 1.045,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.209,
+     5.124
+    ],
+    "bultos": [
+     0.851,
+     0.078
+    ],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 1.1,
+    "pc": {
+     "cara": "despertando",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 0.977,
+     "giro": 1.162,
+     "funde": 0.4
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.924,
+     "aplasta": 0.999,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.311,
+     3.261
+    ],
+    "puesto": true,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.171,
+     5.136
+    ],
+    "bultos": [
+     0.989
+    ],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 2.5,
+    "pc": {
+     "cara": "despertando",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.2,
+     5.189
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "amanecer": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "despertando",
+   "phone": "despierto",
+   "link": "none",
+   "locked": false
+  },
+  "a": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.2,
+    "pc": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 0.977,
+     "giro": 1.162,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.311,
+     3.261
+    ],
+    "puesto": true,
+    "vida": 0.505,
+    "holgura": 1.8,
+    "grosor": 0.109,
+    "nudo": [
+     4.218,
+     4.862
+    ],
+    "bultos": [
+     0.837
+    ],
+    "cuentas": 5,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 0.6,
+    "pc": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 0.999,
+     "giro": 0.005,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.82,
+     "aplasta": 0.988,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.321,
+     3.278
+    ],
+    "puesto": true,
+    "vida": 0.974,
+    "holgura": 1.622,
+    "grosor": 0.118,
+    "nudo": [
+     4.253,
+     4.727
+    ],
+    "bultos": [
+     0.041
+    ],
+    "cuentas": 5,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 3,
+    "pc": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.213,
+     4.785
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "reiniciar": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": false
+  },
+  "a": {
+   "pc": "despertando",
+   "phone": "despierto",
+   "link": "none",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.4,
+    "pc": {
+     "cara": "bosteza",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.175,
+     "aplasta": 0.994,
+     "giro": 315.326,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.194,
+     3.49
+    ],
+    "puesto": false,
+    "vida": 0.136,
+    "holgura": 1.961,
+    "grosor": 0.102,
+    "nudo": [
+     4.526,
+     4.673
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 1,
+    "pc": {
+     "cara": "bosteza",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.418,
+     "aplasta": 1,
+     "giro": 359.391,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.17,
+     3.48
+    ],
+    "puesto": false,
+    "vida": 0,
+    "holgura": 2.001,
+    "grosor": 0.1,
+    "nudo": [
+     4.781,
+     4.711
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 1.8,
+    "pc": {
+     "cara": "despertando",
+     "cuerpo": "",
+     "x": 2.009,
+     "y": 1.42,
+     "aplasta": 1.021,
+     "giro": -1.145,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.221,
+     3.296
+    ],
+    "puesto": true,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.401,
+     5.185
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 4,
+    "pc": {
+     "cara": "despertando",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.203,
+     5.188
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "bloquear": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": false
+  },
+  "a": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": true
+  },
+  "momentos": [
+   {
+    "t": 0.2,
+    "pc": {
+     "cara": "asombrado",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.213,
+     4.785
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": [
+     2.12,
+     1.718,
+     0.988,
+     1.239
+    ]
+   },
+   {
+    "t": 0.6,
+    "pc": {
+     "cara": "bloqueado",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1.106,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.193,
+     3.477
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.222,
+     4.911
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": [
+     2.12,
+     1.904,
+     0.977,
+     0.07
+    ]
+   },
+   {
+    "t": 2,
+    "pc": {
+     "cara": "bloqueado",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.21,
+     4.785
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": [
+     2.12,
+     1.92,
+     0.98,
+     0
+    ]
+   }
+  ]
+ },
+ "desbloquear": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": true
+  },
+  "a": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.2,
+    "pc": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.213,
+     4.785
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": [
+     2.12,
+     1.92,
+     0.98,
+     1.256
+    ]
+   },
+   {
+    "t": 0.7,
+    "pc": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.213,
+     4.785
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": [
+     2.12,
+     -1.359,
+     -0.013,
+     1.002
+    ]
+   },
+   {
+    "t": 2,
+    "pc": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     3.32,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.62,
+    "grosor": 0.118,
+    "nudo": [
+     4.213,
+     4.785
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "cortar": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "local",
+   "locked": false
+  },
+  "a": {
+   "pc": "ausente",
+   "phone": "preocupado",
+   "link": "broken",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.2,
+    "pc": {
+     "cara": "ausente",
+     "cuerpo": "-ausente",
+     "x": 2.12,
+     "y": 1.375,
+     "aplasta": 0.972,
+     "giro": 0.387,
+     "funde": 0.4
+    },
+    "celular": {
+     "cara": "preocupado",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.875,
+     "aplasta": 0.99,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.25,
+     3.983
+    ],
+    "puesto": false,
+    "vida": 0.495,
+    "holgura": 1.82,
+    "grosor": 0.109,
+    "nudo": [
+     4.622,
+     4.427
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 0.8,
+    "pc": {
+     "cara": "ausente",
+     "cuerpo": "-ausente",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0.006,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "preocupado",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.18,
+     4.029
+    ],
+    "puesto": false,
+    "vida": 0.003,
+    "holgura": 2.002,
+    "grosor": 0.1,
+    "nudo": [
+     4.812,
+     5.016
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 4,
+    "pc": {
+     "cara": "ausente",
+     "cuerpo": "-ausente",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "preocupado",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.18,
+     4.03
+    ],
+    "puesto": false,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.819,
+     5.006
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "buscar": {
+  "sitio": "vertical",
+  "de": {
+   "pc": "ausente",
+   "phone": "despierto",
+   "link": "none",
+   "locked": false
+  },
+  "a": {
+   "pc": "ausente",
+   "phone": "despierto",
+   "link": "searching",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.6,
+    "pc": {
+     "cara": "ausente",
+     "cuerpo": "-ausente",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.195,
+     4.072
+    ],
+    "puesto": false,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.84,
+     5.022
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 1.2,
+    "pc": {
+     "cara": "ausente",
+     "cuerpo": "-ausente",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.212,
+     3.41
+    ],
+    "puesto": false,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.756,
+     4.666
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 2.4,
+    "pc": {
+     "cara": "ausente",
+     "cuerpo": "-ausente",
+     "x": 2.12,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 5.53,
+     "y": 2.92,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     4.185,
+     4.467
+    ],
+    "puesto": false,
+    "vida": 0,
+    "holgura": 2,
+    "grosor": 0.1,
+    "nudo": [
+     4.952,
+     5.305
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "directo": {
+  "sitio": "horizontal",
+  "de": {
+   "pc": "ausente",
+   "phone": "despierto",
+   "link": "none",
+   "locked": false
+  },
+  "a": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "direct",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.3,
+    "pc": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 8.35,
+     "y": 1.43,
+     "aplasta": 0.997,
+     "giro": 0,
+     "funde": 0.6
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.75,
+     "y": 1.682,
+     "aplasta": 0.994,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     6.304,
+     2.894
+    ],
+    "puesto": false,
+    "vida": 0,
+    "holgura": 1.182,
+    "grosor": 0.1,
+    "nudo": [
+     4.435,
+     3.176
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 0.7,
+    "pc": {
+     "cara": "feliz",
+     "cuerpo": "",
+     "x": 8.472,
+     "y": 1.418,
+     "aplasta": 1.101,
+     "giro": 1.293,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.75,
+     "y": 1.656,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     7.347,
+     3.44
+    ],
+    "puesto": true,
+    "vida": 0.135,
+    "holgura": 1.16,
+    "grosor": 0.1,
+    "nudo": [
+     4.924,
+     4.25
+    ],
+    "bultos": [
+     0.977
+    ],
+    "cuentas": 5,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 4,
+    "pc": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 8.35,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.75,
+     "y": 1.66,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     7.15,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.16,
+    "grosor": 0.1,
+    "nudo": [
+     4.863,
+     4.181
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ },
+ "rele": {
+  "sitio": "horizontal",
+  "de": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "direct",
+   "locked": false
+  },
+  "a": {
+   "pc": "despierto",
+   "phone": "despierto",
+   "link": "relay",
+   "locked": false
+  },
+  "momentos": [
+   {
+    "t": 0.5,
+    "pc": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 8.35,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.75,
+     "y": 1.66,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     7.15,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.218,
+    "grosor": 0.079,
+    "nudo": [
+     4.867,
+     4.393
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   },
+   {
+    "t": 3,
+    "pc": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 8.35,
+     "y": 1.42,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "celular": {
+     "cara": "despierto",
+     "cuerpo": "",
+     "x": 2.75,
+     "y": 1.66,
+     "aplasta": 1,
+     "giro": 0,
+     "funde": 1
+    },
+    "enchufe": [
+     7.15,
+     3.28
+    ],
+    "puesto": true,
+    "vida": 1,
+    "holgura": 1.22,
+    "grosor": 0.078,
+    "nudo": [
+     4.868,
+     4.399
+    ],
+    "bultos": [],
+    "cuentas": 0,
+    "zetas": 0,
+    "candado": null
+   }
+  ]
+ }
+}

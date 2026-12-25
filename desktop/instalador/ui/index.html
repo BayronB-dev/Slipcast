@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Slipcast</title>
+  <link rel="stylesheet" href="estilo/base.css">
+  <link rel="stylesheet" href="instalador.css">
+  <script src="instalador.js" defer></script>
+</head>
+<body>
+  <!-- Las imágenes traen pintada una sombra clara, que de noche parece un halo y con el filtro del
+       barro cambiaría de color: aquí se quita, y la hoja de estilos pone la que toca. -->
+  <svg class="oculto" aria-hidden="true">
+    <filter id="recorte" color-interpolation-filters="sRGB">
+      <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 2 -1" />
+    </filter>
+    <filter id="barro" color-interpolation-filters="sRGB">
+      <feColorMatrix values=".3 .5 .2 0 0  .3 .5 .2 0 0  .3 .5 .2 0 0  0 0 0 2 -1" />
+      <feComponentTransfer>
+        <feFuncR type="table" tableValues=".40 .55 .82 .93 .99" />
+        <feFuncG type="table" tableValues=".33 .47 .74 .86 .95" />
+        <feFuncB type="table" tableValues=".29 .41 .65 .79 .91" />
+      </feComponentTransfer>
+    </filter>
+  </svg>
+  <div class="escena">
+    <div class="pareja" hidden><img src="personajes/pareja.webp" alt="" decoding="sync"></div>
+    <div class="pc">
+      <img class="barro" alt="">
+      <img class="color" alt="">
+    </div>
+  </div>
+  <div class="texto" aria-live="polite">
+    <h1></h1>
+    <p class="cuerpo"></p>
+    <ul class="cambios"></ul>
+    <p class="nota"></p>
+  </div>
+  <label class="conservar panel">
+    <span>
+      <span class="pregunta">Conservar mis dispositivos</span>
+      <span class="nota">Si vuelves a instalarlo, no tendrás que unirlos otra vez.</span>
+    </span>
+    <button class="interruptor" role="switch" aria-checked="false"><span class="arcilla"></span></button>
+  </label>
+  <div class="acciones">
+    <button class="boton arcilla"></button>
+    <button class="accion"></button>
+    <p class="avance hueco" role="progressbar" aria-label="Progreso"><span></span><b></b></p>
+  </div>
+</body>
+</html>

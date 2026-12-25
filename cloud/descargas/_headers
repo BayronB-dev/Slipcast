@@ -1,0 +1,7 @@
+# El aviso cambia siempre en el mismo sitio. Una parte se llama como su huella, así que no cambia nunca.
+/estable/*
+  Cache-Control: no-store
+  Content-Type: application/octet-stream
+/partes/*
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Type: application/octet-stream

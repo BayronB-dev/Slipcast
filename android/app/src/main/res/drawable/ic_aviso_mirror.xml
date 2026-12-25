@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Un monitor y un celular juntos, en trazo redondo de 2. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12,16H5a2,2 0 0 1,-2 -2V7a2,2 0 0 1,2 -2h13a2,2 0 0 1,2 2M7,20h5M9.5,16v4"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M17,10h2.5a1.5,1.5 0 0 1,1.5 1.5v7a1.5,1.5 0 0 1,-1.5 1.5H17a1.5,1.5 0 0 1,-1.5 -1.5v-7A1.5,1.5 0 0 1,17 10z"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

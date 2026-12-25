@@ -1,0 +1,34 @@
+[package]
+name = "mirror-cable"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Prepara el celular por cable: instala la app, le da los permisos y la empareja con este PC"
+
+# Solo para las pruebas: un adb que contesta según un guion.
+[[bin]]
+name = "adb-de-mentira"
+path = "tests/mentira/adb.rs"
+test = false
+doc = false
+
+[dependencies]
+mirror-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+]

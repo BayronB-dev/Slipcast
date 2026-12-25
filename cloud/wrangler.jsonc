@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "slipcast-encuentro",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+  // Siempre explícito: al añadir un dominio, Wrangler apagaría esta dirección, y es la que llevan dentro los
+  // equipos que nadie ha actualizado.
+  "workers_dev": true,
+  "preview_urls": false,
+  // Sin registros: las cabeceras de conexión llevan la firma y la dirección de cada equipo.
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // Qué PC se dieron de alta y los interruptores (src/groups.ts). Sin «id», Wrangler lo crea al publicar y lo apunta
+  // aquí: ese cambio hay que conservarlo.
+  "kv_namespaces": [{ "binding": "GRUPOS", "id": "9e92694c87b447d08699eb957118e482" }],
+  "ratelimits": [
+    // Conexiones de un mismo equipo.
+    { "name": "EQUIPO", "namespace_id": "4701", "simple": { "limit": 12, "period": 60 } },
+    // PC nuevos desde una misma red.
+    { "name": "ALTAS", "namespace_id": "4702", "simple": { "limit": 5, "period": 60 } }
+  ]
+}

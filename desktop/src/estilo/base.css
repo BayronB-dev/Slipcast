@@ -1,0 +1,235 @@
+/* Componentes visuales de Slipcast. Guía: design/guia.md */
+@import "./tokens.css";
+
+@font-face {
+  font-family: "Slipcast Redonda";
+  src: url("./mirror-redonda.woff2") format("woff2");
+  font-weight: 400 750;
+  font-display: block;
+}
+
+:root {
+  --sombreado: color-mix(in srgb, var(--sombra) calc(var(--fuerza-sombra) * 100%), transparent);
+  /* Un surco, o el sitio vacío de una pieza. La luz viene de arriba a la izquierda: ese borde queda en
+     sombra y el contrario brilla. Es el mismo de Modifier.hueco. */
+  --surco:
+    inset 3px 4px 7px var(--sombreado),
+    inset -1.4px -1.8px 4px light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.06));
+}
+
+/* Con tipo, el color de una pieza puede cambiar poco a poco. */
+@property --c {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  /* La pared: no se mueve con lo que cuelga de ella. */
+  background: var(--pared) fixed;
+  color: var(--tinta);
+  font: var(--t-cuerpo);
+  user-select: none;
+  cursor: default;
+}
+
+h1, h2, p { margin: 0; }
+h1 { font: var(--t-titulo); letter-spacing: -0.01em; }
+h2 { font: var(--t-seccion); }
+.nota { font: var(--t-nota); color: var(--tinta-suave); }
+
+:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
+/* El título recibe el foco al cambiar de vista, pero no es algo que se pulse. */
+h1:focus-visible { outline: none; }
+
+/* La acción principal: una por pantalla. */
+.boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e2);
+  height: 50px;
+  padding: 0 var(--e6);
+  /* Fijo: al apretar cambia el volumen, no la forma. */
+  border-radius: calc(var(--d-boton) * 3.7);
+  font: var(--t-boton);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.32);
+  cursor: pointer;
+  transition: transform var(--soltar), box-shadow 300ms;
+}
+/* Se hunde hacia la pared: baja, encoge y su sombra se acorta. */
+.boton:enabled:active {
+  --d: 3px;
+  transform: translateY(3px) scale(0.97);
+  transition: transform var(--pulsar), box-shadow var(--pulsar);
+}
+.boton:disabled { --d: 2px; opacity: 0.5; cursor: default; }
+.boton.calido { --c: var(--celular); }
+.boton.peligro { --c: var(--error); }
+/* Para lo que se confirma dentro de un panel. */
+.boton.chico { --d: var(--d-ficha); height: 40px; padding: 0 20px; border-radius: 17px; font: var(--t-cuerpo); font-weight: 640; }
+
+/* Acción secundaria: plana. */
+.accion {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e2);
+  height: 44px;
+  padding: 0 var(--e3);
+  border: 0;
+  border-radius: var(--r-ficha);
+  background: none;
+  color: inherit;
+  font: var(--t-cuerpo);
+  font-weight: 560;
+  cursor: pointer;
+}
+.accion:hover { background: color-mix(in oklab, var(--hundido) 60%, transparent); }
+.accion:active { background: var(--hundido); }
+.accion:disabled { color: var(--tinta-suave); opacity: 0.6; background: none; cursor: default; }
+
+/* Si su icono es de arcilla, es una pieza: asoma al pasar por encima y se hunde al apretar. */
+.accion img { transition: transform var(--soltar), filter 300ms; }
+.accion:enabled:hover img { transform: translateY(-1px); }
+.accion:enabled:active img {
+  transform: translateY(2px) scale(0.93);
+  filter: drop-shadow(1px 1px 1px var(--sombreado));
+  transition: transform var(--pulsar), filter var(--pulsar);
+}
+
+/* La pieza arriba y su palabra debajo: aquí se aprieta la pieza, y no hace falta fondo. */
+.accion.pieza {
+  flex-direction: column;
+  gap: 2px;
+  height: auto;
+  min-width: 84px;
+  padding: var(--e1) var(--e2);
+  font: var(--t-nota);
+  font-weight: 560;
+}
+.accion.pieza:is(:hover, :active) { background: none; }
+.accion.pieza:enabled:hover img { transform: translateY(-2px); }
+.accion.pieza:enabled:active img { transform: translateY(3px) scale(0.93); }
+
+/* Lo hundido. El contorno transparente aparece en alto contraste, donde Windows quita las sombras.
+   Va sin peso para que le gane el del foco. */
+:where(.hueco, .interruptor, .fichas, .campo, progress) {
+  background: var(--hundido);
+  box-shadow: var(--surco);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+/* El surco se distingue del fondo por muy poco: a quien pide más contraste se le dibuja el borde. */
+@media (prefers-contrast: more) {
+  :where(.hueco, .interruptor, .fichas, .campo, progress) { outline-color: var(--tinta-suave); }
+}
+
+/* Interruptor: una ficha que corre por su surco. */
+.interruptor {
+  position: relative;
+  width: 58px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 17px;
+  cursor: pointer;
+}
+.interruptor > .arcilla {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  /* Aquí y no en el interruptor: .arcilla fija su propio color. */
+  --c: var(--ausente);
+  --d: var(--d-ficha);
+  /* Rebota menos que las demás: del surco no se puede salir. */
+  transition: translate 320ms cubic-bezier(0.34, 1.4, 0.5, 1), scale var(--soltar), --c 200ms;
+}
+.interruptor[aria-checked="true"] > .arcilla { --c: var(--encendido); translate: 24px; }
+.interruptor:enabled:active > .arcilla { scale: 1.08 0.92; }
+.interruptor:disabled { opacity: 0.5; cursor: default; }
+
+/* Elegir entre pocas opciones: la ficha se desliza hasta la elegida. `--total` dice cuántas hay y
+   `--elegida`, cuál es, contando desde cero. */
+.fichas {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(52px, 1fr);
+  height: 40px;
+  padding: 3px;
+  border-radius: 20px;
+}
+.fichas > .arcilla {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / var(--total));
+  --d: var(--d-ficha);
+  border-radius: 17px;
+  translate: calc(var(--elegida) * 100%);
+  transition: translate var(--aparecer);
+}
+.fichas > button {
+  position: relative;
+  padding: 0 var(--e3);
+  border: 0;
+  border-radius: 17px;
+  background: none;
+  color: inherit;
+  font: var(--t-cuerpo);
+  font-weight: 560;
+  cursor: pointer;
+  transition: color var(--aparecer);
+}
+.fichas > [aria-pressed="true"] { color: var(--sobre-color); }
+
+.campo {
+  height: 44px;
+  padding: 0 var(--e3);
+  border: 0;
+  border-radius: var(--r-ficha);
+  color: inherit;
+  font: var(--t-cuerpo);
+  user-select: text;
+}
+.campo::placeholder { color: var(--tinta-suave); }
+.campo:focus-visible { outline-offset: 0; }
+
+/* El surco se va llenando de arcilla. */
+progress {
+  appearance: none;
+  height: 14px;
+  padding: 3px;
+  border: 0;
+  border-radius: 7px;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar { background: none; }
+progress::-webkit-progress-value {
+  border-radius: 4px;
+  background: var(--encendido);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.55), inset -1px -2px 3px oklch(from var(--encendido) calc(l - 0.24) c h / 0.46);
+  transition: inline-size 200ms linear;
+}
+/* En alto contraste los colores son los del sistema: lo encendido, lo elegido y lo ya hecho. */
+@media (forced-colors: active) {
+  progress::-webkit-progress-value, .interruptor[aria-checked="true"] > .arcilla, .fichas > .arcilla { background: Highlight; }
+  .fichas > [aria-pressed="true"] { color: HighlightText; }
+  /* Sin esto, a la barra le quitaría el color y al texto elegido le pondría un fondo encima de la ficha. */
+  progress::-webkit-progress-value, .fichas > [aria-pressed="true"] { forced-color-adjust: none; }
+}
+
+/* Los paneles son planos: aclaran la pared y no hacen sombra. */
+.panel { border-radius: var(--r-fila); background: var(--velada); }
+
+/* Solo para lectores de pantalla. */
+.oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; }
+}

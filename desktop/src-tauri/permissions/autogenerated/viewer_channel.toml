@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-viewer-channel"
+description = "Enables the viewer_channel command without any pre-configured scope."
+commands.allow = ["viewer_channel"]
+
+[[permission]]
+identifier = "deny-viewer-channel"
+description = "Denies the viewer_channel command without any pre-configured scope."
+commands.deny = ["viewer_channel"]

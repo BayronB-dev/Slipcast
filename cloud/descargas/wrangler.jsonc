@@ -1,0 +1,12 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "slipcast-descargas",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  // Solo archivos: sin «main», ninguna petición ejecuta código ni gasta el cupo gratuito del punto de encuentro.
+  // La carpeta la prepara scripts/publicar.sh, y solo se sube con él: así el aviso nunca llega antes que sus partes.
+  "assets": { "directory": "./dist/subida", "html_handling": "none", "not_found_handling": "none" }
+}

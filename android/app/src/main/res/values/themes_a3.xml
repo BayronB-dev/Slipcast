@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Actividades que solo existen porque Android las exige: se abren y se cierran sin que se note. -->
+    <style name="Theme.Mirror.SinInterfaz" parent="Theme.Mirror.Invisible">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>
