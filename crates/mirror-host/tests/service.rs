@@ -399,6 +399,76 @@ fn la_interfaz_ve_el_estado_y_el_celular_y_envia_archivos() {
     assert_eq!(ended, StreamEndReason::StoppedLocally);
 }
 
+/// Con los núcleos de verdad en los dos lados. El tono del celular simulado no suena en ningún sitio.
+#[test]
+fn el_sonido_del_celular_llega_mientras_se_pide() {
+    let pc = Pc::start();
+    let ui = pc.place.ui();
+    let mut phone = mirror_sim::Phone::open(None, true).unwrap();
+    phone.pair(&ui.invite()).unwrap();
+    let (id, line) = (phone.id(), phone.endpoint().clone());
+    let showing = std::thread::spawn(move || phone.show(LONG).unwrap());
+    let ask = |enabled| ui.ask(UiRequest::PhoneSound { id, enabled });
+    let state = || {
+        ui.find(|event| match event {
+            UiEvent::PhoneSound { state, .. } => Some(state),
+            _ => None,
+        })
+    };
+    let packet = || {
+        ui.find(|event| match event {
+            UiEvent::PhoneAudio { packet, .. } => Some(packet),
+            _ => None,
+        })
+    };
+    // Cuántas tramas de sonido llegan mientras pasan esos cuadros.
+    let heard_during = |frames: u32| {
+        let (mut seen, mut heard) = (0, 0);
+        ui.find(|event| {
+            seen += u32::from(matches!(event, UiEvent::PhoneFrame { .. }));
+            heard += u32::from(matches!(event, UiEvent::PhoneAudio { .. }));
+            (seen == frames).then_some(heard)
+        })
+    };
+
+    ui.ask(UiRequest::OpenPhone {
+        id,
+        view: ViewRequest { audio: false, ..ViewRequest::new(StreamKind::PhoneScreen) },
+    });
+    assert_eq!(heard_during(20), 0, "nadie lo pidió");
+    ask(true);
+    assert_eq!(state(), PhoneSound::On);
+    let mut decoder = opus::Decoder::new(48_000, opus::Channels::Stereo).unwrap();
+    let (first, mut loudest) = (packet(), 0.0f32);
+    for expected in first.seq + 1..first.seq + 40 {
+        let packet = packet();
+        assert_eq!(packet.seq, expected, "sin huecos ni repetidas");
+        let mut sound = [0.0; 960];
+        assert_eq!(decoder.decode_float(&packet.data, &mut sound, false).unwrap(), 480);
+        loudest = sound.iter().fold(loudest, |peak, sample| peak.max(sample.abs()));
+    }
+    assert!((0.2..0.3).contains(&loudest), "{loudest}");
+
+    ask(false);
+    assert_eq!(state(), PhoneSound::Off);
+    assert_eq!(heard_during(20), 0);
+
+    // La red se corta y vuelve: nadie lo pide otra vez.
+    ask(true);
+    assert_eq!(state(), PhoneSound::On);
+    packet();
+    line.simulate_cut(true);
+    ui.until(|state| state.devices[0].path.is_none().then_some(()));
+    line.simulate_cut(false);
+    assert_eq!(state(), PhoneSound::On);
+    packet();
+
+    ui.ask(UiRequest::ClosePhone { id });
+    let shown = showing.join().unwrap();
+    assert_eq!(shown.ended, Some(DisconnectReason::Remote));
+    assert!(shown.audio_packets > 40, "{shown:?}");
+}
+
 /// Un emparejamiento que no llega al disco se pierde al reiniciar.
 #[test]
 fn lo_emparejado_y_los_ajustes_sobreviven_al_reinicio() {

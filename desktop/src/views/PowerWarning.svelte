@@ -46,10 +46,10 @@
   main { grid-template-columns: auto 1fr; column-gap: var(--e5); }
   main > div { display: grid; gap: var(--e1); }
   h1 { text-wrap: balance; }
-  /* Con la letra muy grande las figuras no caben: mandan las palabras. */
-  @container (max-height: 400px) or (max-width: 560px) {
+  /* Con la letra muy grande las figuras no caben: mandan las palabras. Con la forma de un celular, sí. */
+  @container (max-height: 400px) or ((max-width: 560px) and (max-height: 640px)) {
     :global(.stage):has(~ main) { display: none; }
-    main { column-gap: var(--e3); margin-top: var(--e4); }
+    main { align-content: safe center !important; column-gap: var(--e3); margin-top: var(--e4); }
     h1 { font-size: 21px; line-height: 1.14; }
   }
 </style>

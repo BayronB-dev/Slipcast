@@ -1,4 +1,4 @@
-//! Medidas del visor: la ventana siempre calza con la forma del celular.
+//! Medidas de la ventana: con un celular a la vista calza con su forma; en el inicio, la que quiera la persona.
 //!
 //! Todo en píxeles físicos salvo donde se diga otra cosa.
 
@@ -15,8 +15,7 @@ pub struct Layout {
 pub fn layout() -> Layout {
     static LAYOUT: OnceLock<Layout> = OnceLock::new();
     *LAYOUT.get_or_init(|| {
-        serde_json::from_str(include_str!("../../src/lib/viewer-layout.json"))
-            .expect("medidas del visor no válidas")
+        serde_json::from_str(include_str!("../../src/lib/viewer-layout.json")).expect("medidas no válidas")
     })
 }
 
@@ -59,6 +58,29 @@ pub struct Rect {
     pub bottom: f64,
 }
 
+impl Rect {
+    pub fn at((left, top): (f64, f64), size: Size) -> Self {
+        Self { left, top, right: left + size.width, bottom: top + size.height }
+    }
+
+    pub fn size(self) -> Size {
+        Size { width: self.right - self.left, height: self.bottom - self.top }
+    }
+}
+
+/// Entre dos sitios, cuando ha pasado `part` del tiempo. Arranca y llega despacio.
+pub fn between(from: Rect, to: Rect, part: f64) -> Rect {
+    let part = part.clamp(0.0, 1.0);
+    let way = part * part * (3.0 - 2.0 * part);
+    let side = |from: f64, to: f64| (from + (to - from) * way).round();
+    Rect {
+        left: side(from.left, to.left),
+        top: side(from.top, to.top),
+        right: side(from.right, to.right),
+        bottom: side(from.bottom, to.bottom),
+    }
+}
+
 /// Alto de la franja de arriba y ancho que tiene que asomar para poder agarrar una ventana.
 const HANDLE: Size = Size { width: 120.0, height: 30.0 };
 
@@ -81,6 +103,17 @@ pub fn recenter(old: Rect, size: Size, area: Rect) -> (f64, f64) {
         place(old.left, old.right, size.width, area.left, area.right).round_ties_even(),
         place(old.top, old.bottom, size.height, area.top, area.bottom).round_ties_even(),
     )
+}
+
+/// Un sitio recordado puede ser de un monitor que ya no está. Si no cabe en `area`, se encoge; y si no quedaría de
+/// dónde agarrar la ventana, va al centro.
+pub fn bring_back(window: Rect, area: Rect) -> Rect {
+    let (own, room) = (window.size(), area.size());
+    if own.width <= room.width && own.height <= room.height && reachable(window, area) {
+        return window;
+    }
+    let size = Size { width: own.width.min(room.width), height: own.height.min(room.height) };
+    Rect::at(recenter(area, size, area), size)
 }
 
 /// Bordes tal como los numera Windows en WM_SIZING.
@@ -203,6 +236,41 @@ mod tests {
         // Con el título por encima de la pantalla, en un monitor que ya no está o bajo la barra de tareas.
         for (left, top) in [(300.0, -300.0), (2500.0, 100.0), (-880.0, 100.0), (300.0, 1031.0)] {
             assert!(!reachable(window(left, top), area), "{left}, {top}");
+        }
+    }
+
+    #[test]
+    fn lo_recordado_de_un_monitor_que_ya_no_esta_vuelve_a_la_pantalla() {
+        let area = Rect { left: 0.0, top: 0.0, right: 1920.0, bottom: 1032.0 };
+        let own = Size { width: 896.0, height: 619.0 };
+        let here = Rect::at((-8.0, 40.0), own);
+        assert_eq!(bring_back(here, area), here, "donde la dejó la persona, aunque asome");
+        let centered = Rect::at((512.0, 206.0), own);
+        assert_eq!(bring_back(Rect::at((3600.0, 300.0), own), area), centered);
+        assert_eq!(bring_back(Rect::at((300.0, -400.0), own), area), centered);
+        let huge = Rect::at((100.0, 100.0), Size { width: 3400.0, height: 500.0 });
+        assert_eq!(
+            bring_back(huge, area),
+            Rect::at((0.0, 266.0), Size { width: 1920.0, height: 500.0 }),
+            "si no cabe, se encoge"
+        );
+    }
+
+    #[test]
+    fn de_una_forma_a_otra_sin_saltos_y_sin_correrse() {
+        let from = Rect { left: 512.0, top: 206.0, right: 1408.0, bottom: 825.0 };
+        let to = Rect { left: 737.0, top: 83.0, right: 1183.0, bottom: 948.0 };
+        assert_eq!((between(from, to, 0.0), between(from, to, 1.0)), (from, to));
+        assert_eq!(between(from, to, 7.0), to, "un cuadro que llega tarde no se pasa");
+        let middle = |rect: Rect| ((rect.left + rect.right) / 2.0, (rect.top + rect.bottom) / 2.0);
+        let mut last = from;
+        for step in 0..=18 {
+            let now = between(from, to, step as f64 / 18.0);
+            assert!(now.left >= last.left && now.top <= last.top, "{step}: no vuelve atrás");
+            assert!(now.left - last.left <= 20.0, "{step}: {} px de golpe", now.left - last.left);
+            let ((x, y), (cx, cy)) = (middle(now), middle(from));
+            assert!((x - cx).abs() <= 1.0 && (y - cy).abs() <= 1.0, "{step}: el centro no se mueve");
+            last = now;
         }
     }
 

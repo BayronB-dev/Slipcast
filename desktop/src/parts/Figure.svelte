@@ -36,7 +36,7 @@
   const open: HTMLImageElement[] = [];
 
   /** Lo coloca como diga el motor. */
-  export function paint({ x, y, scale, squash, turn, lookX, lookY, body, before, fade, blink }: Figure) {
+  export function paint({ x, y, scale, squash, turn, lookX, lookY, body, before, fade, blink, own }: Figure) {
     const k = scale.at, angle = (turn.at * Math.PI) / 180, cos = Math.cos(angle), sin = Math.sin(angle);
     const at = (dx: number, dy: number) =>
       `translate(${((x.at + dx) * u).toFixed(2)}px, ${((y.at + dy) * u).toFixed(2)}px) rotate(${turn.at.toFixed(3)}deg) scale(${(k * (2 - squash.at)).toFixed(4)}, ${(k * squash.at).toFixed(4)})`;
@@ -45,7 +45,7 @@
     shade.style.transform = at(k * (FALL.x - FALL.x * cos + FALL.y * sin), k * (FALL.y - FALL.x * sin - FALL.y * cos));
     features.style.transform = `translate(${(lookX.at * u).toFixed(2)}px, ${(lookY.at * u).toFixed(2)}px)`;
     // Al crecer para ser la imagen de verdad, la cara se va.
-    features.style.opacity = String(Math.min(1, Math.max(0, 1 - (k - 1.03) * 9)));
+    features.style.opacity = String(Math.min(1, Math.max(0, 1 - (k / own - 1.03) * 9)));
     SKINS.forEach((skin, i) => {
       const { style } = skins[i]!, now = skin === body;
       style.zIndex = now ? "1" : "0";

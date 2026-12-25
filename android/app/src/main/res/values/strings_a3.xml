@@ -7,6 +7,8 @@
     <string name="permiso_captura_detalle">Conecta el cable una vez y prepara el celular desde el PC. Sin eso, Android pide permiso después de cada reinicio.</string>
     <string name="permiso_teclado">Escribir desde el PC</string>
     <string name="permiso_teclado_detalle">Activa «Teclado del PC». Solo aparece mientras manejas el celular desde el PC; al terminar vuelve el tuyo.</string>
+    <string name="permiso_sonido">Oírlo en el PC</string>
+    <string name="permiso_sonido_detalle">Para oír en el PC lo que suena en este celular. Android lo llama grabar audio, pero Slipcast no usa el micrófono.</string>
     <string name="permiso_avisos">Avisos</string>
     <string name="permiso_avisos_detalle">Para saber cuándo tu PC está viendo este celular y poder cortarlo.</string>
     <string name="permiso_bateria">Seguir disponible en reposo</string>

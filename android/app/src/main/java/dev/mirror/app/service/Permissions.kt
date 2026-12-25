@@ -1,6 +1,7 @@
 package dev.mirror.app.service
 
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.Manifest.permission.RECORD_AUDIO
 import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -42,8 +43,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-/** Lo que Android debe conceder para que el PC pueda ver y manejar este celular. [detail] en null: lo dice su marca. */
-enum class Permission(@param:StringRes val title: Int, @param:StringRes val detail: Int?) {
+/**
+ * Lo que Android debe conceder para que el PC pueda ver y manejar este celular. [detail] en null: lo dice su marca.
+ * [optional]: sin él todo lo demás funciona, así que no se cuenta entre los que faltan.
+ */
+enum class Permission(@param:StringRes val title: Int, @param:StringRes val detail: Int?, val optional: Boolean = false) {
     ACCESSIBILITY(R.string.permiso_accesibilidad, R.string.permiso_accesibilidad_detalle),
 
     /**
@@ -56,6 +60,9 @@ enum class Permission(@param:StringRes val title: Int, @param:StringRes val deta
     /** Abrir la ventana que pide la captura sin que nadie toque el celular. Solo lo prohíbe Xiaomi. */
     WINDOWS(R.string.permiso_ventana, null),
     KEYBOARD(R.string.permiso_teclado, R.string.permiso_teclado_detalle),
+
+    /** Android llama «grabar audio» a tomar lo que suena en el celular. El micrófono no se usa. */
+    SOUND(R.string.permiso_sonido, R.string.permiso_sonido_detalle, optional = true),
     NOTIFICATIONS(R.string.permiso_avisos, R.string.permiso_avisos_detalle),
     BATTERY(R.string.permiso_bateria, R.string.permiso_bateria_detalle),
 
@@ -80,6 +87,8 @@ data class PermissionsState(
     @Transient val stay: Boolean = true,
     /** La Protección avanzada de Android 17 no deja que nadie maneje este celular. El PC lo sabe por [CableAnswer]. */
     @Transient val shielded: Boolean = false,
+    /** Se puede oír en el PC lo que suena aquí. El PC lo sabe cuando lo pide. */
+    @Transient val sound: Boolean = false,
 ) {
     operator fun get(permission: Permission): Boolean = when (permission) {
         Permission.ACCESSIBILITY -> accessibility
@@ -87,12 +96,13 @@ data class PermissionsState(
         Permission.CAPTURE -> capture
         Permission.WINDOWS -> windows
         Permission.KEYBOARD -> ime
+        Permission.SOUND -> sound
         Permission.NOTIFICATIONS -> notifications
         Permission.BATTERY -> battery
         Permission.SECURE_SETTINGS -> secureSettings
     }
 
-    val missing: List<Permission> get() = Permission.entries.filterNot(::get)
+    val missing: List<Permission> get() = Permission.entries.filterNot { it.optional || get(it) }
 
     /** A un ayudante nadie lo ve ni lo maneja: lo que solo sirve para eso no le falta. */
     fun forHelper() = copy(capture = true, secureSettings = true, accessibility = true, ime = true, windows = true)
@@ -133,6 +143,7 @@ object Permissions {
             notifications = NotificationManagerCompat.from(app).areNotificationsEnabled(),
             windows = Brand.of(app).windows == null || windowsAllowed(app),
             shielded = shielded(app),
+            sound = granted(app, RECORD_AUDIO),
         ).also { current.value = it }
     }
 
@@ -157,6 +168,7 @@ object Permissions {
             Permission.ACCESSIBILITY -> activity.open(accessibilitySettings(activity))
             Permission.CAPTURE -> activity.open(ProjectionActivity.intent(activity))
             Permission.KEYBOARD -> activity.open(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            Permission.SOUND -> if (!ask(activity, RECORD_AUDIO)) openInfo(activity)
             Permission.NOTIFICATIONS -> askForNotifications(activity)
             Permission.BATTERY -> askForBattery(activity)
             Permission.WINDOWS -> activity.openFirst(Brand.of(activity).windows)
@@ -205,8 +217,10 @@ object Permissions {
     /** El último intento no la puso en marcha. HyperOS necesita más tiempo entre quitarla y ponerla. */
     @Volatile private var stubborn = false
 
-    fun canWriteSettings(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, WRITE_SECURE_SETTINGS) == PERMISSION_GRANTED
+    fun canWriteSettings(context: Context): Boolean = granted(context, WRITE_SECURE_SETTINGS)
+
+    private fun granted(context: Context, permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PERMISSION_GRANTED
 
     /** Activada en los ajustes, aunque Android todavía no la haya puesto en marcha. */
     fun accessibilityRequested(context: Context): Boolean =
@@ -216,11 +230,12 @@ object Permissions {
         context.getSystemService(AppOpsManager::class.java)
             .checkOpNoThrow(OP_PROJECT_MEDIA, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
 
-    /** Avisa si se concede o se quita el permiso de capturar, que no pasa por ninguna pantalla de la app. */
-    internal fun watchCapture(context: Context, listener: AppOpsManager.OnOpChangedListener) =
-        context.getSystemService(AppOpsManager::class.java).startWatchingMode(OP_PROJECT_MEDIA, context.packageName, listener)
+    /** Avisa si se concede o se quita el permiso de capturar o el de oír, que pueden no pasar por ninguna pantalla de la app. */
+    internal fun watch(context: Context, listener: AppOpsManager.OnOpChangedListener) = context.getSystemService(AppOpsManager::class.java).run {
+        for (op in listOf(OP_PROJECT_MEDIA, AppOpsManager.OPSTR_RECORD_AUDIO)) startWatchingMode(op, context.packageName, listener)
+    }
 
-    internal fun unwatchCapture(context: Context, listener: AppOpsManager.OnOpChangedListener) =
+    internal fun unwatch(context: Context, listener: AppOpsManager.OnOpChangedListener) =
         context.getSystemService(AppOpsManager::class.java).stopWatchingMode(listener)
 
     private fun keyboardEnabled(context: Context): Boolean {
@@ -276,20 +291,19 @@ object Permissions {
     }
 
     private fun askForNotifications(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ask(activity, POST_NOTIFICATIONS)) return
+        activity.open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
+    }
+
+    /** Con la pregunta de Android. Falso si ya no la muestra, porque se negó dos veces: entonces toca ir a sus ajustes. */
+    private fun ask(activity: Activity, permission: String): Boolean {
         val asked = activity.getSharedPreferences("permisos", Context.MODE_PRIVATE)
-        val canAsk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(activity, POST_NOTIFICATIONS) != PERMISSION_GRANTED &&
-            (activity.shouldShowRequestPermissionRationale(POST_NOTIFICATIONS) || !asked.contains(POST_NOTIFICATIONS))
+        val canAsk = !granted(activity, permission) && (activity.shouldShowRequestPermissionRationale(permission) || !asked.contains(permission))
         if (canAsk) {
-            // Tras dos negativas Android ya no muestra la pregunta: entonces toca ir a Ajustes.
-            asked.edit { putBoolean(POST_NOTIFICATIONS, true) }
-            activity.requestPermissions(arrayOf(POST_NOTIFICATIONS), 1)
-        } else {
-            activity.open(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
-            )
+            asked.edit { putBoolean(permission, true) }
+            activity.requestPermissions(arrayOf(permission), 1)
         }
+        return canAsk
     }
 
     // La app no va a la tienda y necesita seguir conectada: es el caso para el que existe esta pantalla.

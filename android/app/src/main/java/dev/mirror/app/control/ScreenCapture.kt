@@ -66,7 +66,10 @@ internal class ScreenCapture(private val context: Context, private val core: Mir
     private val manager = context.getSystemService(MediaProjectionManager::class.java)
     private val memory = context.getSharedPreferences("captura", Context.MODE_PRIVATE)
 
-    private var held: Held? = null
+    @Volatile private var held: Held? = null
+
+    /** La misma sirve para el sonido. Se puede leer desde cualquier hilo. */
+    val projection: MediaProjection? get() = held?.projection
 
     /** Dónde se dibuja ahora; null en pausa. */
     private var canvas: Surface? = null

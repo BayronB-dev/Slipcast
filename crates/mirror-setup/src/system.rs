@@ -74,8 +74,9 @@ pub trait System {
     fn add_firewall_rule(&self, rule: &Rule) -> io::Result<()>;
     fn remove_firewall_rules(&self, which: &dyn Fn(&Rule) -> bool) -> io::Result<()>;
 
-    fn put_shortcut(&self) -> io::Result<()>;
-    fn remove_shortcut(&self) -> io::Result<()>;
+    /// Deja en `at` un acceso directo a la app: [`Paths::shortcut`] o [`Paths::desktop`].
+    fn put_shortcut(&self, at: &Path) -> io::Result<()>;
+    fn remove_shortcut(&self, at: &Path) -> io::Result<()>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

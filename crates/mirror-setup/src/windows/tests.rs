@@ -112,6 +112,7 @@ fn rutas_y_estado_sin_permisos() {
     assert!(system.paths.program.is_absolute() && system.paths.program.ends_with("Slipcast"));
     assert!(system.paths.data.ends_with(r"ProgramData\Slipcast"), "{:?}", system.paths.data);
     assert!(system.paths.shortcut.parent().unwrap().is_dir());
+    assert!(system.paths.desktop.ends_with(r"Public\Desktop\Slipcast.lnk"), "{:?}", system.paths.desktop);
     assert!(system.free_space().unwrap() > 0);
     crate::status(&system).unwrap();
     // Sin ser administrador no hay nada que activar, pero tampoco debe fallar.
@@ -129,7 +130,7 @@ fn un_entorno_manipulado_no_cambia_las_rutas() {
             ("windir", r"Z:\malo"),
             ("PATH", r"Z:\malo"),
         ])
-        .envs([("ProgramData", r"Z:\malo"), ("ALLUSERSPROFILE", r"Z:\malo")])
+        .envs([("ProgramData", r"Z:\malo"), ("ALLUSERSPROFILE", r"Z:\malo"), ("PUBLIC", r"Z:\malo")])
         .creation_flags(CREATE_NO_WINDOW.0)
         .output()
         .unwrap();
@@ -621,8 +622,9 @@ impl Sandbox {
             program: temp.join("Archivos de programa").join("Slipcast"),
             data: temp.join("ProgramData").join("Slipcast"),
             shortcut: temp.join("Slipcast.lnk"),
+            desktop: temp.join("Escritorio").join("Slipcast.lnk"),
         };
-        for dir in [&paths.program, &paths.data] {
+        for dir in [&paths.program, &paths.data, &paths.desktop] {
             fs::create_dir(dir.parent().unwrap()).unwrap();
         }
         let registry = private_registry(&temp.join("registro.dat"));
@@ -761,11 +763,11 @@ impl System for Sandbox {
     fn remove_key(&self, key: &str) -> io::Result<()> {
         self.windows.remove_key(key)
     }
-    fn put_shortcut(&self) -> io::Result<()> {
-        self.windows.put_shortcut()
+    fn put_shortcut(&self, at: &Path) -> io::Result<()> {
+        self.windows.put_shortcut(at)
     }
-    fn remove_shortcut(&self) -> io::Result<()> {
-        self.windows.remove_shortcut()
+    fn remove_shortcut(&self, at: &Path) -> io::Result<()> {
+        self.windows.remove_shortcut(at)
     }
 }
 
@@ -809,7 +811,7 @@ fn instala_actualiza_y_desinstala_en_una_carpeta_temporal() {
 
     install(&world, &old, quiet).unwrap();
     assert!(installed_apk() == apk(1));
-    assert!(paths.shortcut.exists());
+    assert!(paths.shortcut.exists() && paths.desktop.exists());
     let installed = status(&world).unwrap().unwrap();
     assert!(installed.complete);
     assert_eq!(next_action(Some(&installed), Some(&old)), crate::setup::Action::Uninstall);
@@ -844,10 +846,36 @@ fn instala_actualiza_y_desinstala_en_una_carpeta_temporal() {
     window.wait().unwrap();
     assert_eq!(leftovers.unwrap(), Leftovers { at_boot: true, stuck: Vec::new() });
     assert_eq!(alive, [true, false]);
-    assert!(!paths.program.exists() && !paths.data.exists() && !paths.shortcut.exists());
+    assert!(!paths.program.exists() && !paths.data.exists());
+    assert!(!paths.shortcut.exists() && !paths.desktop.exists());
     assert_eq!(files::size(&paths.doomed()), files::size(&system_dir().unwrap().join("ping.exe")));
     assert_eq!(status(&world).unwrap(), None);
     assert!(world.service.borrow().is_none() && world.rules.borrow().is_empty());
+}
+
+/// Si falta el escritorio de todos, cualquier cuenta puede crearlo como un enlace a otra carpeta.
+#[test]
+fn en_un_escritorio_que_creo_otra_cuenta_no_se_toca_nada() {
+    let temp = Temp::new("escritorio");
+    let mut windows = Sandbox::new(&temp).windows;
+    let Paths { shortcut, desktop, .. } = windows.paths.clone();
+    windows.put_shortcut(&desktop).unwrap();
+    windows.remove_shortcut(&desktop).unwrap();
+    assert!(!desktop.exists());
+
+    windows.program_rights = mine(|_| false);
+    let (folder, target) = (desktop.parent().unwrap(), temp.join("ajena"));
+    fs::remove_dir(folder).unwrap();
+    assert!(windows.put_shortcut(&desktop).is_err(), "sin carpeta no se crea");
+    windows.remove_shortcut(&desktop).unwrap();
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("Slipcast.lnk"), b"de otro").unwrap();
+    junction(folder, &target);
+    assert!(windows.put_shortcut(&desktop).is_err());
+    windows.remove_shortcut(&desktop).unwrap();
+    assert_eq!(fs::read(target.join("Slipcast.lnk")).unwrap(), b"de otro");
+    // El menú Inicio lo crea Windows y no cambia de dueño.
+    windows.put_shortcut(&shortcut).unwrap();
 }
 
 /// Con archivos y programas de verdad: quien vuelve atrás corre desde la carpeta que él mismo cambia de nombre.

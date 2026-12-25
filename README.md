@@ -15,7 +15,7 @@ Descarga las dos piezas de la [última versión](https://github.com/BayronB-dev/
 
 Slipcast todavía no lleva una firma digital de pago, así que Windows dirá «editor desconocido». Si antes sale «Windows protegió su PC», pulsa **Más información** y **Ejecutar de todas formas**, solo si lo descargaste de aquí. Un antivirus o un PC de empresa pueden bloquearlo.
 
-En el PC, Slipcast arranca con Windows y queda junto al reloj. Funciona incluso antes de iniciar sesión y muestra también los avisos de administrador.
+En el PC, Slipcast deja un icono en el escritorio, arranca con Windows y queda junto al reloj. Funciona incluso antes de iniciar sesión y muestra también los avisos de administrador.
 
 Cuando hay una versión nueva, el PC lo dice en su inicio y junto al reloj: pulsa **Actualizar**. Hasta entonces no descarga nada, y no la pone mientras alguien use Slipcast. Si la nueva falla, vuelve sola la anterior. Después, el celular la ofrece al abrir Slipcast: toca **Actualizar**. La primera vez, Android puede pedir un permiso. Los equipos siguen unidos.
 
@@ -65,14 +65,14 @@ Abre Slipcast y toca **Entrar**. El celular es un panel táctil:
 | Pellizcar | Acerca la imagen |
 | Tocar con tres dedos | Muestra u oculta el teclado |
 
-La pestaña del borde derecho abre el menú: teclado con teclas especiales (Ctrl, Alt, Win, F1 a F12), girar la pantalla, sonido, calidad, bloquear el PC y desconectar. En **Puntero** puedes cambiar a *Toque directo*: ahí tocas las cosas donde están y un dedo desplaza la página.
+La pestaña del borde derecho abre el menú: teclado con teclas especiales (Ctrl, Alt, Win, F1 a F12), girar la pantalla, sonido y su volumen, calidad, bloquear el PC y desconectar. En **Puntero** puedes cambiar a *Toque directo*: ahí tocas las cosas donde están y un dedo desplaza la página.
 
 - **Calidad automática** se adapta a la red. *Fluida* prefiere el movimiento y *Nítida*, el detalle.
 - **Atrás** en Android cierra el teclado o abre el menú, para no salir sin querer. Se sale con **Desconectar**.
 
 ## Manejar el celular desde el PC
 
-Abre Slipcast en el PC y pulsa **Ver celular**.
+Abre Slipcast en el PC y pulsa **Ver celular**. La ventana toma la forma de tu celular; con **Volver**, el último de sus botones, regresa al inicio. Si cambias su tamaño, Slipcast lo recuerda para la próxima vez.
 
 | Con el PC | En el celular |
 |---|---|
@@ -87,6 +87,10 @@ Abre Slipcast en el PC y pulsa **Ver celular**.
 Al escribir desde el PC, el teclado de la pantalla del celular se aparta para no tapar la imagen. Si dejas de usar el PC unos segundos y tocas un campo en el celular, sale como siempre.
 
 El celular avisa siempre que el PC lo está viendo, y desde ese aviso se puede **Cortar**. Las aplicaciones bancarias y el video protegido se ven en negro: es una protección de Android que Slipcast no salta.
+
+El sonido del celular se oye en el PC mientras lo ves, y el celular se calla para no oírlo dos veces. La primera vez hay que permitirlo en el celular: **Ajustes**, **Permisos**, **Oírlo en el PC**. Android lo llama grabar audio, pero Slipcast no usa el micrófono. En la columna de botones, **Sonido** sube y baja el volumen o lo silencia. Algunas aplicaciones no dejan que su sonido salga del celular: Slipcast lo avisa y esas se siguen oyendo en él.
+
+**Captura de pantalla** guarda lo que se ve del celular en Imágenes, en la carpeta Slipcast.
 
 Lo que copias en un equipo se puede pegar en el otro mientras están conectados. Se apaga en Ajustes.
 
@@ -119,6 +123,7 @@ Slipcast no necesita que el PC se encienda solo cuando vuelve la luz. A cambio, 
 | `crates/mirror-core` | Unión, conexión, cifrado y sesiones. Lo usan los dos lados. |
 | `crates/mirror-proto` | Mensajes entre equipos y entre procesos |
 | `crates/mirror-host` | Servicio de Windows y agente: captura, sonido, ratón y teclado |
+| `crates/mirror-sound` | Comprimir el sonido y tocarlo sin cortes. Lo usan los dos lados. |
 | `crates/mirror-android` | Biblioteca nativa de la app Android |
 | `crates/mirror-cable` | Preparar el celular por USB |
 | `crates/mirror-sim` | Celular simulado para las pruebas |

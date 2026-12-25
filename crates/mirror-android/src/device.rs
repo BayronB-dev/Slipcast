@@ -11,7 +11,6 @@ pub use pc::*;
 
 #[cfg(not(target_os = "android"))]
 mod pc {
-    use crate::audio::{Notice, Playout, Speaker};
     use crate::decoder::{CodecEvent, Decoder, Opener, Plan};
     use crate::encoder::{Encoder, EncoderEvent, Output};
     use crate::files::Target;
@@ -22,6 +21,7 @@ mod pc {
     use jni::objects::JObject;
     use jni::Env;
     use mirror_proto::session::Codec;
+    use mirror_sound::playout::{Notice, Playout, Speaker};
     use parking_lot::Mutex;
     use std::sync::Arc;
 

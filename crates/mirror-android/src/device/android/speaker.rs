@@ -1,8 +1,8 @@
 //! AAudio en modo de baja latencia. Se usa directamente porque el envoltorio del crate
 //! `ndk` aborta el proceso si falla al cerrar, y eso puede pasar al quitar unos auriculares.
 
-use crate::audio::{Notice, Playout, Speaker, CHANNELS, RATE};
 use crossbeam_channel::Sender;
+use mirror_sound::playout::{Notice, Playout, Speaker, CHANNELS, RATE};
 use ndk_sys::*;
 use parking_lot::Mutex;
 use std::ffi::{c_void, CStr};

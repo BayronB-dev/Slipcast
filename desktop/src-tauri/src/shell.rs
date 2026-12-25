@@ -2,9 +2,13 @@
 
 use std::ffi::OsStr;
 use std::io;
+use std::path::Path;
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
-use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+use windows::Win32::UI::Shell::{
+    ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteExW, SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, IDOK, MB_ICONINFORMATION, MB_OKCANCEL, MB_SETFOREGROUND, SW_SHOWNORMAL,
 };
@@ -35,6 +39,21 @@ pub fn open(what: &OsStr) -> io::Result<()> {
     }
 }
 
+/// Abre la carpeta de un archivo, con él elegido.
+pub fn show_file(path: &Path) -> io::Result<()> {
+    path.metadata()?;
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let item = ILCreateFromPathW(&HSTRING::from(path));
+        if item.is_null() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let shown = SHOpenFolderAndSelectItems(item, None, 0);
+        ILFree(Some(item));
+        shown.map_err(io::Error::from)
+    }
+}
+
 /// Sin WebView2 no se puede dibujar ninguna ventana: lo cuenta con un aviso de Windows y ofrece la página de donde
 /// se instala.
 pub fn explain_missing_webview() {
@@ -50,7 +69,6 @@ pub fn explain_missing_webview() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn abre_lo_que_hay_y_avisa_si_no_esta() {
@@ -59,5 +77,6 @@ mod tests {
         open(quiet.as_os_str()).unwrap();
         let missing = std::env::temp_dir().join("mirror-no-existe.txt");
         assert!(open(missing.as_os_str()).is_err());
+        assert!(show_file(&missing).is_err());
     }
 }

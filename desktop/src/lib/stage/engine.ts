@@ -11,7 +11,16 @@ import { STAGE, type StageFace } from "./data";
 export type LinkKind = "none" | "searching" | "local" | "direct" | "relay" | "broken";
 export interface Wish { pc: StageFace; phone: StageFace; link: LinkKind; locked: boolean }
 export interface Point { x: number; y: number }
-export type Site = (typeof STAGE.sitios)[keyof typeof STAGE.sitios];
+/** Dónde va cada figura. */
+export interface Site {
+  readonly ancho: number;
+  readonly alto: number;
+  readonly pc: readonly [x: number, y: number];
+  readonly celular: readonly [x: number, y: number];
+  /** Lado del PC por el que entra el cable. */
+  readonly puerto: "izq" | "der";
+  readonly holgura: Readonly<Record<"local" | "directo" | "rele" | "flojo", number>>;
+}
 
 /** Por debajo de esto, la cuerda está quieta. */
 const ROPE_STILL = 0.0004;
@@ -59,6 +68,8 @@ export class Figure {
   fade = 1;
   /** Altura de los ojos abiertos: baja un instante al parpadear. */
   blink = 1;
+  /** Su tamaño de siempre. Más de 1 si viene de otro sitio donde era más grande, hasta que toma el de este. */
+  own = 1;
 
   /** Su sitio en la escena. */
   readonly home: Point;
@@ -92,7 +103,7 @@ export class Figure {
   settle(face: StageFace): void {
     this.base = face;
     this.show(face);
-    [this.before, this.fade, this.blink] = [this.body, 1, 1];
+    [this.before, this.fade, this.blink, this.own] = [this.body, 1, 1, 1];
     this.tense();
     this.springs.forEach((spring) => spring.jump(spring === this.x ? this.home.x : spring === this.y ? this.home.y : spring === this.scale || spring === this.squash ? 1 : 0));
   }
@@ -144,7 +155,7 @@ export class Stage {
   readonly site: Site;
   private readonly random: () => number;
 
-  constructor(site: Site, random: () => number = Math.random) {
+  constructor(site: Site, random: () => number = Math.random, wish?: Wish) {
     this.site = site;
     this.random = random;
     this.pc = new Figure({ x: site.pc[0], y: site.pc[1] });
@@ -153,7 +164,7 @@ export class Stage {
     this.plug = { x: new Spring(0, STAGE.muelles.enchufe), y: new Spring(0, STAGE.muelles.enchufe) };
     this.slack = new Spring(site.holgura.flojo, STAGE.muelles.holgura);
     this.thick = new Spring(STAGE.cable.radio.flojo, STAGE.muelles.holgura);
-    this.settle(this.now);
+    this.settle(wish ?? this.now);
   }
 
   // --- Lo que se le pide
@@ -197,6 +208,47 @@ export class Stage {
       figure.tense();
       [figure.x.to, figure.y.to, figure.scale.to, figure.squash.to] = [figure.home.x, figure.home.y, 1, 1];
     }
+  }
+  /** Al revés que `enter`: las dos vuelven a su sitio. Con `from`, como si esa pantalla ya fuera la imagen; si no, desde donde estén. */
+  comeBack(who: "pc" | "phone", from?: Point & { scale: number; squash?: number }): void {
+    const figure = this[who], other = this[who === "pc" ? "phone" : "pc"];
+    if (from) {
+      this.enter(who, from);
+      for (const spring of [figure.x, figure.y, figure.scale, figure.squash, other.y]) spring.jump(spring.to);
+    }
+    this.leave();
+    // Las dos a la par, y sin pasarse: la ventana se está cerrando a su alrededor.
+    for (const one of [figure, other]) one.tense(GROW);
+  }
+
+  /**
+   * Sigue por donde iba `other`, que se veía en otro sitio de la ventana o a otro tamaño: su origen queda aquí en `x`, `y`,
+   * y cada unidad suya mide `k` de estas. Desde ahí, cada cosa va a donde le toca.
+   */
+  carry(other: Stage, { x, y, k }: Point & { k: number }): void {
+    const next = this.now;
+    if (other !== this) this.settle(other.now, false);
+    const move = (to: Spring, from: Spring, zero = 0, size = 1) => { [to.at, to.speed] = [zero + from.at * size, from.speed * size]; };
+    for (const who of ["pc", "phone"] as const) {
+      const to = this[who], from = other[who];
+      move(to.x, from.x, x, k), move(to.y, from.y, y, k), move(to.scale, from.scale, 0, k);
+      for (const same of ["squash", "turn", "lookX", "lookY"] as const) move(to[same], from[same]);
+      [to.face, to.body, to.before, to.fade, to.own] = [from.face, from.body, from.before, from.fade, from.own * k];
+    }
+    move(this.plug.x, other.plug.x, x, k), move(this.plug.y, other.plug.y, y, k);
+    move(this.slack, other.slack), move(this.thick, other.thick, 0, k), move(this.life, other.life);
+    this.knots.forEach((knot, i) => {
+      const from = other.knots[i]!;
+      [knot.x, knot.y, knot.px, knot.py] = [x + from.x * k, y + from.y * k, x + from.px * k, y + from.py * k];
+    });
+    if (other === this) return;
+    this.bulges = other.bulges;
+    // Se quedó a medio enchufar.
+    if (this.plugged && !other.plugged) {
+      this.plugged = false;
+      this.push();
+    }
+    this.wish(next);
   }
 
   /** Nadie mira o ya pasó un rato: lo que se mueve sin parar se detiene. */
@@ -465,8 +517,8 @@ export class Stage {
 
   // --- Por dentro
 
-  /** Sin historia: todo en su sitio. */
-  private settle(wish: Wish): void {
+  /** Sin historia: todo en su sitio. Con `hung`, también la cuerda, que es lo que cuesta. */
+  private settle(wish: Wish, hung = true): void {
     this.now = wish;
     this.plans = [];
     [this.bulges, this.beads, this.asleepAt] = [[], [], -Infinity];
@@ -485,7 +537,7 @@ export class Stage {
     this.lock.shown = wish.locked;
     this.lock.x.jump(this.pc.home.x), this.lock.y.jump(this.pc.home.y + 0.5), this.lock.scale.jump(0.98), this.lock.bow.jump(0), this.lock.turn.jump(0);
     this.searchAt = this.clock;
-    this.hang();
+    if (hung) this.hang();
     this.keepAlive();
   }
 
@@ -503,7 +555,10 @@ export class Stage {
     }
     if (this.now.link === "searching") this.reach();
     this.springs.forEach((spring) => spring.step());
-    for (const figure of [this.pc, this.phone]) figure.fade = Math.min(1, figure.fade + STEP / 0.5);
+    for (const figure of [this.pc, this.phone]) {
+      figure.fade = Math.min(1, figure.fade + STEP / 0.5);
+      figure.own = Math.max(1, Math.min(figure.own, figure.scale.at));
+    }
     if (this.plugged) {
       const port = this.port(this.pc);
       this.plug.x.jump(port.x), this.plug.y.jump(port.y);

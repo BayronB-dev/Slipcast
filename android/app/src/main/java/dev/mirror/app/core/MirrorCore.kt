@@ -2,6 +2,7 @@ package dev.mirror.app.core
 
 import android.os.ParcelFileDescriptor
 import android.view.Surface
+import java.nio.ByteBuffer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +41,8 @@ interface MirrorCore {
 
     /** Dónde se pinta el PC. Con null se deja de pintar; al volver, espera a que se libere la anterior. */
     fun setVideoSurface(surface: Surface?)
+
+    /** Si el sonido del PC se oye en este celular. */
     fun setAudioEnabled(enabled: Boolean)
 
     /**
@@ -57,6 +60,16 @@ interface MirrorCore {
      */
     fun startCapture(peer: String, width: Int, height: Int, fps: Int, speed: Int, codec: Codec): Surface?
     fun stopCapture()
+
+    /** A partir de aquí, lo que llegue por [sound] es para ese PC. */
+    fun startSound(peer: String)
+
+    /**
+     * Lo que acaba de sonar en este celular: dos canales a 48 kHz, intercalados, en números de coma flotante. [samples] es
+     * directo, y al volver ya se puede usar otra vez.
+     */
+    fun sound(samples: ByteBuffer, frames: Int)
+    fun stopSound()
 
     /**
      * El otro equipo espera una imagen completa y con la pantalla quieta Android no entrega

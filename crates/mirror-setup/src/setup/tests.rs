@@ -53,6 +53,14 @@ pub fn snapshot(fake: &Fake) -> State {
     fake.state.borrow().clone()
 }
 
+/// Como si nunca hubiera habido un acceso directo en el escritorio: así lo deja la 0.4.0. Que no se pueda poner o quitar
+/// es lo único que no impide lo demás.
+pub fn without_desktop(fake: &Fake, mut state: State) -> State {
+    state.shortcuts.remove(&fake.paths().desktop);
+    state.registry.remove(&(ON_DESKTOP.key.into(), ON_DESKTOP.name.into()));
+    state
+}
+
 /// Los programas abiertos se cierran al instalar, el tiempo pasa y el punto de encuentro no recuerda lo que
 /// olvidó; lo demás tiene que volver a estar igual.
 pub fn assert_same(now: &State, expected: &State, context: &str) {
@@ -99,7 +107,8 @@ fn instala_desde_cero() {
     assert_eq!(state.on_failure, OnFailure::Restart);
     assert_eq!(text(&fake, RUN), r#""C:\Program Files\Slipcast\Slipcast.exe" --bandeja"#);
     assert_eq!(state.rules, [Rule::ours(fake.paths())]);
-    assert!(state.shortcut);
+    let shortcuts = [fake.paths().shortcut.clone(), fake.paths().desktop.clone()];
+    assert_eq!(state.shortcuts, shortcuts.into(), "en el menú Inicio y en el escritorio");
     assert_eq!(number(&fake, POLICY), Some(1));
 
     assert_eq!(text(&fake, entry("DisplayName")), "Slipcast");
@@ -157,7 +166,11 @@ fn si_falla_cualquier_paso_la_version_anterior_sigue_funcionando() {
                     assert_eq!(failure.aftermath, Aftermath::Kept, "{context}");
                     assert_same(&snapshot(&fake), &before, &context);
                 }
-                Ok(()) => assert_same(&snapshot(&fake), &expected, &context),
+                Ok(()) => {
+                    let [now, expected] =
+                        [snapshot(&fake), expected.clone()].map(|s| without_desktop(&fake, s));
+                    assert_same(&now, &expected, &context);
+                }
             }
             assert!(fake.running_version().is_some(), "{context}");
         }
@@ -183,7 +196,11 @@ fn si_falla_la_primera_instalacion_no_queda_nada() {
                     assert_eq!(failure.aftermath, Aftermath::Untouched, "{context}");
                     assert_same(&snapshot(&fake), &before, &context);
                 }
-                Ok(()) => assert_same(&snapshot(&fake), &expected, &context),
+                Ok(()) => {
+                    let [now, expected] =
+                        [snapshot(&fake), expected.clone()].map(|s| without_desktop(&fake, s));
+                    assert_same(&now, &expected, &context);
+                }
             }
         }
     }
@@ -458,6 +475,60 @@ fn sin_firewall_tambien_se_instala() {
 }
 
 #[test]
+fn el_acceso_directo_del_escritorio_se_pone_una_sola_vez() {
+    let there = |fake: &Fake| fake.exists(&fake.paths().desktop);
+    let fake = installed("0.1.0");
+    // Quien viene de una versión que no lo ponía lo recibe con la siguiente, si llega a quedarse.
+    let old = without_desktop(&fake, snapshot(&fake));
+    *fake.state.borrow_mut() = old.clone();
+    run_install(&fake, "0.2.0", BROKEN).unwrap_err();
+    assert_same(&snapshot(&fake), &old, "la nueva no funciona");
+    run_install(&fake, "0.2.0", b"host 0.2.0").unwrap();
+    assert!(there(&fake));
+
+    // Quien lo borra no quiere verlo: ni falta nada ni vuelve.
+    fake.remove_shortcut(&fake.paths().desktop).unwrap();
+    assert!(status(&fake).unwrap().unwrap().complete);
+    run_install(&fake, "0.3.0", b"host 0.3.0").unwrap();
+    assert!(!there(&fake));
+
+    // Instalar desde cero es empezar de nuevo.
+    uninstall(&fake, true, &mut |_| {}).unwrap();
+    run_install(&fake, "0.3.0", b"host 0.3.0").unwrap();
+    assert!(there(&fake));
+}
+
+/// Hay antivirus que protegen el escritorio de los programas que no conocen.
+#[test]
+fn sin_poder_tocar_el_escritorio_se_instala_y_se_quita_igual() {
+    let fake = Fake::default();
+    fake.state.borrow_mut().desktop_guarded = true;
+    let failure = run_install(&fake, "0.1.0", BROKEN).unwrap_err();
+    assert_eq!(failure.aftermath, Aftermath::Untouched);
+    run_install(&fake, "0.1.0", b"host 0.1.0").unwrap();
+    assert!(status(&fake).unwrap().unwrap().complete);
+    assert!(!fake.exists(&fake.paths().desktop));
+    fake.state.borrow_mut().desktop_guarded = false;
+    run_install(&fake, "0.2.0", b"host 0.2.0").unwrap();
+    assert!(fake.exists(&fake.paths().desktop), "se vuelve a intentar con la siguiente");
+    fake.state.borrow_mut().desktop_guarded = true;
+    let whole = snapshot(&fake);
+    for n in each_operation() {
+        *fake.state.borrow_mut() = whole.clone();
+        fake.set_trap(Trap::Before(n));
+        let result = uninstall(&fake, false, &mut |_| {});
+        if fake.operations() <= n {
+            break;
+        }
+        if let Err(failure) = result {
+            assert_eq!(failure.aftermath, Aftermath::Kept, "{n}: el icono sigue ahí y no falta nada");
+        }
+    }
+    fake.set_trap(Trap::None);
+    assert_eq!(status(&fake).unwrap(), None);
+}
+
+#[test]
 fn no_se_fia_de_una_carpeta_de_datos_ajena() {
     let fake = Fake::default();
     let planted = fake.paths().data.join("dispositivos");
@@ -555,7 +626,7 @@ fn si_falla_desinstalar_todo_sigue_instalado() {
                 }
                 Ok(leftovers) => {
                     fake.reboot();
-                    let mut now = snapshot(&fake);
+                    let mut now = without_desktop(&fake, snapshot(&fake));
                     // Lo que no se pudo borrar lo sabe la persona.
                     for dir in &leftovers.stuck {
                         now.dirs.remove(dir);

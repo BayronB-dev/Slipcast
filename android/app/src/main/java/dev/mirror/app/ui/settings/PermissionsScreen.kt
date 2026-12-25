@@ -100,9 +100,9 @@ internal fun PermissionsPlace(granted: PermissionsState, brand: Brand, closures:
     )
 }
 
-/** Los que faltan y puede dar el usuario. El que solo da el cable no cuenta: es una comodidad. */
+/** Los que faltan y puede dar el usuario. El que solo da el cable no cuenta, ni los opcionales: son una comodidad. */
 internal fun missingHere(state: PermissionsState, relevant: List<Permission>, canFixHere: (Permission) -> Boolean) =
-    relevant.filter { !state[it] && canFixHere(it) }
+    relevant.filter { !it.optional && !state[it] && canFixHere(it) }
 
 /** Para qué sirve, o cómo se da. */
 @Composable
@@ -179,7 +179,13 @@ fun PermissionsScreen(
 
 @Composable
 private fun PermissionRow(permission: Permission, granted: Boolean, fixable: Boolean, onFix: () -> Unit) {
-    val word = stringResource(if (granted) R.string.permiso_concedido else R.string.permiso_pendiente)
+    val word = stringResource(
+        when {
+            granted -> R.string.permiso_concedido
+            permission.optional -> R.string.permiso_opcional
+            else -> R.string.permiso_pendiente
+        },
+    )
     val touch = remember { MutableInteractionSource() }
     val press = if (granted || !fixable) Modifier
     else Modifier.pulsable(touch).clickable(touch, indication = null, role = Role.Button, onClick = onFix)
@@ -192,6 +198,8 @@ private fun PermissionRow(permission: Permission, granted: Boolean, fixable: Boo
         Column(Modifier.weight(1f)) {
             Text(stringResource(permission.title), color = Mirror.colores.tinta, style = Mirror.accion)
             val note = when {
+                // Nunca llega a ser lo que toca arriba, y antes de la pregunta de Android conviene saber para qué es.
+                permission.optional && !granted && permission.detail != null -> "$word. ${stringResource(permission.detail)}"
                 granted || fixable -> word
                 permission == Permission.SECURE_SETTINGS -> stringResource(R.string.permisos_por_cable)
                 else -> stringResource(R.string.permiso_protegido)
@@ -209,6 +217,7 @@ private fun icon(permission: Permission): Int = when (permission) {
     Permission.CAPTURE -> R.drawable.arcilla_camara
     Permission.WINDOWS -> R.drawable.arcilla_bloquear
     Permission.KEYBOARD -> R.drawable.arcilla_teclado
+    Permission.SOUND -> R.drawable.arcilla_sonido
     Permission.NOTIFICATIONS -> R.drawable.arcilla_campana
     Permission.BATTERY -> R.drawable.arcilla_bateria
     Permission.SECURE_SETTINGS -> R.drawable.arcilla_permisos

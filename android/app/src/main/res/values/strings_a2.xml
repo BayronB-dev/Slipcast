@@ -44,6 +44,9 @@
     <string name="menu_teclado">Teclado</string>
     <string name="menu_girar">Girar la pantalla</string>
     <string name="menu_sonido">Sonido</string>
+    <string name="menu_volumen">Volumen</string>
+    <string name="menu_volumen_bajar">Bajar el volumen</string>
+    <string name="menu_volumen_subir">Subir el volumen</string>
     <string name="menu_puntero">Puntero</string>
     <string name="menu_panel">Panel táctil</string>
     <string name="menu_directo">Toque directo</string>

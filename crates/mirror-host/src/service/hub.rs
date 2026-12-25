@@ -614,6 +614,7 @@ impl Hub {
             Event::Video { peer, stream: StreamKind::PhoneScreen, packet, arrival } => {
                 self.phone_video(peer, packet, arrival);
             }
+            Event::Audio { peer, packet } => self.phone_audio(peer, packet),
             Event::Ctl { peer, msg } => self.message(peer, msg),
             Event::Bulk { peer, msg: BulkMsg::WantApp } => {
                 log::info!("«{}» quiere la app de este PC", self.name_of(peer));
@@ -840,6 +841,11 @@ impl Hub {
             CtlMsg::Phone(state) => {
                 self.with(id, |peer| peer.phone = Some(state));
                 self.broadcast(UiEvent::PhoneInfo { id, state });
+            }
+            CtlMsg::PhoneSound(state) => {
+                if let Some(watch) = self.watches.get(&id) {
+                    self.out.ui(watch.ui, UiEvent::PhoneSound { id, state });
+                }
             }
             _ => {}
         }
@@ -1153,6 +1159,22 @@ impl Hub {
             ..packet
         };
         self.out.ui(watch.ui, UiEvent::PhoneFrame { id, frame });
+    }
+
+    /// Queda anotado en lo que se pide ver: tras un corte vuelve a pedirse con ello.
+    fn want_phone_sound(&mut self, id: DeviceId, enabled: bool) {
+        let Some(watch) = self.watches.get_mut(&id) else { return };
+        watch.view.audio = enabled;
+        if matches!(self.link(id), Link::Up | Link::Interrupted) {
+            self.ctl(id, CtlMsg::SetAudio { enabled });
+        }
+    }
+
+    /// Lo que siga llegando después de dejar de pedirlo ya no se toca.
+    fn phone_audio(&mut self, id: DeviceId, packet: AudioPacket) {
+        if let Some(watch) = self.watches.get(&id).filter(|watch| watch.view.audio) {
+            self.out.ui(watch.ui, UiEvent::PhoneAudio { id, packet });
+        }
     }
 
     fn phone_video_dropped(&mut self, ui: UiId) {
@@ -1473,6 +1495,9 @@ impl Hub {
             }
             UiRequest::PhoneNeedsKeyframe { id } if self.watched_by(ui, id) => {
                 self.out.core(Command::RequestKeyframe { peer: id, stream: StreamKind::PhoneScreen });
+            }
+            UiRequest::PhoneSound { id, enabled } if self.watched_by(ui, id) => {
+                self.want_phone_sound(id, enabled);
             }
             UiRequest::SendFile { id, path } if self.peers.contains_key(&id) => {
                 self.transfers.request(ui, id, path, self.now, &mut self.out);

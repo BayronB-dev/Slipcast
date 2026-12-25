@@ -11,7 +11,7 @@ use crate::state::{self, Change};
 use crate::system::{Data, OnFailure, Rule, Service, System, Value};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -74,7 +74,9 @@ pub struct State {
     pub registry: BTreeMap<(String, String), Data>,
     pub rules: Vec<Rule>,
     pub firewall_off: bool,
-    pub shortcut: bool,
+    pub shortcuts: BTreeSet<PathBuf>,
+    /// Un antivirus no deja escribir en el escritorio.
+    pub desktop_guarded: bool,
     /// Lo que Windows borrará la próxima vez que arranque.
     pub at_boot: Vec<PathBuf>,
     /// Un archivo que otro programa tiene abierto y no deja borrar.
@@ -105,6 +107,7 @@ impl Default for Fake {
             program: r"C:\Program Files\Slipcast".into(),
             data: r"C:\ProgramData\Slipcast".into(),
             shortcut: r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Slipcast.lnk".into(),
+            desktop: r"C:\Users\Public\Desktop\Slipcast.lnk".into(),
         };
         let state = State {
             elevated: true,
@@ -119,7 +122,8 @@ impl Default for Fake {
             registry: BTreeMap::new(),
             rules: Vec::new(),
             firewall_off: false,
-            shortcut: false,
+            shortcuts: BTreeSet::new(),
+            desktop_guarded: false,
             at_boot: Vec::new(),
             held: None,
             cloud_forgotten: false,
@@ -468,7 +472,7 @@ impl System for Fake {
         let state = self.state.borrow();
         state.dirs.contains_key(path)
             || state.files.keys().any(|file| file == path || is_inside(path, file))
-            || (path == self.paths.shortcut && state.shortcut)
+            || state.shortcuts.contains(path)
     }
 
     fn is_empty(&self, dir: &Path) -> bool {
@@ -758,16 +762,22 @@ impl System for Fake {
         })
     }
 
-    fn put_shortcut(&self) -> io::Result<()> {
+    fn put_shortcut(&self, at: &Path) -> io::Result<()> {
         self.operation("put_shortcut", |s| {
-            s.shortcut = true;
+            if s.desktop_guarded && at == self.paths.desktop {
+                return Err(failure("acceso denegado"));
+            }
+            s.shortcuts.insert(at.into());
             Ok(())
         })
     }
 
-    fn remove_shortcut(&self) -> io::Result<()> {
+    fn remove_shortcut(&self, at: &Path) -> io::Result<()> {
         self.operation("remove_shortcut", |s| {
-            s.shortcut = false;
+            if s.desktop_guarded && at == self.paths.desktop {
+                return Err(failure("acceso denegado"));
+            }
+            s.shortcuts.remove(at);
             Ok(())
         })
     }

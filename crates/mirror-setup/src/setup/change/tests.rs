@@ -2,7 +2,7 @@
 //! [`Fake`], con las mismas funciones que él.
 
 use super::super::tests::{
-    assert_same, each_operation, installed, open_app, package, run_install, snapshot, text,
+    assert_same, each_operation, installed, open_app, package, run_install, snapshot, text, without_desktop,
 };
 use super::*;
 use crate::fake::{Fake, State as World, Trap, BROKEN, SILENT};
@@ -83,7 +83,7 @@ fn healthy(fake: &Fake, context: &str) -> String {
     assert_eq!(world.service.unwrap().command, paths.service_command(), "{context}: el servicio");
     assert_eq!(text(fake, entry("DisplayVersion")), version, "{context}: lo que dice Windows");
     assert_eq!(world.rules, [Rule::ours(paths)], "{context}: el firewall");
-    assert!(world.shortcut, "{context}");
+    assert!(world.shortcuts.contains(&paths.shortcut), "{context}");
     assert_eq!(world.files[&devices(fake)], b"moto g60", "{context}: los dispositivos");
     assert_eq!(world.files[&paths.data.join("identidad")], b"clave nueva", "{context}: la identidad");
 
@@ -123,6 +123,20 @@ fn se_pone_y_queda_a_prueba() {
     let app = fake.paths().app();
     assert_eq!(snapshot(&fake).processes, [(1, app.clone()), (3, app)]);
     assert!(fake.recall().reopen.is_empty());
+}
+
+/// La 0.4.0 no lo ponía, y se actualiza sola: nadie va a volver a abrir el instalador.
+#[test]
+fn el_acceso_directo_del_escritorio_llega_tambien_al_actualizarse_sola() {
+    let fake = ready();
+    let desktop = fake.paths().desktop.clone();
+    let old = without_desktop(&fake, snapshot(&fake));
+    put_back(&fake, &old);
+    run_update(&fake, NEW, &hosts()[1].1).unwrap_err();
+    assert!(!fake.exists(&desktop), "si vuelve la de antes, se va con la nueva");
+    put_back(&fake, &old);
+    run_update(&fake, NEW, &good()).unwrap();
+    assert!(fake.exists(&desktop));
 }
 
 #[test]

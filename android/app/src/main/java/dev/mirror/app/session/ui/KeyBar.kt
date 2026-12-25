@@ -215,7 +215,7 @@ private val KEY_SHAPE = RoundedCornerShape(12.dp)
 
 /** Una ficha de poco volumen, con aire alrededor para su sombra. Hundida o no, sin término medio: detrás va el video. */
 @Composable
-private fun Modifier.ficha(color: Color, sunk: Boolean): Modifier {
+internal fun Modifier.ficha(color: Color, sunk: Boolean): Modifier {
     val depth = { if (sunk) 1f else 0f }
     return padding(horizontal = 2.5.dp, vertical = 3.5.dp).hundir(depth).arcilla(color, 2.5.dp, KEY_SHAPE, depth)
 }

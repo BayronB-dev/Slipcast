@@ -1,5 +1,6 @@
 package dev.mirror.app.ui
 
+import android.Manifest.permission.RECORD_AUDIO
 import android.app.Application
 import android.content.Intent
 import android.provider.Settings
@@ -831,13 +832,29 @@ class Interaccion {
     /** Sin el cable, el de verlo sin preguntar no se consigue nunca: no debe tapar a los demás. */
     @Test
     fun un_permiso_que_no_se_puede_dar_no_tapa_a_los_demas() {
-        ver { PermissionsScreen(PermissionsState(accessibility = true), Permission.entries, { it != Permission.SECURE_SETTINGS }, { hecho += it }, {}) }
+        val losDeSiempre = Permission.entries - Permission.WINDOWS - Permission.STAY
+        ver { PermissionsScreen(PermissionsState(accessibility = true), losDeSiempre, { it != Permission.SECURE_SETTINGS }, { hecho += it }, {}) }
         tocar("Activar")
         for (otro in listOf("Seguir disponible en reposo", "Escribir desde el PC", "Repararse solo")) {
             rule.onNodeWithText(otro).performScrollTo().performClick()
             esperar()
         }
         assertEquals("el que solo da el PC no se puede pulsar", listOf<Any>(Permission.CAPTURE, Permission.BATTERY, Permission.KEYBOARD), hecho)
+    }
+
+    /** A un celular ya listo no le falta nada, pero quien quiera oírlo lo encuentra y sabe para qué es antes de que Android pregunte. */
+    @Test
+    fun el_de_oirlo_en_el_pc_es_opcional() {
+        permisosDeVerdad(Brand()) { PermissionsState(true, true, true, true, true, true) }
+        rule.onNodeWithText("No falta ningún permiso.", substring = true).assertIsDisplayed()
+        val fila = rule.onNodeWithText("Slipcast no usa el micrófono", substring = true).performScrollTo()
+        fila.performClick()
+        esperar()
+        assertEquals(RECORD_AUDIO, shadowOf(rule.activity).lastRequestedPermission.requestedPermissions.single())
+        // Negado dos veces, Android ya no lo pregunta.
+        fila.performClick()
+        esperar()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, abierto())
     }
 
     /** La captura se pide cada vez que se bloquea desde Android 15, y antes, tras cada reinicio. */

@@ -89,6 +89,15 @@ describe("reproductor", () => {
     expect(images.every((i) => i.close.mock.calls.length === 1), "cada imagen se cierra una vez").toBe(true);
   });
 
+  it("cerrado ya no hace caso de lo que llegue", () => {
+    const { player, take } = setup();
+    player.push(key(1));
+    player.close();
+    take();
+    player.push(key(2));
+    expect([take(), FakeDecoder.all.length]).toEqual([[], 1]);
+  });
+
   it("solo se configura de nuevo si cambia el video", () => {
     const { player, last } = setup();
     player.push(key(1));

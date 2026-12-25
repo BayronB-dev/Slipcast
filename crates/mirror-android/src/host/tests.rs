@@ -2,7 +2,6 @@
 //! mentira MediaCodec y el altavoz.
 
 use super::*;
-use crate::audio::Playout;
 use crate::decoder::{CodecEvent, Decoder, Plan};
 use crate::encoder::Output;
 use crate::format::tests::keyframe;
@@ -14,6 +13,7 @@ use mirror_core::identity::Identity;
 use mirror_core::{DisconnectReason, NearPc, PairingError};
 use mirror_proto::ipc::{AudioPacket, VideoPacket};
 use mirror_proto::signal::{PowerAction, SessionWant};
+use mirror_sound::playout::Playout;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const PATIENCE: Duration = Duration::from_secs(8);
@@ -818,6 +818,50 @@ fn el_sonido_enciende_el_altavoz_solo_si_se_quiere() {
     phone.host.set_audio_enabled(true);
     pc.endpoint.send(Command::Audio { peer: phone.id, packet: packet(1) });
     until("el altavoz", || phone.world.speakers.load(Ordering::Relaxed) == 1);
+}
+
+/// Lo que suena en el celular, solo si el PC lo quiere y mientras lo mira.
+#[test]
+fn el_sonido_del_celular_llega_al_pc_que_lo_mira() {
+    let (pc, phone) = connected(World::default(), VIEW_PHONE);
+    let (host, size) = (&phone.host, (720, 1640, 60, 120));
+    pc.endpoint.send(Command::Ctl { peer: phone.id, msg: CtlMsg::SetAudio { enabled: true } });
+    phone.wait("que lo pida", |e| {
+        matches!(e, EventJson::SetAudio { peer, enabled: true } if peer == pc.id).then_some(())
+    });
+    host.command(CommandJson::PhoneSound { peer: pc.id, state: PhoneSound::On });
+    pc.wait("la respuesta", |e| {
+        matches!(e, Event::Ctl { msg: CtlMsg::PhoneSound(PhoneSound::On), .. }).then_some(())
+    });
+    // Android entrega 10 ms cada vez.
+    let play = |times: usize| {
+        for _ in 0..times {
+            host.sound((0..960).map(|i| (i as f32 * 0.05).sin() * 0.5));
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    };
+    let heard = || {
+        std::thread::sleep(Duration::from_millis(200));
+        pc.events.try_iter().filter(|event| matches!(event, Event::Audio { .. })).count()
+    };
+    play(5);
+    host.start_sound(pc.id).unwrap();
+    play(5);
+    assert_eq!(heard(), 0, "todavía no mira");
+    host.start_capture(pc.id, size, Codec::H264).unwrap();
+    play(10);
+    assert_eq!(heard(), 10);
+    host.stop_sound();
+    play(5);
+    assert_eq!(heard(), 1, "solo el final de lo que sonaba");
+
+    host.start_sound(pc.id).unwrap();
+    host.stop_capture();
+    play(5);
+    assert_eq!(heard(), 0, "ya no mira");
+    host.start_capture(DeviceId([9; 16]), size, Codec::H264).unwrap();
+    play(5);
+    assert_eq!(heard(), 0, "mira otro");
 }
 
 #[test]

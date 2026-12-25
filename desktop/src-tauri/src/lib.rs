@@ -1,15 +1,15 @@
-//! Ventana, bandeja y visor del celular en el PC.
+//! Ventana y bandeja en el PC, y el celular visto desde él.
 //!
 //! Corre sin privilegios: la conexión, la captura y las claves son del servicio, y aquí
 //! solo se le pregunta y se le pide por su tubería.
 //!
 //! - [`link`] y [`pipe`]: conversación con el servicio.
 //! - [`app`]: decide qué hacer con lo que llega de todas partes; [`state`], lo que se deduce.
-//! - [`screen`], [`tray`] y [`viewer`]: bandeja y ventanas; [`geometry`], sus medidas.
-//! - [`channel`] y [`flow`]: camino del video y de la entrada del visor.
-//! - [`contract`]: mensajes con las páginas.
+//! - [`screen`] y [`tray`]: bandeja y ventana; [`window`], su forma y su sitio; [`geometry`], sus medidas.
+//! - [`channel`] y [`flow`]: camino del video y de la entrada del celular; [`speaker`], el del sonido.
+//! - [`contract`]: mensajes con la página.
 //! - [`cable`]: prepara el celular por USB.
-//! - [`report`]: el informe para contar un problema; [`shell`], lo que se le pide a Windows.
+//! - [`report`]: el informe para contar un problema; [`picture`], las capturas; [`shell`], lo que se le pide a Windows.
 #![cfg(windows)]
 
 pub mod app;
@@ -20,13 +20,15 @@ pub mod flow;
 pub mod geometry;
 mod journal;
 pub mod link;
+mod picture;
 pub mod pipe;
 mod report;
 pub mod screen;
 mod shell;
+mod speaker;
 pub mod state;
 pub mod tray;
-pub mod viewer;
+mod window;
 
 use app::{App, Job};
 use mirror_proto::ipc::UI_PIPE;
@@ -85,12 +87,6 @@ pub fn run() -> tauri::Result<()> {
             }
         }))
         .plugin(tauri_plugin_notification::init())
-        .plugin(
-            tauri_plugin_window_state::Builder::new()
-                .with_state_flags(screen::REMEMBERED)
-                .map_label(|label| if label.starts_with(app::VIEWER) { app::VIEWER } else { label })
-                .build(),
-        )
         .setup(move |setup| {
             let app = app::start(setup.handle(), &pipe_name)?;
             let clicked = app.clone();
@@ -105,7 +101,7 @@ pub fn run() -> tauri::Result<()> {
             // Sin ventanas queda la bandeja; solo «Salir» termina la app.
             RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
             // También al cerrar la sesión de Windows.
-            RunEvent::Exit => handle.try_state::<App>().iter().for_each(|app| app.leave_cable()),
+            RunEvent::Exit => handle.try_state::<App>().iter().for_each(|app| app.leave()),
             _ => {}
         });
     Ok(())

@@ -307,6 +307,7 @@ impl Message for UiEvent {
     fn class(&self) -> Class {
         match self {
             Self::PhoneFrame { frame, .. } => Class::Video { keyframe: frame.keyframe },
+            Self::PhoneAudio { .. } => Class::Audio,
             _ => Class::Control,
         }
     }

@@ -95,6 +95,8 @@ pub struct App {
     pub secure_settings: bool,
     pub capture: bool,
     pub notifications: bool,
+    #[serde(default)]
+    pub sound: bool,
     pub paired: Vec<String>,
     /// Equipo que se añadirá en cuanto termine un emparejamiento lento.
     pub pairing: Option<String>,

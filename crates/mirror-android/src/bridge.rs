@@ -9,9 +9,9 @@ use crate::contract::{CommandJson, Config, DecoderJson};
 use crate::device::{self, Device};
 use crate::host::{endpoint_config, Host, Platform};
 use crate::upcalls::{Upcall, Upcalls};
-use anyhow::Context;
+use anyhow::{ensure, Context};
 use jni::errors::ErrorPolicy;
-use jni::objects::{JByteArray, JIntArray, JMethodID, JObject, JString};
+use jni::objects::{JByteArray, JByteBuffer, JIntArray, JMethodID, JObject, JString};
 use jni::refs::{Global, Reference};
 use jni::signature::{MethodSignature, Primitive, ReturnType};
 use jni::strings::JNIStr;
@@ -22,6 +22,7 @@ use mirror_core::identity::Identity;
 use mirror_core::IdentitySeed;
 use mirror_proto::session::Codec;
 use mirror_proto::{report, DeviceId};
+use mirror_sound::CHANNELS;
 use parking_lot::Mutex;
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -67,6 +68,9 @@ pub const METHODS: &[NativeMethod] = &[
         handle: jlong, peer: JString, width: jint, height: jint, fps: jint, speed: jint, codec: jint,
     ) -> "android.view.Surface"),
     native!(Quiet, stop_capture(handle: jlong)),
+    native!(Quiet, start_sound(handle: jlong, peer: JString)),
+    native!(Quiet, sound(handle: jlong, samples: "java.nio.ByteBuffer", frames: jint)),
+    native!(Quiet, stop_sound(handle: jlong)),
     native!(Quiet, accept_file(handle: jlong, peer: JString, id: jlong, fd: jint)),
     native!(Quiet, clean(report: JString, names: JString) -> JString),
 ];
@@ -325,6 +329,38 @@ fn stop_capture<'local>(_: &mut Env<'local>, _: This<'local>, handle: jlong) -> 
     Ok(())
 }
 
+fn start_sound<'local>(
+    env: &mut Env<'local>,
+    _: This<'local>,
+    handle: jlong,
+    peer: JString<'local>,
+) -> Result<()> {
+    host(handle)?.start_sound(peer_from(env, &peer)?)
+}
+
+/// `samples` es memoria directa con números de 32 bits, tal como los deja Android.
+fn sound<'local>(
+    env: &mut Env<'local>,
+    _: This<'local>,
+    handle: jlong,
+    samples: JByteBuffer<'local>,
+    frames: jint,
+) -> Result<()> {
+    let size = usize::try_from(frames)? * CHANNELS * size_of::<f32>();
+    ensure!(size <= env.get_direct_buffer_capacity(&samples)?, "no hay tantas muestras");
+    let start = env.get_direct_buffer_address(&samples)?;
+    // SAFETY: son bytes de una memoria de ese tamaño como mínimo, que vive mientras lo haga `samples`, y quien
+    // la llena espera a que vuelva esta llamada.
+    let bytes = unsafe { std::slice::from_raw_parts(start, size) };
+    host(handle)?.sound(bytes.as_chunks().0.iter().map(|bytes| f32::from_ne_bytes(*bytes)));
+    Ok(())
+}
+
+fn stop_sound<'local>(_: &mut Env<'local>, _: This<'local>, handle: jlong) -> Result<()> {
+    host(handle)?.stop_sound();
+    Ok(())
+}
+
 fn accept_file<'local>(
     env: &mut Env<'local>,
     _: This<'local>,
@@ -520,6 +556,7 @@ mod tests {
             "ByteArray" => "[B",
             "IntArray" => "[I",
             "Surface" => "Landroid/view/Surface;",
+            "ByteBuffer" => "Ljava/nio/ByteBuffer;",
             "Listener" => "Ldev/mirror/app/core/NativeCore$Listener;",
             other => panic!("tipo de Kotlin sin traducir: {other}"),
         }
@@ -557,7 +594,7 @@ mod tests {
             .collect();
         ours.sort();
         assert_eq!(ours, declared("external fun "));
-        assert_eq!(ours.len(), 19);
+        assert_eq!(ours.len(), 22);
     }
 
     #[test]

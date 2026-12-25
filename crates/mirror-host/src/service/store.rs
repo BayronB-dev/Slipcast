@@ -426,6 +426,7 @@ pub(crate) mod tests {
             program: PathBuf::new(),
             data: PathBuf::from(r"C:\ProgramData\Slipcast"),
             shortcut: PathBuf::new(),
+            desktop: PathBuf::new(),
         };
         assert_eq!(paths.kept_data(), paths.data.join(KEPT));
     }

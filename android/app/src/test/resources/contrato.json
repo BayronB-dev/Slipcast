@@ -40,7 +40,12 @@
     {"t": "bitrate_limits", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "min_bps": 500000, "max_bps": 20000000},
     {"t": "refuse_file", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 7},
     {"t": "cancel_file", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 7},
-    {"t": "want_app", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa"}
+    {"t": "want_app", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "on"},
+    {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "off"},
+    {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "no_permission"},
+    {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "unavailable"},
+    {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "withheld"}
   ],
   "events": [
     {"t": "listening", "port": 47821},
@@ -83,6 +88,7 @@
     {"t": "stream_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "stream": "pc_screen", "reason": "failed"},
     {"t": "start_view", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "view": {"stream": "phone_screen", "codecs": ["h264"], "max_width": 1080, "max_height": 2460, "max_fps": 60, "audio": false, "quality": "auto", "monitor": 0}},
     {"t": "stop_view", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "stream": "phone_screen"},
+    {"t": "set_audio", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "enabled": true},
     {"t": "clipboard", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "text": "ñandú 🙂"},
     {"t": "type_text", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "text": "Hola"},
     {"t": "monitors", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "monitors": [{"index": 0, "name": "Pantalla 1", "width": 1920, "height": 1080, "refresh_hz": 165, "primary": true}]},

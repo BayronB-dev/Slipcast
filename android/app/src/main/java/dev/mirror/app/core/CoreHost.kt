@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
+import java.nio.ByteBuffer
 import kotlin.concurrent.thread
 
 /**
@@ -86,6 +87,10 @@ class CoreHost(config: CoreConfig, seed: ByteArray, records: List<JsonObject>) :
         NativeCore.startCapture(handle, peer, width, height, fps, speed, codec.ordinal)
 
     override fun stopCapture() = NativeCore.stopCapture(handle)
+
+    override fun startSound(peer: String) = NativeCore.startSound(handle, peer)
+    override fun sound(samples: ByteBuffer, frames: Int) = NativeCore.sound(handle, samples, frames)
+    override fun stopSound() = NativeCore.stopSound(handle)
 
     override fun acceptFile(peer: String, id: Long, file: ParcelFileDescriptor) =
         NativeCore.acceptFile(handle, peer, id, file.detachFd())

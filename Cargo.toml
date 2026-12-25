@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/mirror-proto",
     "crates/mirror-core",
+    "crates/mirror-sound",
     "crates/mirror-host",
     "crates/mirror-sim",
     "crates/mirror-android",
@@ -15,12 +16,13 @@ members = [
 default-members = [
     "crates/mirror-proto",
     "crates/mirror-core",
+    "crates/mirror-sound",
     "crates/mirror-host",
     "crates/mirror-sim",
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.2"
 edition = "2021"
 rust-version = "1.92"
 license = "UNLICENSED"
@@ -29,6 +31,7 @@ publish = false
 [workspace.dependencies]
 mirror-proto = { path = "crates/mirror-proto" }
 mirror-core = { path = "crates/mirror-core" }
+mirror-sound = { path = "crates/mirror-sound" }
 
 # Serializacion y utilidades
 serde = { version = "1", features = ["derive"] }

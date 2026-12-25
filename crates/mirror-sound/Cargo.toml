@@ -1,0 +1,17 @@
+[package]
+name = "mirror-sound"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "El sonido que viaja entre los equipos: comprimirlo en uno y tocarlo sin cortes en el otro"
+
+[dependencies]
+mirror-proto.workspace = true
+mirror-core.workspace = true
+anyhow.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+crossbeam-channel.workspace = true
+opus = "0.4"

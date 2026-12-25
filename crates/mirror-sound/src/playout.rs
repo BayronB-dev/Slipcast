@@ -1,8 +1,8 @@
-//! Sonido del PC: decodifica Opus, absorbe las variaciones de la red y lo entrega al
+//! Tocar lo que llega: decodifica Opus, absorbe las variaciones de la red y lo entrega al
 //! ritmo que pide el altavoz.
 //!
-//! El margen es el menor que evita cortes, entre 20 y 60 ms. Los relojes del PC y del
-//! celular nunca van igual: la diferencia se corrige leyendo un poco más rápido o más
+//! El margen es el menor que evita cortes, entre 20 y 60 ms. Los relojes de los dos
+//! equipos nunca van igual: la diferencia se corrige leyendo un poco más rápido o más
 //! despacio, sin saltos que se oigan.
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
@@ -13,8 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const RATE: usize = 48_000;
-pub const CHANNELS: usize = 2;
+pub use crate::{CHANNELS, RATE};
 
 const MIN_TARGET_MS: f64 = 20.0;
 const MAX_TARGET_MS: f64 = 60.0;
@@ -38,6 +37,8 @@ const MAX_FRAME: usize = RATE * 120 / 1000;
 const FADE: usize = RATE * 5 / 1000;
 /// Un salto así en la numeración no es una pérdida: es otra sesión.
 const NEW_STREAM: i64 = 500;
+/// Un número ya pasado, pero capturado tanto después, tampoco llega tarde: la cuenta empezó de nuevo.
+const LATER_US: i32 = 100_000;
 /// Lo que se guarda si el altavoz no arranca.
 const MAX_WAITING: usize = 100;
 
@@ -79,6 +80,8 @@ pub struct Playout {
     packets: BTreeMap<i64, Received>,
     /// Número del siguiente paquete que toca.
     next: Option<i64>,
+    /// Cuándo se capturó el último que se tocó o, al empezar, el primero que toca.
+    played_us: u64,
     /// Muestras por canal de la última trama.
     frame: usize,
     concealed: u32,
@@ -102,6 +105,7 @@ impl Playout {
             scratch: vec![0.0; MAX_FRAME * CHANNELS],
             packets: BTreeMap::new(),
             next: None,
+            played_us: 0,
             frame: RATE / 100,
             concealed: 0,
             state: State::Waiting,
@@ -148,7 +152,10 @@ impl Playout {
             // Los números se extienden para olvidarse del desborde.
             let mut id =
                 self.next.map_or(seq as i64, |next| next + seq.wrapping_sub(next as u32) as i32 as i64);
-            if self.next.is_some_and(|next| (id - next).abs() > NEW_STREAM) {
+            // Solo valen los 32 bits bajos: es lo que viaja por la red.
+            let later = (received.packet.capture_us as u32).wrapping_sub(self.played_us as u32) as i32;
+            let restarted = |next: i64| (id - next).abs() > NEW_STREAM || id < next && later > LATER_US;
+            if self.next.is_some_and(restarted) {
                 self.packets.clear();
                 self.next = None;
                 self.lateness = Lateness::default();
@@ -160,8 +167,8 @@ impl Playout {
                 self.packets.insert(id, received);
             }
         }
-        if self.next.is_none() {
-            self.next = self.packets.keys().next().copied();
+        if let (None, Some((id, first))) = (self.next, self.packets.first_key_value()) {
+            (self.next, self.played_us) = (Some(*id), first.packet.capture_us);
         }
     }
 
@@ -187,6 +194,7 @@ impl Playout {
         };
         if let Some(received) = self.packets.remove(&next) {
             self.next = Some(next + 1);
+            self.played_us = received.packet.capture_us;
             if self.decode(&received.packet.data) {
                 self.concealed = 0;
                 return;
@@ -412,7 +420,7 @@ impl Tape {
     }
 }
 
-/// El altavoz: AAudio en el celular.
+/// El altavoz: AAudio en el celular y WASAPI en el PC.
 pub trait Speaker {
     /// Empieza a pedir sonido a `playout` desde un hilo propio, hasta [`Self::stop`]. Si se
     /// desconecta, manda [`Notice::Disconnected`].
@@ -805,6 +813,21 @@ mod tests {
         sim.run(3.0);
         assert_eq!(sim.gaps(seconds(3.1)), 0.0);
         assert!(sim.playout.level_ms < 40.0, "{} ms", sim.playout.level_ms);
+    }
+
+    /// Cada conexión cuenta desde el principio, y puede volver cuando apenas había sonado algo.
+    #[test]
+    fn tras_un_corte_recien_empezado_no_se_queda_callado() {
+        let mut sim = Sim::new(|_, _| Some(10.0));
+        sim.run(3.0);
+        sim.talking = false;
+        sim.run(1.0);
+        let start = sim.out.len() / CHANNELS;
+        (sim.talking, sim.seq) = (true, 0);
+        sim.run(2.0);
+        let heard = sim.left(start).iter().position(|s| *s != 0.0).expect("no volvió a sonar");
+        assert!(ms(heard) < 60.0, "tardó {} ms", ms(heard));
+        assert_eq!(sim.gaps(start + seconds(0.1)), 0.0);
     }
 
     /// Una pausa no es un retraso, aunque mientras tanto los relojes se separen; y el reloj

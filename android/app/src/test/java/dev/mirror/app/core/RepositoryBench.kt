@@ -6,6 +6,7 @@ import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.SocketAddress
+import java.nio.ByteBuffer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,6 +43,9 @@ abstract class RepositoryBench {
         override var cursorListener: CursorListener? = null
         override fun startCapture(peer: String, width: Int, height: Int, fps: Int, speed: Int, codec: Codec): Surface? = null
         override fun stopCapture() = Unit
+        override fun startSound(peer: String) = Unit
+        override fun sound(samples: ByteBuffer, frames: Int) = Unit
+        override fun stopSound() = Unit
         override var remoteInputListener: RemoteInputListener? = null
         override fun acceptFile(peer: String, id: Long, file: ParcelFileDescriptor) = Unit
     }

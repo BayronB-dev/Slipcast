@@ -36,6 +36,14 @@ struct Guide {
     after: Option<String>,
 }
 
+/// Lo que hay que hacer con cualquiera, dicho antes de que se conecte ninguno. El cable va primero: en cuanto está, estos
+/// pasos dejan sitio a los de su marca.
+pub(crate) static FIRST: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let cable = "Conecta el celular a este PC con un cable USB y desbloquéalo. Si aquí no cambia nada, prueba con otro \
+                 cable: algunos solo cargan.";
+    std::iter::once(cable.into()).chain(ALL[OTHER].debugging.iter().cloned()).collect()
+});
+
 /// La marca, por su nombre en el archivo de textos. Por defecto, una que no se conoce.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Brand(&'static str);

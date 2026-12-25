@@ -766,6 +766,24 @@ fn que_no_pueda_actualizarse_sola_no_es_un_problema() {
     assert!(report.ready() && report.checks.len() == 7, "{report:?}");
 }
 
+/// Se puede ver y manejar igual: se dice cómo darlo, y nada más.
+#[test]
+fn sin_el_permiso_del_sonido_el_celular_esta_listo() {
+    let bench = Bench::one(Phone::new(34));
+    let report = bench.prepare().unwrap();
+    assert!(bench.app().sound && report.limit.is_none(), "{report:?}");
+
+    let [refused, ..] = refusals();
+    for rule in [Rule::always("RECORD_AUDIO"), Rule { on: "RECORD_AUDIO".into(), ..refused }] {
+        let report = Bench::one(Phone::new(34)).rules([rule]).prepare().unwrap();
+        assert!(report.ready() && report.blocked().is_empty(), "{report:?}");
+        assert!(report.limit.unwrap().contains("Micrófono"));
+    }
+    // Si los negó todos, la causa es la misma y ya se cuenta.
+    let report = Bench::one(Phone::new(34).of("Xiaomi", "Redmi")).rules(refusals()).prepare().unwrap();
+    assert_eq!(report.limit, None);
+}
+
 /// Quien la encendió no quiere que nadie maneje su celular desde fuera: no hay nada que arreglar.
 #[test]
 fn con_la_proteccion_avanzada_se_puede_ver_pero_no_manejar() {
@@ -1317,7 +1335,7 @@ fn las_respuestas_sin_sentido_no_rompen_nada() {
 #[test]
 fn cada_ausencia_tiene_su_explicacion() {
     let help = |why| Detection::None(why).help().unwrap();
-    assert!(help(Absent::NoData).text.contains("solo cargan"));
+    assert!(help(Absent::NoData).steps[0].contains("solo cargan"));
     assert!(help(Absent::Busy).text.contains("otro programa"));
     let motorola = Brand::named("motorola").unwrap();
     assert!(help(Absent::DebuggingOff(motorola)).text.contains("«Depuración por USB»"));

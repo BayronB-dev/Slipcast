@@ -31,6 +31,8 @@ pub enum Item {
     Notifications,
     Keyboard,
     Accessibility,
+    /// Oírlo en el PC. Si falta, el celular está igual de listo: ver [`soundless`].
+    Sound,
     Pairing,
     // Los tres siguientes, solo en un ayudante.
     /// Que siga en marcha aunque nadie la abra en meses.
@@ -94,7 +96,11 @@ pub(crate) fn grant_all(phone: &Handset, about: &Phone, role: Role) -> Result<Gr
         return Ok(grants);
     }
 
-    let mut runtime = vec![(Item::SecureSettings, "android.permission.WRITE_SECURE_SETTINGS")];
+    let mut runtime = vec![
+        (Item::SecureSettings, "android.permission.WRITE_SECURE_SETTINGS"),
+        // Slipcast no usa el micrófono: sin este permiso, Android tampoco deja pasar lo que suena.
+        (Item::Sound, "android.permission.RECORD_AUDIO"),
+    ];
     if sdk >= TIRAMISU {
         runtime.push((Item::Notifications, "android.permission.POST_NOTIFICATIONS"));
     }
@@ -211,7 +217,7 @@ impl AppState {
             Item::Accessibility if self.limit().is_some() => Some(true),
             Item::Accessibility => accessibility,
             Item::Helper => self.helper,
-            Item::Pairing | Item::Unused | Item::Standby => None,
+            Item::Sound | Item::Pairing | Item::Unused | Item::Standby => None,
         }
     }
 
@@ -230,6 +236,15 @@ impl AppState {
              manejarlo.",
         )
     }
+}
+
+/// Qué decir si se podrá ver y manejar, pero no oír. No va con los demás problemas porque no impide usarlo.
+pub(crate) fn soundless(grants: &Grants) -> Option<&'static str> {
+    let missing = |(item, outcome): &(Item, Outcome)| *item == Item::Sound && *outcome != Outcome::Granted;
+    grants.iter().any(missing).then_some(
+        "Para oírlo también en el PC falta un permiso: en el celular, abre Ajustes > Aplicaciones > Slipcast > \
+         Permisos > Micrófono y permítelo. Slipcast no usa el micrófono, pero Android lo pide para enviar el sonido.",
+    )
 }
 
 /// El resultado de cada permiso. La última palabra es de la app, que es quien lo usa; lo leído

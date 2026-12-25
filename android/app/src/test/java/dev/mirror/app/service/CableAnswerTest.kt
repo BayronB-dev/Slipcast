@@ -21,11 +21,11 @@ class CableAnswerTest {
         assertEquals("en una sola línea: el PC la recorta de la salida de adb", 1, answer.lines().size)
     }
 
-    /** Lo que la app sabe de los cierres es para ella: ni siquiera viaja por el cable. */
+    /** Lo que la app sabe de los cierres es para ella: ni siquiera viaja por el cable. Tampoco el permiso para oírlo, que es opcional. */
     @Test
     fun que_el_celular_la_cierre_no_se_le_cuenta_al_pc() {
         fun json(state: PermissionsState) = CableAnswer("0.1.0", emptyList(), state, ok = true, error = null).toJson()
-        assertEquals(json(permissions), json(permissions.copy(stay = false)))
+        assertEquals(json(permissions), json(permissions.copy(stay = false, sound = true)))
     }
 
     /** El PC espera a que esté todo y avisa de lo que falte: a un televisor no hay que pedirle que se deje manejar. */

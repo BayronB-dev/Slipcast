@@ -98,7 +98,10 @@ class ScreensTest {
     fun lo_que_solo_da_el_cable_no_cuenta_como_pendiente() {
         val fixable = { permission: Permission -> permission != Permission.SECURE_SETTINGS }
         val none = PermissionsState(windows = false, stay = false)
-        assertEquals(Permission.entries - Permission.SECURE_SETTINGS, missingHere(none, Permission.entries, fixable))
+        assertEquals(
+            "ni lo opcional: a un celular ya listo no debe faltarle nada",
+            Permission.entries - Permission.SECURE_SETTINGS - Permission.SOUND, missingHere(none, Permission.entries, fixable),
+        )
         val byHand = PermissionsState(capture = true, accessibility = true, ime = true, battery = true, notifications = true)
         assertEquals(emptyList<Permission>(), missingHere(byHand, Permission.entries, fixable))
         assertEquals("solo los de esta versión de Android", listOf(Permission.BATTERY), missingHere(PermissionsState(), listOf(Permission.BATTERY), fixable))

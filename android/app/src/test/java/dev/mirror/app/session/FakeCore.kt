@@ -9,6 +9,7 @@ import dev.mirror.app.core.CursorListener
 import dev.mirror.app.core.MirrorCore
 import dev.mirror.app.core.MouseButton
 import dev.mirror.app.core.RemoteInputListener
+import java.nio.ByteBuffer
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** Anota lo que se le pide al núcleo, en orden y con su hora. */
@@ -56,6 +57,9 @@ class FakeCore : MirrorCore {
     override var cursorListener: CursorListener? = null
     override fun startCapture(peer: String, width: Int, height: Int, fps: Int, speed: Int, codec: Codec): Surface? = null
     override fun stopCapture() = Unit
+    override fun startSound(peer: String) = Unit
+    override fun sound(samples: ByteBuffer, frames: Int) = Unit
+    override fun stopSound() = Unit
     override var remoteInputListener: RemoteInputListener? = null
     override fun acceptFile(peer: String, id: Long, file: ParcelFileDescriptor) = Unit
 }

@@ -6,7 +6,7 @@
 
 use crate::contract::{FromViewer, ToViewer};
 use crate::flow::VideoFlow;
-use crate::mono_us;
+use crate::{mono_us, picture};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use crossbeam_channel::RecvTimeoutError;
@@ -35,6 +35,8 @@ pub const FRAME_KEY: u8 = 1;
 #[derive(Debug, PartialEq)]
 pub enum ChannelEvent {
     Said(FromViewer),
+    /// Una captura de lo que se ve, en PNG.
+    Picture(Vec<u8>),
     NeedsKeyframe,
     Report(RxReport),
     /// La página se fue. Hay que soltar lo que tuviera pulsado.
@@ -160,11 +162,17 @@ impl Shared {
             }
         });
         while let Ok(message) = page.read() {
-            let Message::Text(text) = message else { continue };
-            match serde_json::from_str(&text) {
-                Ok(message) => self.hear(message),
-                // El error puede citar lo que se estaba escribiendo: solo se anota de qué tipo es.
-                Err(e) => log::warn!("mensaje del visor que no se entiende: {:?}", e.classify()),
+            match message {
+                Message::Text(text) => match serde_json::from_str(&text) {
+                    Ok(message) => self.hear(message),
+                    // El error puede citar lo que se estaba escribiendo: solo se anota de qué tipo es.
+                    Err(e) => log::warn!("mensaje del visor que no se entiende: {:?}", e.classify()),
+                },
+                Message::Binary(png) if picture::is_png(&png) => {
+                    (self.sink)(ChannelEvent::Picture(png.into()));
+                }
+                Message::Binary(_) => log::warn!("el visor mandó algo que no es una captura"),
+                _ => {}
             }
         }
         let _ = page.get_ref().shutdown(Shutdown::Both);
@@ -254,8 +262,9 @@ fn shake_hands(
 }
 
 fn config() -> WebSocketConfig {
-    // Lo que manda la página es pequeño, salvo el texto que se pega.
-    WebSocketConfig::default().write_buffer_size(0).max_message_size(Some(4 << 20))
+    // Lo que manda la página es pequeño, salvo el texto que se pega y las capturas.
+    let most = Some(picture::MAX_LEN);
+    WebSocketConfig::default().write_buffer_size(0).max_message_size(most).max_frame_size(most)
 }
 
 #[cfg(test)]
@@ -424,6 +433,20 @@ mod tests {
         }
         assert!(matches!(next(&events), ChannelEvent::Said(FromViewer::Input { .. })));
         drop(channel);
+    }
+
+    #[test]
+    fn una_captura_grande_llega_entera_y_no_corta_nada() {
+        use crate::picture::tests::PNG;
+        let (channel, events) = open();
+        let mut page = connect(channel.url(), Some(ORIGIN)).unwrap();
+        // Más de lo que cabe en un cuadro de WebSocket por defecto.
+        let large = [&PNG[..41], &vec![7; 20 << 20], &PNG[41..]].concat();
+        for png in [&large[..], &large[..large.len() - 1], PNG] {
+            page.send(Message::binary(png.to_vec())).unwrap();
+        }
+        assert!(next(&events) == ChannelEvent::Picture(large), "la grande");
+        assert!(next(&events) == ChannelEvent::Picture(PNG.into()), "la incompleta no vale, y se sigue");
     }
 
     #[test]

@@ -50,6 +50,12 @@ fn main() -> anyhow::Result<()> {
             ChannelEvent::Said(FromViewer::Move { touches }) => UiRequest::PhoneTouchMove { id, touches },
             ChannelEvent::NeedsKeyframe => UiRequest::PhoneNeedsKeyframe { id },
             ChannelEvent::Report(report) => UiRequest::PhoneReport { id, report },
+            ChannelEvent::Said(FromViewer::Sound { .. }) => UiRequest::PhoneSound { id, enabled: true },
+            ChannelEvent::Picture(png) => {
+                // Dónde empieza el ancho y dónde el alto en un PNG.
+                let side = |at: usize| u32::from_be_bytes(std::array::from_fn(|i| png[at + i]));
+                return println!("{}", serde_json::json!({ "picture": [side(16), side(20)] }));
+            }
             ChannelEvent::Gone => UiRequest::PhoneInput { id, events: vec![InputEvent::ReleaseAll] },
             ChannelEvent::Said(_) => return,
         });

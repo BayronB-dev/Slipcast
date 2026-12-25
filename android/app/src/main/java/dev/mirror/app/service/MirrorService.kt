@@ -17,6 +17,7 @@ import dev.mirror.app.control.RemoteControl
 import dev.mirror.app.control.RemoteKeyboard
 import dev.mirror.app.control.ScreenCapture
 import dev.mirror.app.control.ScreenWaker
+import dev.mirror.app.control.SoundCapture
 import dev.mirror.app.core.AppGraph
 import dev.mirror.app.core.CoreCommand
 import dev.mirror.app.core.CoreEvent
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -54,6 +56,7 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
     private lateinit var waker: ScreenWaker
     private lateinit var status: PhoneStatus
     private lateinit var capture: ScreenCapture
+    private lateinit var sound: SoundCapture
     private lateinit var keyboard: RemoteKeyboard
     private lateinit var control: RemoteControl
     private lateinit var files: FileReceiver
@@ -89,6 +92,9 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         waker = ScreenWaker(this)
         status = PhoneStatus(this, waker, this)
         capture = ScreenCapture(this, app.core, this)
+        // Mientras este celular ve un PC, no: callarlo callaría también el sonido de ese PC, y sin callarlo volvería con eco.
+        val listener = combine(capture.flow.showing, app.core.viewing) { viewer, pc -> viewer.takeIf { pc == null } }
+        sound = SoundCapture(this, app.core, capture::projection, listener, Permissions.state.map { it.sound })
         keyboard = RemoteKeyboard(this, ::copied)
         control = RemoteControl(this, keyboard, waker, this)
         files = FileReceiver(this, app.core, notices, lifecycleScope) { locks.set("archivos", it) }
@@ -105,7 +111,7 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         if (!waker.locked) capture.prepare()
         app.core.remoteInputListener = control
         Permissions.refresh(this)
-        Permissions.watchCapture(this, opChanges)
+        Permissions.watch(this, opChanges)
 
         lifecycleScope.launch { app.core.events.collect(::handle) }
         lifecycleScope.launch { app.settings.collect { onStatusChanged() } }
@@ -146,11 +152,12 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         if (running) {
             running = false
             app.core.remoteInputListener = null
-            Permissions.unwatchCapture(this, opChanges)
+            Permissions.unwatch(this, opChanges)
             network.close()
             status.close()
             control.close()
             keyboard.close()
+            sound.close()
             capture.close()
             waker.release()
             locks.close()
@@ -180,7 +187,15 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
             is CoreEvent.Disconnected -> gone(event.peer)
             is CoreEvent.PeerGone -> gone(event.peer)
             is CoreEvent.Call -> answer(event)
-            is CoreEvent.StartView -> if (event.view.stream == StreamKind.PHONE_SCREEN) show(event)
+            is CoreEvent.StartView -> if (event.view.stream == StreamKind.PHONE_SCREEN) {
+                if (event.view.audio) checkSound()
+                sound.flow.viewed(event.peer, event.view.audio)
+                show(event)
+            }
+            is CoreEvent.SetAudio -> {
+                if (event.enabled) checkSound()
+                sound.flow.ask(event.peer, event.enabled)
+            }
             is CoreEvent.StopView -> if (event.stream == StreamKind.PHONE_SCREEN) {
                 withdraw { it.peer == event.peer && it.event is CoreEvent.StartView }
                 capture.flow.stop(event.peer)
@@ -219,6 +234,11 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         if (!allows(event.peer)) return ask(Request(event.peer, event))
         onWakeAsked()
         capture.flow.start(event.peer, event.view)
+    }
+
+    /** El permiso para oírlo pudo darse en los ajustes de Android, sin pasar por la app. */
+    private fun checkSound() {
+        if (!Permissions.state.value.sound) Permissions.refresh(this)
     }
 
     private fun missing(peer: String) =
@@ -263,6 +283,8 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         waiting.update { it - peer }
         notices.accessAnswered(peer)
         for (request in mine) when {
+            // Mientras se decidía, el PC pudo pedir el sonido: lo que dijo al principio ya no vale.
+            yes && request.event is CoreEvent.StartView -> show(request.event)
             yes -> handle(request.event)
             request.event is CoreEvent.FileOffer -> app.core.send(CoreCommand.RefuseFile(peer, request.event.id))
             else -> missing(peer)

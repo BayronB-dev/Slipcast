@@ -217,6 +217,26 @@ pub enum CtlMsg {
     NoPicture {
         why: NoPicture,
     },
+    /// Si el sonido del celular llega a quien lo mira. Lo envía el celular cuando se lo piden, con
+    /// [`ViewRequest::audio`] o con [`Self::SetAudio`], y cada vez que cambia.
+    PhoneSound(PhoneSound),
+}
+
+/// Qué pasa con el sonido del celular cuando lo piden desde el PC. Mientras se envía, el celular se queda en silencio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneSound {
+    /// Llega, aunque ahora no suene nada.
+    On,
+    /// Se dejó de pedir: vuelve a sonar en el celular.
+    Off,
+    /// Falta que la persona lo permita en el celular.
+    NoPermission,
+    /// Android no lo da.
+    Unavailable,
+    /// Suena algo que no llega: la app que suena no deja que otra lo tome. Mientras tanto se oye en el celular. Cuando
+    /// vuelve a llegar, [`Self::On`].
+    Withheld,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

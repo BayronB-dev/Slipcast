@@ -10,6 +10,7 @@ description = "Celular simulado: pruebas de extremo a extremo y medición sin sa
 [dependencies]
 mirror-proto.workspace = true
 mirror-core.workspace = true
+mirror-sound.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

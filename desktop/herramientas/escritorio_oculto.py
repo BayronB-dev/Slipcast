@@ -52,8 +52,10 @@ for function, arguments, result in [
     function.argtypes, function.restype = arguments, result
 
 WM_SETTEXT, WM_CLOSE, WM_COPYDATA, WM_COMMAND, WM_ENDSESSION = 0xC, 0x10, 0x4A, 0x111, 0x16
+# La persona agarra la ventana, y la suelta.
+WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE = 0x231, 0x232
 ACCEPT, CANCEL = 1, 2
-MINIMIZE, RESTORE = 6, 9
+MAXIMIZE, MINIMIZE, RESTORE = 3, 6, 9
 NO_SIZE, NO_ZORDER, NO_ACTIVATE, ASYNC = 0x1, 0x4, 0x10, 0x4000
 NO_WINDOW = 0x08000000
 
@@ -186,6 +188,9 @@ class HiddenDesktop:
         self.do(lambda: user32.GetWindowRect(window, ctypes.byref(rect)))
         return rect.left, rect.top, rect.right, rect.bottom
 
+    def move(self, window, x, y):
+        self.do(lambda: user32.SetWindowPos(window, None, x, y, 0, 0, NO_SIZE | NO_ZORDER | NO_ACTIVATE))
+
     def show(self, window, how):
         self.do(lambda: user32.ShowWindowAsync(window, how))
 
@@ -265,13 +270,18 @@ class Page:
     def click(self, label):
         """Pulsa con el ratón el botón que dice `label`."""
         find = (
-            "(() => { const b = [...document.querySelectorAll('button')].find((b) => (b.innerText.trim() || b.ariaLabel) === %s && !b.disabled);"
+            "(() => { const b = [...document.querySelectorAll('button')].find((b) => (b.innerText.trim() || b.ariaLabel) === %s && !b.disabled && !b.closest('[inert]'));"
             " b?.scrollIntoView({ block: 'nearest' }); const r = b?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2]; })()"
             % json.dumps(label)
         )
         x, y = wait(lambda: self.js(find), f"no hay ningún botón «{label}»")
         for kind in ("mousePressed", "mouseReleased"):
             self.command("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
+
+    def tap(self, label):
+        """Lo mismo sin el ratón: vale aunque el botón se esté moviendo o todavía quede fuera de la ventana."""
+        find = "[...document.querySelectorAll('button')].find((b) => (b.innerText.trim() || b.ariaLabel) === %s && !b.disabled && !b.closest('[inert]'))" % json.dumps(label)
+        wait(lambda: self.js(f"(() => {{ const b = {find}; b?.click(); return !!b; }})()"), f"no hay ningún botón «{label}»")
 
     def press(self, keys):
         """Pulsa esas teclas, una a una, donde esté el foco."""

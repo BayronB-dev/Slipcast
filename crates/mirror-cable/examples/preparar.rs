@@ -163,6 +163,7 @@ fn title(item: Item) -> &'static str {
         Item::Notifications => "Notificaciones",
         Item::Battery => "Sin ahorro de batería",
         Item::SecureSettings => "Repararse solo",
+        Item::Sound => "Oírlo en el PC",
         Item::Pairing => "Unido a este PC",
         Item::Unused => "En marcha aunque nadie la abra",
         Item::Standby => "Con red al apagarse",

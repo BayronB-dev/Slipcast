@@ -242,7 +242,12 @@ mod tests {
         let folder = Folder::new();
         std::fs::create_dir_all(&folder.0).unwrap();
         let forced = || {
-            let paths = Paths { program: PathBuf::new(), data: folder.0.clone(), shortcut: PathBuf::new() };
+            let paths = Paths {
+                program: PathBuf::new(),
+                data: folder.0.clone(),
+                shortcut: PathBuf::new(),
+                desktop: PathBuf::new(),
+            };
             let kit = Kit {
                 machine: Arc::new(Nobody),
                 paths,

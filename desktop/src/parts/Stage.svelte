@@ -1,9 +1,20 @@
 <script lang="ts" module>
-  import type { Site } from "../lib/stage/engine";
+  import { STAGE } from "../lib/stage/data";
+  import { Stage as Engine, type Site } from "../lib/stage/engine";
   import { Loop } from "../lib/stage/loop";
 
-  /** Dónde está la pantalla del celular, en la ventana, y qué parte del camino lleva: con 1 ha llegado. */
-  export type Follow = (screen: { x: number; y: number; width: number; height: number; radius: number }, part: number) => void;
+  /** La imagen del celular, lo que ocupa entera en la ventana, la curva de sus esquinas y si todavía está creciendo. */
+  export interface Picture { element: HTMLElement; full: DOMRect; radius: number; growing: boolean }
+
+  const { horizontal, vertical } = STAGE.sitios;
+  /**
+   * El de una ventana estrecha. Es el de la app del celular visto en un espejo: así el PC sigue a la derecha, y al pasar de
+   * un sitio al otro las figuras no se cruzan.
+   */
+  const upright: Site = {
+    ...vertical, puerto: "izq",
+    pc: [vertical.ancho - vertical.pc[0], vertical.pc[1]], celular: [vertical.ancho - vertical.celular[0], vertical.celular[1]],
+  };
 
   /**
    * La escena sigue donde estaba al pasar de una vista a otra: si el celular se acaba de unir, se ve
@@ -14,6 +25,22 @@
   let seen = { phone: false, wired: false, vacant: false };
   /** Dónde está en la ventana, a qué tamaño, y cuánto se corrió el cable. */
   let stood: { x: number; y: number; u: number; shift: number; site: Site | null } = { x: 0, y: 0, u: 0, shift: 0, site: null };
+  /** Lo que recibe la vista siguiente cuando la ventana cambia de forma a la vez. */
+  let handed: { from: { engine: Engine; x: number; y: number; u: number; shift: number } | null; picture: Picture | null } | null = null;
+  let locate: (() => NonNullable<typeof handed>["from"]) | null = null;
+
+  /**
+   * Justo antes de pasar a ver el celular, o de volver: cada figura sigue desde donde se ve ahora mismo, sin cortes.
+   * `picture`: si ya se veía el celular, su imagen vuelve a la pantalla de arcilla.
+   */
+  export function handOver(picture: Picture | null): void {
+    handed = { from: locate?.() ?? null, picture };
+  }
+  /** La ventana cambia de golpe: lo siguiente sale puesto. */
+  export function letGo(): void {
+    [handed, stood] = [null, { ...stood, site: null }];
+  }
+
   /** Cuántas hay puestas: al cambiar de vista, la nueva llega antes de que se vaya la otra. */
   let mounted = 0;
   /** Las imágenes ya están listas: antes, las piezas saldrían de una en una. */
@@ -27,9 +54,10 @@
   import { devicePixelRatio } from "svelte/reactivity/window";
   import { fade } from "svelte/transition";
   import { drawCable } from "../lib/stage/cable";
-  import { STAGE, type StageFace } from "../lib/stage/data";
-  import { Stage as Engine, type LinkKind, type Wish } from "../lib/stage/engine";
+  import type { StageFace } from "../lib/stage/data";
+  import type { LinkKind, Wish } from "../lib/stage/engine";
   import { place } from "../lib/stage/place";
+  import { dissolve } from "./leave";
   import { calm } from "./Calm.svelte";
   import Figure from "./Figure.svelte";
   import Shadow from "./Shadow.svelte";
@@ -49,7 +77,6 @@
   }
   let { pc, phone = null, link, instead, alone = false, sending = false, gaze }: Props = $props();
 
-  const { horizontal, vertical } = STAGE.sitios;
   /** Píxeles por unidad: más grande, las figuras se comerían la ventana. */
   const MAX_UNIT = 130;
   /** Aire por encima del sitio de las figuras y por debajo, donde cuelga el cable. */
@@ -63,6 +90,8 @@
   const CARRY_MS = 600;
   /** Lo que tarda en ir de donde la tenía una vista a donde la pone la siguiente. */
   const GLIDE_MS = 340;
+  /** Lo que se pinta de más mientras las figuras llegan de otro sitio, y cuánto tardan. */
+  const ROOM = 4, ARRIVE_MS = 900;
   /** Lo que tiene que haberse visto la escena para que valga la pena salir de ella con calma. */
   const LEAST_SEEN_MS = 250;
   /** Lado del sitio de `instead`: casi todo el alto de la escena. */
@@ -86,7 +115,7 @@
     ? { x: site.pc[0] - ALONE.width / 2, width: ALONE.width, height: ALONE.height }
     : { x: 0, width: site.ancho, height: AIR.above + site.alto + AIR.below };
   const fit = (site: Site) => Math.min(width / frame(site).width, height / frame(site).height, MAX_UNIT);
-  const site = $derived<Site>(alone || instead || fit(horizontal) >= fit(vertical) ? horizontal : vertical);
+  const site = $derived<Site>(alone || instead || fit(horizontal) >= fit(upright) ? horizontal : upright);
   const u = $derived(fit(site));
   /** El PC solo se alinea con el texto que tiene debajo. */
   const left = $derived(Math.round((alone ? 0 : (width - frame(site).width * u) / 2) - frame(site).x * u));
@@ -101,6 +130,8 @@
   let parting = $state.raw(follows ? seen : null);
   const wired = $derived(!!phone || link !== "none" || !!parting?.wired);
   const shift = $derived(alone && link !== "none" ? NEARER : 0);
+  /** Unidades que el dibujo del cable se sale de la escena por cada lado. */
+  let loose = $state(0);
   /** El nombre dice hacia dónde mira la punta: hacia el PC. */
   const connector = $derived(site.puerto === "der" ? "enchufe-izq" : "enchufe-der");
 
@@ -108,9 +139,7 @@
   const loop = $derived.by(() => {
     if (!u) return null;
     if (kept?.engine.site !== site) {
-      const engine = new Engine(site);
-      engine.wish(untrack(() => wish), true);
-      kept = new Loop(engine);
+      kept = new Loop(new Engine(site, undefined, untrack(() => wish)));
     }
     return kept!;
   });
@@ -123,6 +152,9 @@
   let seenAt = Infinity;
   let settled = false;
   let growing: ((engine: Engine) => void) | null = null;
+  /** Lo que medía el celular al empezar a crecer. */
+  let small = 1;
+  let returning: ((engine: Engine) => void) | null = null;
   // Solo las lee `paint`: no hace falta que Svelte las siga.
   const zeds: HTMLElement[] = [];
   const beads: HTMLElement[] = [];
@@ -149,31 +181,77 @@
     });
     paintCable(engine);
     growing?.(engine);
+    returning?.(engine);
+  }
+
+  /** Cómo tiene que ponerse el celular para que su pantalla ocupe ese sitio de la ventana. */
+  function poseFor({ x, y, width, height }: DOMRect) {
+    const [w, h, dx, dy] = STAGE.figuras.celular.pantalla, box = root.getBoundingClientRect();
+    const wide = width / w / u, high = height / h / u, scale = (wide + high) / 2;
+    return { x: (x + width / 2 - box.x - left) / u - dx * wide, y: (y + height / 2 - box.y - top) / u - dy * high, scale, squash: high / scale };
+  }
+
+  /** Pone la imagen en la pantalla del celular de arcilla. `part`: de 0, que es esa pantalla, a 1, que ya es ella entera. */
+  function fill({ element, full, radius }: Picture, zero: { x: number; y: number }, engine: Engine, part: number) {
+    const now = engine.screen("phone"), width = now.width * u, height = now.height * u, scale = Math.max(width / full.width, height / full.height);
+    const x = zero.x + now.x * u + width / 2 - full.x - full.width / 2, y = zero.y + now.y * u + height / 2 - full.y - full.height / 2;
+    element.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    element.style.clipPath = `inset(${(full.height - height / scale) / 2}px ${(full.width - width / scale) / 2}px round ${(now.radius * u * (1 - part) + radius * part) / scale}px)`;
+    // En la pantalla pequeña se funde con la cara.
+    element.style.opacity = String(Math.min(1, 6 * part));
   }
 
   /**
-   * La pantalla del celular crece hasta ocupar `target`, en píxeles de la ventana. `false` si nadie iba a
-   * verlo, o si la escena acaba de aparecer: entonces solo estorbaría.
+   * La pantalla del celular crece hasta ser la imagen. En cada paso cuenta qué parte del camino lleva, con 1 ha llegado, y si le
+   * contestan que no, lo deja. Si se repite a mitad, sigue desde donde va hacia el sitio nuevo. `false` si nadie iba a verlo, o si
+   * la escena acaba de aparecer: entonces solo estorbaría.
    */
-  export function enter(target: DOMRect, follow: Follow): boolean {
+  export function enter(picture: Picture, step: (part: number) => boolean): boolean {
     if (!loop || still.current || calm.on || performance.now() - seenAt < LEAST_SEEN_MS) return false;
-    const [width, height, dx, dy] = STAGE.figuras.celular.pantalla, box = root.getBoundingClientRect(), zero = { x: box.x + left, y: box.y + top };
-    const wide = target.width / width / u, high = target.height / height / u, scale = (wide + high) / 2;
-    const x = (target.x + target.width / 2 - zero.x) / u - dx * wide, y = (target.y + target.height / 2 - zero.y) / u - dy * high;
-    const from = loop.engine.phone.scale.at;
+    const box = root.getBoundingClientRect(), zero = { x: box.x + left, y: box.y + top }, to = poseFor(picture.full);
+    if (!growing) small = loop.engine.phone.scale.at;
     growing = (engine) => {
-      const now = engine.screen("phone"), part = Math.min(1, (engine.phone.scale.at - from) / (scale - from));
-      if (part === 1) growing = null;
-      follow({ x: zero.x + now.x * u, y: zero.y + now.y * u, width: now.width * u, height: now.height * u, radius: now.radius * u }, part);
+      const part = Math.max(0, Math.min(1, (engine.phone.scale.at - small) / (to.scale - small)));
+      if (step(part)) fill(picture, zero, engine, part);
+      else growing = null;
     };
-    loop.tell((engine) => engine.enter("phone", { x, y, scale, squash: high / scale }));
+    loop.tell((engine) => engine.enter("phone", to));
     growing(loop.engine);
     return true;
   }
 
+  /** La imagen encoge hasta la pantalla del celular de arcilla, que vuelve a su sitio con ella. */
+  function shrink(engine: Engine, picture: Picture) {
+    const { element, full, growing } = picture, box = root.getBoundingClientRect();
+    engine.comeBack("phone", growing ? undefined : poseFor(full));
+    const own: Picture = { ...picture, full: new DOMRect(full.x - box.x, full.y - box.y, full.width, full.height) }, from = engine.phone.scale.at;
+    // Apenas había empezado a crecer: no hay nada que recoger.
+    if (from < 1.05) return;
+    Object.assign(element.style, {
+      position: "absolute", zIndex: "1", pointerEvents: "none", transition: "none",
+      left: `${own.full.x}px`, top: `${own.full.y}px`, width: `${full.width}px`, height: `${full.height}px`,
+    });
+    root.append(element);
+    const end = () => {
+      if (!returning) return;
+      returning = null;
+      element.remove();
+      board.style.opacity = "";
+      tell((engine) => engine.leave());
+    };
+    returning = (engine) => {
+      const part = Math.min(1, (engine.phone.scale.at - 1) / (from - 1));
+      if (part <= 0.004) return end();
+      fill(own, { x: left, y: top }, engine, part);
+      // El marco sale de los bordes de la ventana, por donde se fue.
+      board.style.opacity = String(Math.min(1, 3 - 3 * part));
+    };
+    setTimeout(end, ARRIVE_MS);
+  }
+
   /** El cable solo se vuelve a pintar si cambió: al parpadear o mirar, sigue igual. */
   function paintCable(engine: Engine) {
-    const w = Math.round(site.ancho * u * ratio), h = Math.round((site.alto + SPILL) * u * ratio);
+    const w = Math.round((site.ancho + 2 * loose) * u * ratio), h = Math.round((site.alto + SPILL + 2 * loose) * u * ratio);
     const look = [w, h, shift, vacant, shadow.color, engine.thick.at, engine.life.at, ...engine.bulges.map((b) => b.at), ...engine.knots.flatMap((k) => [k.x, k.y])]
       .map((v) => (typeof v === "number" ? v.toFixed(3) : v)).join();
     if (look === cable) return;
@@ -182,7 +260,7 @@
     const g = canvas.getContext("2d")!;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, w, h);
-    g.translate(shift * u * ratio, 0);
+    g.translate((loose + shift) * u * ratio, loose * u * ratio);
     drawCable(g, engine, u * ratio, shadow);
     if (!vacant) return;
     // Nace en el borde del hueco, no encima.
@@ -209,7 +287,7 @@
     // Mientras siga la conexión, lo que cambie no estorba a la imagen que está creciendo.
     if (next.link === "none") growing = null;
     tell((engine) => {
-      if (!growing) engine.leave();
+      if (!growing && !returning) engine.leave();
       // Lo ponen en la pared, ya con su color: viene hacia ella y la cara se le enciende al llegar.
       if (now.phone && !seen.phone && !instant) {
         engine.phone.settle(next.phone);
@@ -228,7 +306,7 @@
   // Lo que aparece o cambia de tamaño se coloca antes de que se vea.
   $effect(() => {
     if (!loop || !ready) return;
-    void [phoneFigure, u, ratio, vacant, dark.current];
+    void [phoneFigure, u, ratio, vacant, loose, dark.current];
     const style = getComputedStyle(root);
     shadow = { color: style.getPropertyValue("--sombra"), strength: Number(style.getPropertyValue("--fuerza-sombra")) };
     untrack(paint);
@@ -237,17 +315,34 @@
     seenAt = Math.min(seenAt, performance.now());
   });
 
+  /** El cable tampoco salta: sigue donde se veía, y desde ahí va adonde toque. */
+  function pull({ plug, knots }: Engine, dx: number) {
+    plug.x.at += dx;
+    for (const knot of knots) [knot.x, knot.px] = [knot.x + dx, knot.px + dx];
+  }
+
   $effect(() => {
     if (!loop || !ready) return;
-    const box = root.getBoundingClientRect(), from = stood;
+    const box = root.getBoundingClientRect(), from = stood, given = handed, { engine } = loop;
     stood = { x: box.x + left, y: box.y + top, u, shift, site };
     if (settled) return;
     settled = true;
+    if (given && !still.current) {
+      const { from: old, picture } = given;
+      if (old) {
+        pull(old.engine, old.shift - shift);
+        engine.carry(old.engine, { x: (old.x - stood.x) / u, y: (old.y - stood.y) / u, k: old.u / u });
+      // La historia que quedó a medias al dejar de verse ya no viene a cuento.
+      } else engine.wish(wish, true);
+      if (picture) shrink(engine, picture);
+      // La vista de la que se viene no enseñaba las figuras: que no salgan encima de lo que todavía se está yendo.
+      else if (!old) root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 90, fill: "backwards" });
+      loose = ROOM;
+      setTimeout(() => (loose = 0), ARRIVE_MS);
+      return;
+    }
     if (!follows || still.current || from.site !== site) return;
-    // El cable tampoco salta: sigue donde se veía, y desde ahí va adonde toque.
-    const { plug, knots } = loop.engine, dx = from.shift - shift;
-    plug.x.at += dx;
-    for (const knot of knots) [knot.x, knot.px] = [knot.x + dx, knot.px + dx];
+    pull(engine, from.shift - shift);
     board.animate([{ transform: `translate(${from.x - stood.x}px, ${from.y - stood.y}px) scale(${from.u / u})` }, { transform: "none" }],
       { duration: GLIDE_MS, easing: "cubic-bezier(0.3, 1.1, 0.4, 1)" });
   });
@@ -263,12 +358,27 @@
   onMount(() => {
     mounted++;
     // Cuando ya tiene su tamaño: lo que se está yendo no se entera de los cambios.
-    void tick().then(() => (parting = null));
+    void tick().then(() => {
+      // Con la letra muy grande aquí no se ven las figuras, y nadie recogió la imagen.
+      if (!settled && handed?.picture) dissolve(handed.picture.element, handed.picture.full);
+      parting = handed = null;
+    });
+    const here = () => {
+      if (!loop || !u) return null;
+      // Con lo que la esté moviendo.
+      const { x, y } = board.getBoundingClientRect(), { a } = new DOMMatrix(getComputedStyle(board).transform);
+      return { engine: loop.engine, x, y, u: u * a, shift };
+    };
+    locate = here;
     if (!ready) {
       const images = [...root.querySelectorAll("img")].map((image) => image.decode().catch(() => {}));
       void Promise.all(images).then(() => (ready = loaded = true));
     }
-    return () => mounted--;
+    return () => {
+      mounted--;
+      returning = null;
+      if (locate === here) locate = null;
+    };
   });
 
   /** Si lo olvidan, el celular se va como vino: hacia quien mira. */
@@ -316,7 +426,8 @@
       <div class={["vacant hueco", { arrives: !parting }]} out:fade={{ duration: still.current ? 0 : 160 }} style:left="{(site.celular[0] - HOLE.width / 2) * u}px" style:top="{(site.celular[1] - HOLE.height / 2) * u}px"
         style:width="{HOLE.width * u}px" style:height="{HOLE.height * u}px" style:border-radius="{HOLE.radius * u}px"></div>
     {/if}
-    <canvas class={{ gone: !wired }} bind:this={canvas} aria-hidden="true" style:width="{site.ancho * u}px" style:height="{(site.alto + SPILL) * u}px"></canvas>
+    <canvas class={{ gone: !wired }} bind:this={canvas} aria-hidden="true" style:left="{-loose * u}px" style:top="{-loose * u}px"
+      style:width="{(site.ancho + 2 * loose) * u}px" style:height="{(site.alto + SPILL + 2 * loose) * u}px"></canvas>
     <div class={["piece plug", { gone: !wired }]} bind:this={plug}>
       <Shadow piece={connector} {u} />
       <img src="/figuras/{connector}.webp" alt="" draggable="false" decoding="sync" style={place(connector, u)} />
@@ -346,7 +457,7 @@
   .stage { position: relative; min-width: 0; min-height: 0; opacity: 0; }
   .stage.ready { opacity: 1; transition: opacity var(--aparecer); }
   .site, canvas, .piece, .layer, .instead, .vacant { position: absolute; }
-  canvas, .piece, .layer { left: 0; top: 0; }
+  .piece, .layer { left: 0; top: 0; }
   .site { pointer-events: none; transform-origin: 0 0; }
   .instead { pointer-events: auto; animation: arrive var(--soltar); }
   /* Más grande que los demás huecos, y también más hondo. */

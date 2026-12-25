@@ -19,6 +19,7 @@ mod files;
 pub mod middle;
 mod screen;
 pub mod script;
+mod sound;
 
 use anyhow::{bail, ensure, Context, Result};
 use crossbeam_channel::{unbounded, Receiver, RecvTimeoutError};
@@ -36,6 +37,7 @@ use mirror_proto::{DeviceId, DeviceKind, PHONE_PORT};
 use screen::Screen;
 use script::{Action, Step};
 use serde::{Deserialize, Serialize};
+use sound::Tone;
 use std::fs::File;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -180,6 +182,8 @@ pub struct Shown {
     pub connect_ms: Option<f64>,
     pub frames: u32,
     pub keyframes: u32,
+    /// Tramas de su sonido, si el PC quiso oírlo.
+    pub audio_packets: u32,
     /// Lo que hizo el usuario del PC en la pantalla del celular.
     #[serde(skip)]
     pub input: Vec<InputEvent>,
@@ -438,12 +442,14 @@ impl Phone {
     }
 
     /// Espera a que el PC llame, conecta y le manda una pantalla sintética mientras la
-    /// pida, o recibe sus archivos. Vuelve cuando el PC cuelga o al acabarse el tiempo.
+    /// pida, con un tono si quiere oírlo, o recibe sus archivos. Vuelve cuando el PC cuelga o al
+    /// acabarse el tiempo.
     pub fn show(&mut self, time: Duration) -> Result<Shown> {
         let end = Instant::now() + time;
         let mut shown = Shown::default();
         let mut called: Option<(DeviceId, Instant)> = None;
         let mut screen: Option<Screen> = None;
+        let mut tone: Option<Tone> = None;
         let mut next_frame = end;
         loop {
             let now = Instant::now();
@@ -457,6 +463,10 @@ impl Phone {
                 shown.frames += 1;
                 shown.keyframes += u32::from(packet.keyframe);
                 self.endpoint.send(Command::Video { peer, stream: StreamKind::PhoneScreen, packet });
+                for packet in tone.iter_mut().flat_map(Tone::play) {
+                    shown.audio_packets += 1;
+                    self.endpoint.send(Command::Audio { peer, packet });
+                }
             }
             let event =
                 match self.events.recv_deadline(if screen.is_some() { next_frame.min(end) } else { end }) {
@@ -484,9 +494,13 @@ impl Phone {
                     self.endpoint.send(Command::Ctl { peer, msg: CtlMsg::StreamInfo(started.info) });
                     screen = Some(started);
                     next_frame = Instant::now();
+                    self.sound(peer, view.audio, &mut tone)?;
+                }
+                Event::Ctl { peer, msg: CtlMsg::SetAudio { enabled } } if screen.is_some() => {
+                    self.sound(peer, enabled, &mut tone)?;
                 }
                 Event::Ctl { peer, msg: CtlMsg::StopView { stream: StreamKind::PhoneScreen } } => {
-                    screen = None;
+                    (screen, tone) = (None, None);
                     let (stream, reason) = (StreamKind::PhoneScreen, StreamEndReason::Requested);
                     self.endpoint.send(Command::Ctl { peer, msg: CtlMsg::StreamEnded { stream, reason } });
                 }
@@ -509,6 +523,25 @@ impl Phone {
         }
         shown.files = self.files.take_done();
         Ok(shown)
+    }
+
+    /// Como la app: contesta cada vez que se lo piden, y al dejar de pedirlo.
+    fn sound(&self, peer: DeviceId, wanted: bool, tone: &mut Option<Tone>) -> Result<()> {
+        let state = match (wanted, tone.is_some()) {
+            (true, playing) => {
+                if !playing {
+                    *tone = Some(Tone::new()?);
+                }
+                PhoneSound::On
+            }
+            (false, true) => {
+                *tone = None;
+                PhoneSound::Off
+            }
+            (false, false) => return Ok(()),
+        };
+        self.endpoint.send(Command::Ctl { peer, msg: CtlMsg::PhoneSound(state) });
+        Ok(())
     }
 
     /// Conecta, mira la pantalla del PC mientras sigue el guion y desconecta.

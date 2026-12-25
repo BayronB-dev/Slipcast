@@ -1,4 +1,4 @@
-//! El acceso directo del menú Inicio.
+//! El acceso directo a la app, el mismo en el menú Inicio y en el escritorio.
 
 use super::with_com;
 use crate::names::APP_ID;

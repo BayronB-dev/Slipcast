@@ -1,10 +1,10 @@
-//! Lo que se dicen la app y sus dos páginas, en JSON.
+//! Lo que se dicen la app y su página, en JSON.
 //!
 //! La otra mitad está en `desktop/src/lib/contract.ts`. Ambas comprueban los mismos
 //! ejemplos (`contract.examples.ts`): si una cambia sin la otra, algo falla.
 
 use mirror_proto::ipc::{PairingProblem, Settings, UiState, UpdateOrder, UpdateState};
-use mirror_proto::session::{InputEvent, PhoneState, StreamEndReason, TouchPoint};
+use mirror_proto::session::{InputEvent, PhoneSound, PhoneState, StreamEndReason, TouchPoint};
 use mirror_proto::signal::PowerAction;
 use mirror_proto::DeviceId;
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ pub enum ServiceStatus {
     Missing,
 }
 
-/// De la app a la ventana principal.
+/// De la app a la ventana.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum AppEvent {
@@ -74,6 +74,13 @@ pub enum AppEvent {
     },
     /// Ir a donde se une el primer celular, esté donde esté la persona.
     ShowPairing,
+    /// El celular que se ve en la ventana, o ninguno. Llega al abrir la página y en cada cambio.
+    Viewing {
+        phone: Option<Viewing>,
+        /// Ancho y alto por dentro, en píxeles físicos, que está tomando la ventana. Sin él ya los tiene, y no hay
+        /// nada que animar.
+        room: Option<(u32, u32)>,
+    },
     /// Cómo va lo de la versión nueva. Llega al abrir la página y en cada cambio.
     Update(UpdateState),
     /// El informe quedó donde eligió la persona, o no se pudo guardar. Si cerró el diálogo no llega nada.
@@ -82,7 +89,7 @@ pub enum AppEvent {
     },
 }
 
-/// De la ventana principal a la app. Lo que no esté aquí, la página no lo puede pedir.
+/// De la ventana a la app. Lo que no esté aquí, la página no lo puede pedir.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum AppRequest {
@@ -147,6 +154,14 @@ pub enum AppRequest {
     OpenOptionalFeatures,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Viewing {
+    /// Distinto cada vez que se empieza a ver uno. Con él se pide la dirección de su canal.
+    pub number: u32,
+    pub id: DeviceId,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FileProgress {
     pub transfer: u32,
@@ -203,7 +218,7 @@ pub enum StepState {
     Failed,
 }
 
-/// De la app al visor, por su canal. Los cuadros van aparte, en binario.
+/// De la app a la página, por el canal del celular que se ve. Los cuadros van aparte, en binario.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ToViewer {
@@ -219,13 +234,17 @@ pub enum ToViewer {
     Ended {
         reason: StreamEndReason,
     },
-    File(FileProgress),
     /// Hay archivos sobre la ventana, a punto de soltarse.
     DropTarget {
         over: bool,
     },
-    Error {
-        text: String,
+    /// Si el sonido del celular llega. Uno con una versión anterior no dice nada.
+    Sound {
+        state: PhoneSound,
+    },
+    /// La captura quedó en Imágenes con ese nombre.
+    Saved {
+        name: String,
     },
 }
 
@@ -240,7 +259,8 @@ pub enum ViewerLink {
     Calling,
 }
 
-/// Del visor a la app. No nombra al celular: el canal pertenece a uno solo.
+/// De la página a la app, por ese canal. No nombra al celular: el canal pertenece a uno solo. Las capturas van aparte,
+/// en binario: un PNG cada una.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum FromViewer {
@@ -261,11 +281,12 @@ pub enum FromViewer {
     Keyframe,
     /// Volver a pedir la pantalla del celular.
     Retry,
-    SendFiles,
-    CancelFile {
-        transfer: u32,
+    /// Oír el celular en este PC, y a qué volumen, de 0 a 100. Al abrir y en cada cambio.
+    Sound {
+        volume: u8,
     },
-    Close,
+    /// Abrir la carpeta de la última captura.
+    ShowSaved,
 }
 
 #[cfg(test)]
@@ -297,9 +318,9 @@ mod tests {
     #[test]
     fn los_ejemplos_coinciden_y_cubren_todo() {
         // Quien añada una variante debe añadir también su ejemplo.
-        assert_eq!(check::<AppEvent>("appEvents").len(), 14);
+        assert_eq!(check::<AppEvent>("appEvents").len(), 15);
         assert_eq!(check::<AppRequest>("appRequests").len(), 23);
         assert_eq!(check::<ToViewer>("toViewer").len(), 6);
-        assert_eq!(check::<FromViewer>("fromViewer").len(), 9);
+        assert_eq!(check::<FromViewer>("fromViewer").len(), 8);
     }
 }

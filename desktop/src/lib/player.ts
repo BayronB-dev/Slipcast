@@ -26,6 +26,7 @@ export class Player {
   private waitingKey = true;
   private failures = 0;
   private tick = 0;
+  private closed = false;
   /** Cuadros dentro del decodificador, por su marca de tiempo. */
   private inside = new Map<number, { frame: number; since: number }>();
 
@@ -35,7 +36,7 @@ export class Player {
 
   /** Un cuadro tal como llega por el canal, con su cabecera. */
   push(message: ArrayBuffer) {
-    if (message.byteLength <= FRAME_HEADER_LEN) return;
+    if (this.closed || message.byteLength <= FRAME_HEADER_LEN) return;
     const view = new DataView(message);
     const frame = view.getUint32(4, true);
     let data: Uint8Array = new Uint8Array(message, FRAME_HEADER_LEN);
@@ -59,7 +60,9 @@ export class Player {
     }
   }
 
+  /** Lo que llegue después no lo ve nadie. */
   close() {
+    this.closed = true;
     this.discard();
   }
 

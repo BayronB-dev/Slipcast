@@ -413,7 +413,8 @@ def adb():
     if not (tools / "NOTICE.txt").is_file():
         raise SystemExit(f"No se pueden reunir las licencias: falta {tools / 'NOTICE.txt'}")
     version = re.search(r"Pkg\.Revision=(\S+)", read(tools / "source.properties"))[1]
-    yield Thing("adb", version, APACHE, note=" Lo que lleva dentro está en adb.NOTICE.txt, junto a este archivo.")
+    yield Thing("adb", version, APACHE, note=" Lo que lleva dentro está en adb.NOTICE.txt, junto a este archivo. Entre otras "
+                "cosas, libusb (LGPL 2.1), cuyo código está en https://android.googlesource.com/platform/external/libusb.")
 
 
 SIDES = {

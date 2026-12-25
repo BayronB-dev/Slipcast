@@ -1,5 +1,5 @@
 """Abre la app de verdad donde nadie la ve y la pone en las situaciones que ninguna otra prueba alcanza:
-ventanas que se cruzan, se minimizan o se cierran a destiempo, Windows que cierra la sesión, un
+una ventana que cambia de forma mientras se mueve, se minimiza o se cierra a destiempo, Windows que cierra la sesión, un
 servicio que se va y la preparación, por cable o por la red, con un adb de mentira.
 
   npm run build                                         (con «-- --mode ayudantes», también el televisor)
@@ -24,7 +24,9 @@ import psutil
 
 sys.dont_write_bytecode = True
 import escritorio_oculto as oculto
-from escritorio_oculto import ACCEPT, CANCEL, MINIMIZE, RESTORE, WM_CLOSE, WM_COMMAND, WM_ENDSESSION, App, HiddenDesktop, Service, wait
+from escritorio_oculto import (
+    ACCEPT, CANCEL, MAXIMIZE, MINIMIZE, RESTORE, WM_CLOSE, WM_COMMAND, WM_ENDSESSION, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, App, HiddenDesktop, Service, wait,
+)
 
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 PHONE = "aeaqcaibaeaqcaibaeaqcaibae"
@@ -78,7 +80,8 @@ def opened(*arguments, keep=False, phones=("moto g60",), **options):
         oculto.clean()
 
 
-def open_viewer(service, app):
+def view(service, app):
+    """Pasa del inicio al celular. Es la misma ventana, con su nombre."""
     before = len(service.asked)
     app.page().click("Ver celular")
     service.wait("OpenPhone", before)
@@ -86,11 +89,33 @@ def open_viewer(service, app):
 
 
 def fits(page):
-    """Si la ventana del visor calza con la imagen: sin aire alrededor, aparte del borde y los botones."""
+    """Si la ventana calza con la imagen: sin aire alrededor, aparte del borde y los botones."""
     width, height, across, down = page.js(
-        "(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return [r.width, r.height, innerWidth, innerHeight]; })()"
+        "(() => { const r = document.querySelector('main > canvas').getBoundingClientRect(); return [r.width, r.height, innerWidth, innerHeight]; })()"
     )
     return abs(across - width - 70) < 3 and abs(down - height - 20) < 3
+
+
+def size(rect):
+    return rect[2] - rect[0], rect[3] - rect[1]
+
+
+def middle(rect):
+    return (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+
+
+def rest(window):
+    """Espera a que deje de cambiar de forma y dice dónde quedó."""
+    seen = [desktop.rect(window)]
+
+    def quiet():
+        time.sleep(0.12)
+        seen.append(desktop.rect(window))
+        return seen[-1] == seen[-2]
+
+    time.sleep(0.3)
+    wait(quiet, "la ventana no se queda quieta", 10)
+    return seen[-1]
 
 
 @case
@@ -123,10 +148,95 @@ def reposo():
 
 
 @case
-def ventanas_que_se_cruzan():
-    """Guardar la posición de una mientras la otra se mueve llegó a colgar la app para siempre."""
+def misma_ventana():
+    """El inicio se convierte en el celular y vuelve: una sola ventana, sin moverse de su centro ni perder su sitio."""
     with opened() as (service, app):
-        viewer, stop = open_viewer(service, app), threading.Event()
+        home, page = app.window("Slipcast"), app.page()
+        desktop.move(home, 333, 77)
+        start = rest(home)
+        window = view(service, app)
+        check("el celular se ve en la misma ventana, con su nombre", window == home and not app.windows("Slipcast"))
+        service.tell(stream(720, 1640))
+        there = rest(window)
+        check("toma la forma del celular sin moverse de su centro", fits(page) and abs(middle(there)[0] - middle(start)[0]) <= 1, (start, there))
+        before = len(service.asked)
+        page.click("Volver")
+        service.wait("ClosePhone", before)
+        check("y al volver recupera su forma, su tamaño y su sitio", rest(app.window("Slipcast")) == start, start)
+        page.wait("Disponible")
+
+        # Varias veces seguidas, sin esperar a que termine ninguna.
+        for wait_ms in (0, 60, 160, 260):
+            for label in ("Ver celular", "Volver"):
+                page.tap(label)
+                time.sleep(wait_ms / 1000)
+        check("ir y volver sin esperar no la descoloca", rest(app.window("Slipcast")) == start and page.shows("Ver celular"))
+
+        window = view(service, app)
+        time.sleep(0.1)
+        desktop.send(window, WM_ENTERSIZEMOVE)
+        held = desktop.rect(window)
+        time.sleep(0.5)
+        still = desktop.rect(window) == held
+        desktop.move(window, held[0] + 150, held[1])
+        desktop.send(window, WM_EXITSIZEMOVE)
+        there = rest(window)
+        check("si la persona la agarra a mitad manda ella, y al soltarla termina", still and fits(page) and abs(middle(there)[0] - middle(held)[0] - 150) <= 2, (held, there))
+
+        desktop.show(window, MAXIMIZE)
+        time.sleep(0.6)
+        big = desktop.rect(window)
+        service.tell(stream(1640, 720))
+        check("maximizada no cambia de forma", rest(window) == big)
+        desktop.show(window, RESTORE)
+        there = rest(window)
+        check("y al dejar de estarlo toma la que le toca", fits(page) and size(there)[0] > size(there)[1], there)
+        desktop.show(window, MAXIMIZE)
+        time.sleep(0.6)
+        page.click("Volver")
+        page.wait("Ver celular")
+        time.sleep(0.5)
+        full = desktop.rect(window) == big
+        desktop.show(window, RESTORE)
+        check("volver con ella maximizada tampoco la encoge, y después el inicio está donde estaba", full and rest(window) == start, desktop.rect(window))
+
+
+@case
+def cerrar_a_mitad():
+    """La X la cierra como siempre, también con un celular a la vista: deja de verse y la app sigue en la bandeja."""
+    with opened() as (service, app):
+        window = app.window("Slipcast")
+        desktop.move(window, 333, 77)
+        start = rest(window)
+        for _ in range(3):
+            desktop.post(app.window("Slipcast"), WM_CLOSE)
+            wait(lambda: not app.windows("Slipcast"), "la ventana no se cierra")
+            app.reopen()
+            there = rest(app.window("Slipcast"))
+        check("cerrarla y abrirla la deja igual", there == start, there)
+        view(service, app)
+        service.tell(stream(720, 1640))
+        for closing in ("con el celular a la vista", "a medio cambiar de forma"):
+            before = len(service.asked)
+            desktop.post(app.window("moto g60"), WM_CLOSE)
+            service.wait("ClosePhone", before)
+            wait(lambda: not app.windows("moto g60"), "la ventana no se cierra")
+            app.reopen()
+            there = rest(app.window("Slipcast"))
+            check(f"cerrada {closing}, el inicio se abre donde estaba y con su forma", there == start and app.process.is_running(), there)
+            app.page().click("Ver celular")
+            time.sleep(0.12)
+            app.window("moto g60")
+        with open(oculto.folders()[1] + "/.window-state.json") as file:
+            places = json.load(file)
+        check("y en el disco solo está el sitio del inicio", (places["main"]["x"], places["main"]["width"], places["viewer-"]) == (333, 880, None), places)
+
+
+@case
+def moverla_mientras_cambia():
+    """Guardar el sitio de la ventana mientras se movía llegó a colgar la app para siempre."""
+    with opened() as (service, app):
+        window, page, stop = app.window("Slipcast"), app.page(), threading.Event()
 
         def shake():
             oculto.user32.SetThreadDesktop(desktop.handle)
@@ -134,41 +244,39 @@ def ventanas_que_se_cruzan():
             for step in iter(lambda: int(time.time() * 500) % 400, None):
                 if stop.is_set():
                     return
-                oculto.user32.SetWindowPos(viewer, None, 300 + step, 40, 0, 0, flags)
+                oculto.user32.SetWindowPos(window, None, 300 + step, 40, 0, 0, flags)
                 time.sleep(0.002)
 
         threading.Thread(target=shake, daemon=True).start()
         alive = True
-        for _ in range(12):
-            desktop.post(app.window("Slipcast"), WM_CLOSE)
+        for turn in range(12):
+            page.tap("Volver" if turn % 2 else "Ver celular")
             time.sleep(0.25)
-            alive = alive and desktop.send(viewer, 0, limit_ms=3000)
+            alive = alive and desktop.send(window, 0, limit_ms=3000)
             if not alive:
                 break
-            app.reopen()
         stop.set()
-        check("cerrar una ventana mientras otra se mueve no cuelga la app", alive)
+        check("que algo la mueva mientras cambia de forma no cuelga la app", alive and size(rest(window)) == (896, 619), desktop.rect(window))
 
 
 @case
-def visor():
+def girar():
     with opened() as (service, app):
-        viewer, page = open_viewer(service, app), app.page("viewer.html")
+        window, page = view(service, app), app.page()
         service.tell(stream(720, 1640))
-        time.sleep(1)
-        before = desktop.rect(viewer)
+        before = rest(window)
         check("la ventana toma la forma del celular", fits(page))
-        desktop.show(viewer, MINIMIZE)
+        desktop.show(window, MINIMIZE)
         time.sleep(0.5)
         service.tell(stream(1640, 720))
         time.sleep(0.5)
-        desktop.show(viewer, RESTORE)
-        time.sleep(1)
-        check("si gira mientras está minimizada, al volver calza", fits(page), desktop.rect(viewer))
+        desktop.show(window, RESTORE)
+        rest(window)
+        check("si gira mientras está minimizada, al volver calza", fits(page), desktop.rect(window))
         for turn in range(20):
             service.tell(stream(1640, 720) if turn % 2 else stream(720, 1640))
         service.tell(stream(720, 1640))
-        moved = lambda: max(abs(a - b) for a, b in zip(before, desktop.rect(viewer)))
+        moved = lambda: max(abs(a - b) for a, b in zip(before, desktop.rect(window)))
         wait(lambda: moved() <= 3, "tras muchos giros no volvió a su sitio", 15)
         check("tras muchos giros sigue en su sitio", True, f"{moved()} px")
 
@@ -203,14 +311,15 @@ def record(page, width, height):
 
 
 @case
-def visor_con_video():
+def celular_con_video():
     """La primera imagen sale de la pantalla del celular de arcilla y crece. Nada espera a que acabe."""
     with opened() as (service, app):
-        path = record(app.page(), 720, 1640)
-        viewer, page = open_viewer(service, app), app.page("viewer.html")
-        desktop.focus(viewer)
+        page = app.page()
+        path = record(page, 720, 1640)
+        desktop.focus(app.window("Slipcast"))
+        view(service, app)
         time.sleep(1)
-        image = "document.querySelector('canvas:not([aria-hidden])')"
+        image = "document.querySelector('main > canvas')"
         # Crece en unas décimas: se anota en la página, que no se pierde nada. Y qué punto de la imagen se
         # toca, porque entre preguntar dónde está y pulsar ya creció un poco más.
         page.js(
@@ -235,40 +344,77 @@ def visor_con_video():
         check("y mientras tanto no se pierde ningún cuadro", len(dropped) > 5 and not sum(dropped), dropped)
         settled = page.js(f"{image}.style.transform === '' && !document.querySelector('.cover')")
         check("al acabar, la imagen llena la ventana", settled and fits(page))
+        # Al volver encoge hasta la pantalla de la que salió.
+        page.js("window.back = 0; new MutationObserver(() => (window.back = Math.max(window.back, document.querySelectorAll('.stage > canvas').length)))"
+                ".observe(document.body, { childList: true, subtree: true })")
+        page.click("Volver")
+        time.sleep(1.2)
+        check("y al volver se recoge en el celular de arcilla, sin dejar nada", page.js("[window.back, document.querySelectorAll('.stage > canvas').length]") == [1, 0])
+        service.tell({"video": None})
+        # Maximizada, al contestar el celular la ventana no cambia, y la primera imagen llega justo detrás.
+        window = app.window("Slipcast")
+        desktop.show(window, MAXIMIZE)
+        desktop.focus(window)
+        time.sleep(0.6)
+        view(service, app)
+        time.sleep(1)
+        page.js("window.grew = 0; new MutationObserver(() => (window.grew += !!document.querySelector('canvas.entering')?.style.transform))"
+                ".observe(document.body, { attributes: true, subtree: true })")
+        service.tell(stream(720, 1640))
+        service.tell({"video": dict(id=PHONE, file=path, fps=60)})
+        time.sleep(1.5)
+        check("maximizada también crece", page.js("window.grew") > 5 and page.js("!document.querySelector('.cover')"), page.js("window.grew"))
         service.tell({"video": None})
 
 
 @case
-def visor_minimizado():
+def cuenta_atras():
+    """Se ve por encima del celular y no lo corta."""
     with opened() as (service, app):
-        viewer, before = open_viewer(service, app), len(service.asked)
-        desktop.show(viewer, MINIMIZE)
+        window, page = view(service, app), app.page()
+        service.tell(stream(720, 1640))
+        before, asked = rest(window), len(service.asked)
+        for seconds in (10, 9):
+            service.tell({"PowerCountdown": dict(action="shutdown", seconds=seconds, firmware=False)})
+        page.wait("Este PC se apagará")
+        page.click("No apagar")
+        service.wait("CancelPower", asked)
+        service.tell({"PowerCountdown": dict(action="shutdown", seconds=0, firmware=False)})
+        wait(lambda: not page.shows("Este PC se apagará"), "la cuenta atrás no se va")
+        check("la cuenta atrás se ve sobre el celular, y al cancelarla sigue ahí", "ClosePhone" not in service.names(asked) and rest(window) == before and page.js("!!document.querySelector('.viewer')"))
+        asked = len(service.asked)
+        app.reopen("--unir")
+        service.wait("ClosePhone", asked)
+        page.wait("Ver celular")
+        check("para unir otro se vuelve antes al inicio", app.window("Slipcast") == window)
+
+
+@case
+def minimizada():
+    with opened() as (service, app):
+        window, before = view(service, app), len(service.asked)
+        rest(window)
+        desktop.show(window, MINIMIZE)
         time.sleep(20)
-        check("minimizar un momento el visor no lo corta", "ClosePhone" not in service.names(before))
+        check("minimizarla un momento no corta el celular", "ClosePhone" not in service.names(before))
         service.wait("ClosePhone", before)
         check("a la larga el celular descansa", True)
         before, start = len(service.asked), time.time()
-        desktop.show(viewer, RESTORE)
+        desktop.show(window, RESTORE)
         service.wait("OpenPhone", before)
         check("y al volver se le llama enseguida, sin tocar nada", time.time() - start < 1, f"{(time.time() - start) * 1000:.0f} ms")
 
 
 @case
 def cerrar_mientras_nace():
-    """Si se cierra antes de que la app la vigile, ese aviso se perdía y no se volvía a abrir ninguna."""
-    with opened() as (service, app):
-        page = app.page()
+    """Si se cierra antes de que la app la vigile, ese aviso se perdía y no se volvía a abrir."""
+    with opened("--bandeja") as (service, app):
         for _ in range(4):
-            before = len(service.asked)
-            page.click("Ver celular")
-
-            def shut():
-                for window, _ in app.windows("moto g60"):
-                    desktop.post(window, WM_CLOSE)
-                return "ClosePhone" in service.names(before)
-
-            wait(shut, "la app no se enteró de que se cerró el visor", 20)
-        check("cerrar el visor mientras nace no impide volver a abrirlo", open_viewer(service, app))
+            app.reopen()
+            wait(lambda: [desktop.post(window, WM_CLOSE) for window, _ in app.windows("Slipcast")], "la ventana no nace")
+            wait(lambda: not app.windows("Slipcast"), "la ventana no se cierra", 20)
+        app.reopen()
+        check("cerrar la ventana mientras nace no impide volver a abrirla", view(service, app))
 
 
 @case
@@ -276,7 +422,7 @@ def monitor_que_ya_no_esta():
     place = lambda x, y, width, height: dict(
         width=width, height=height, x=x, y=y, prev_x=0, prev_y=0, maximized=False, visible=True, decorated=True, fullscreen=False
     )
-    for name, main, viewer in [
+    for name, home, phone in [
         ("en otro monitor", place(3600, 300, 880, 580), place(-1800, 200, 441, 866)),
         ("con el título por encima de la pantalla", place(300, -400, 880, 580), place(200, -700, 441, 866)),
         ("más grande que la pantalla", place(100, 100, 3400, 1900), place(100, 20, 1100, 3100)),
@@ -285,29 +431,28 @@ def monitor_que_ya_no_esta():
         folder = oculto.folders()[1]
         os.makedirs(folder)
         with open(folder + "/.window-state.json", "w") as file:
-            json.dump({"main": main, "viewer-": viewer}, file)
+            json.dump({"main": home, "viewer-": phone}, file)
         with opened(keep=True) as (service, app):
             width, height = (oculto.user32.GetSystemMetrics(which) for which in (0, 1))
-            for window in (app.window("Slipcast"), open_viewer(service, app)):
-                left, top, right, bottom = desktop.rect(window)
+            for what, find in (("el inicio", lambda: app.window("Slipcast")), ("el celular", lambda: view(service, app))):
+                left, top, right, bottom = rest(find())
                 inside = -10 <= left and -10 <= top and right <= width + 10 and bottom <= height + 10
-                check(f"lo recordado {name} vuelve a la pantalla", inside, (left, top, right, bottom))
+                check(f"{what}, recordado {name}, vuelve a la pantalla", inside, (left, top, right, bottom))
 
 
 @case
 def cerrar_sesion():
     with opened() as (service, app):
-        window = app.window("Slipcast")
-        open_viewer(service, app)
-        flags = oculto.NO_SIZE | oculto.NO_ZORDER | oculto.NO_ACTIVATE
-        desktop.do(lambda: oculto.user32.SetWindowPos(window, None, 333, 77, 0, 0, flags))
+        desktop.move(app.window("Slipcast"), 333, 77)
         time.sleep(0.5)
+        rest(view(service, app))
         start = time.time()
         desktop.send(app.helper("Thread Event Target"), WM_ENDSESSION, 1, 0x80000000)
         code = app.wait_exit(5)
         check("al cerrar la sesión de Windows termina enseguida", code == 0, f"{time.time() - start:.1f} s")
         with open(oculto.folders()[1] + "/.window-state.json") as file:
-            check("y recuerda dónde estaba", json.load(file)["main"]["x"] == 333)
+            home = json.load(file)["main"]
+        check("y recuerda dónde estaba el inicio, aunque se viera un celular", (home["x"], home["y"], home["width"], home["height"]) == (333, 77, 880, 580), home)
 
 
 @case

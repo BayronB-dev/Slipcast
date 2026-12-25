@@ -3,12 +3,12 @@
 //!
 //! No sabe de JNI ni de Android: eso queda detrás de [`Platform`] y de [`Upcalls`].
 
-use crate::audio::{self, AudioSink, Notice, Speaker};
 use crate::contract::*;
 use crate::decoder::{self, Action, Control, Frame, Opener, Pipeline, VideoSink};
 use crate::encoder::{self, Emitted, Encoder, EncoderEvent, EncoderOrder};
 use crate::files::{Effect, Files, Target};
 use crate::settings::{self, Settings};
+use crate::sound::Sounds;
 use crate::stats::VideoMeter;
 use crate::upcalls::{Cursor, Upcall, Upcalls};
 use crossbeam_channel::{bounded, unbounded, Sender};
@@ -18,6 +18,7 @@ use mirror_proto::pairing::PairInvite;
 use mirror_proto::session::*;
 use mirror_proto::signal::{PowerResult, SessionWant, SignalBody};
 use mirror_proto::{DeviceId, DeviceKind};
+use mirror_sound::playout::{self, AudioSink, Notice, Speaker};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -173,6 +174,7 @@ pub struct Host<P: Platform> {
     audio: AudioSink,
     files: Files,
     captures: Arc<Captures>,
+    sounds: Sounds,
     upcalls: Upcalls,
     threads: Vec<JoinHandle<()>>,
 }
@@ -191,6 +193,10 @@ impl<P: Platform> Host<P> {
         };
         let pointing: Arc<Mutex<Pointing>> = Arc::default();
         let captures = Arc::new(Captures::new(link.clone(), upcalls.clone()));
+        let sounds = {
+            let link = link.clone();
+            Sounds::new(move |peer, packet| link.send(Command::Audio { peer, packet }))
+        };
         let meter = Arc::new(VideoMeter::new(Instant::now()));
 
         let (video, video_control, video_inbox) = decoder::channel();
@@ -219,7 +225,7 @@ impl<P: Platform> Host<P> {
         let audio = AudioSink::new(notices.clone());
         let playing = {
             let (sink, platform) = (audio.clone(), platform.clone());
-            spawn("mirror-sonido", move || audio::run(sink, notices_rx, platform.speaker(notices)))?
+            spawn("mirror-sonido", move || playout::run(sink, notices_rx, platform.speaker(notices)))?
         };
 
         let files = {
@@ -256,6 +262,7 @@ impl<P: Platform> Host<P> {
             audio,
             files,
             captures,
+            sounds,
             upcalls,
             threads: vec![decoding, playing],
         })
@@ -399,6 +406,20 @@ impl<P: Platform> Host<P> {
         self.captures.stop();
     }
 
+    /// Desde ahora, lo que se entregue en [`Self::sound`] es para ese equipo.
+    pub fn start_sound(&self, peer: DeviceId) -> anyhow::Result<()> {
+        self.sounds.start(peer)
+    }
+
+    /// Lo que acaba de sonar, con los canales intercalados. Solo lo oye quien está mirando.
+    pub fn sound(&self, samples: impl Iterator<Item = f32>) {
+        self.sounds.push(samples, |peer| self.captures.is_viewer(peer));
+    }
+
+    pub fn stop_sound(&self) {
+        self.sounds.stop();
+    }
+
     pub fn accept_file(&self, peer: DeviceId, id: u32, target: Target) {
         self.files.accept(peer, id, target);
     }
@@ -413,6 +434,7 @@ impl<P: Platform> Drop for Host<P> {
         // Primero la red: después nadie más puede traer nada.
         self.endpoint = None;
         self.captures.stop();
+        self.sounds.stop();
         self.video = None;
         self.audio.close();
         for thread in self.threads.drain(..) {
@@ -772,9 +794,10 @@ impl Router {
             CtlMsg::PowerCountdown { action, seconds } => J::PowerCountdown { peer, action, seconds },
             CtlMsg::CancelPower => J::CancelPower { peer },
             CtlMsg::NoPicture { why } => J::NoPicture { peer, why },
-            // Órdenes para un PC, o asuntos entre los núcleos.
+            CtlMsg::SetAudio { enabled } => J::SetAudio { peer, enabled },
+            // Son para un PC, o asuntos entre los núcleos.
             CtlMsg::Phone(_)
-            | CtlMsg::SetAudio { .. }
+            | CtlMsg::PhoneSound(_)
             | CtlMsg::SecureAttention
             | CtlMsg::Power { .. }
             | CtlMsg::Bye
@@ -834,6 +857,7 @@ fn to_core(command: CommandJson) -> Option<Command> {
         J::SetAudio { peer, enabled } => ctl(peer, CtlMsg::SetAudio { enabled }),
         J::SecureAttention { peer } => ctl(peer, CtlMsg::SecureAttention),
         J::PhoneState { peer, state } => ctl(peer, CtlMsg::Phone(state)),
+        J::PhoneSound { peer, state } => ctl(peer, CtlMsg::PhoneSound(state)),
         J::Input { peer, events } => {
             Command::Input { peer, events: events.into_iter().map(InputEvent::from).collect() }
         }

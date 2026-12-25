@@ -259,6 +259,7 @@ impl Bench {
             program: place.folder.join("programas").join("Slipcast"),
             data: place.folder.join("datos"),
             shortcut: place.folder.join("Slipcast.lnk"),
+            desktop: place.folder.join("Slipcast del escritorio.lnk"),
         };
         std::fs::create_dir_all(paths.program.parent().unwrap()).unwrap();
         let store = Store::open(&paths.data, false).unwrap();
@@ -690,11 +691,11 @@ impl System for Lent {
     fn remove_firewall_rules(&self, _which: &dyn Fn(&Rule) -> bool) -> io::Result<()> {
         Ok(())
     }
-    fn put_shortcut(&self) -> io::Result<()> {
-        std::fs::write(&self.0.paths.shortcut, b"acceso")
+    fn put_shortcut(&self, at: &Path) -> io::Result<()> {
+        std::fs::write(at, b"acceso")
     }
-    fn remove_shortcut(&self) -> io::Result<()> {
-        ok_if_missing(std::fs::remove_file(&self.0.paths.shortcut))
+    fn remove_shortcut(&self, at: &Path) -> io::Result<()> {
+        ok_if_missing(std::fs::remove_file(at))
     }
 }
 

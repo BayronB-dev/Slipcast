@@ -11,6 +11,7 @@ import dev.mirror.app.session.Keys
 import dev.mirror.app.session.Latch
 import dev.mirror.app.session.ModifierKey
 import dev.mirror.app.session.SessionState
+import dev.mirror.app.session.Volume
 import kotlinx.coroutines.flow.StateFlow
 
 /** Lo que muestran los controles que van sobre la imagen. */
@@ -26,6 +27,9 @@ class SessionUi(
     var bar by mutableStateOf(false)
     var menu by mutableStateOf(false)
     var tab by mutableStateOf(tab)
+
+    /** El de este celular, lo cambie quien lo cambie. */
+    var volume by mutableStateOf(Volume())
 
     /** Aviso breve que se va solo; null si no hay. */
     var hint by mutableStateOf<Int?>(null)
@@ -46,6 +50,9 @@ interface SessionActions {
     fun latch(modifier: ModifierKey)
     fun run(shortcut: Shortcut)
     fun change(change: (AppSettings) -> AppSettings)
+
+    /** Un paso más o uno menos, como con las teclas del celular. */
+    fun volume(up: Boolean)
     fun pickMonitor(index: Int)
     fun turn()
     fun lockPc()

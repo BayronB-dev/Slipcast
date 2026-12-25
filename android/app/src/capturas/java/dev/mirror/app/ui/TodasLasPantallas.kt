@@ -55,6 +55,7 @@ import dev.mirror.app.session.Ending
 import dev.mirror.app.session.ModifierKey
 import dev.mirror.app.session.Phase
 import dev.mirror.app.session.SessionState
+import dev.mirror.app.session.Volume
 import dev.mirror.app.session.ui.SessionActions
 import dev.mirror.app.session.ui.SessionBar
 import dev.mirror.app.session.ui.SessionOverlay
@@ -147,7 +148,7 @@ class TodasLasPantallas {
         "sesión, el PC no puede" to { Sesion(SessionState(Phase.ENDED, Ending.CANNOT_SHOW)) },
         "sesión, cortada" to { Sesion(SessionState(Phase.INTERRUPTED, picture = true)) },
         "sesión, bloqueado" to { Sesion(VIENDO.copy(desktop = DesktopState(locked = true))) },
-        "sesión, menú" to { Sesion(VIENDO.copy(monitors = listOf(0, 1).map { MonitorInfo(it, "", 1920, 1080, 60, it == 0) })) { menu = true } },
+        "sesión, menú" to { Sesion(VIENDO.copy(monitors = listOf(0, 1).map { MonitorInfo(it, "", 1920, 1080, 60, it == 0) })) { menu = true; volume = Volume(8, 15) } },
         "sesión, teclas" to { Sesion(VIENDO) { bar = true } },
     )
 
@@ -315,6 +316,7 @@ class TodasLasPantallas {
         override fun latch(modifier: ModifierKey) = Unit
         override fun run(shortcut: Shortcut) = Unit
         override fun change(change: (AppSettings) -> AppSettings) = Unit
+        override fun volume(up: Boolean) = Unit
         override fun pickMonitor(index: Int) = Unit
         override fun turn() = Unit
         override fun lockPc() = Unit

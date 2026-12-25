@@ -152,6 +152,11 @@ pub enum CommandJson {
     WantApp {
         peer: DeviceId,
     },
+    /// Contesta a `set_audio`, y al `start_view` que lo pida. También cuando cambia.
+    PhoneSound {
+        peer: DeviceId,
+        state: PhoneSound,
+    },
 }
 
 /// Del núcleo a Kotlin, siempre en orden y desde un mismo hilo que no es el de red.
@@ -345,6 +350,11 @@ pub enum EventJson {
     Forgotten {
         peer: DeviceId,
     },
+    /// El PC que mira este celular quiere oírlo, o ya no. Contestar con `phone_sound`.
+    SetAudio {
+        peer: DeviceId,
+        enabled: bool,
+    },
 }
 
 /// Lo que Kotlin necesita saber de un equipo emparejado o presentado.
@@ -458,8 +468,8 @@ mod tests {
     #[test]
     fn los_ejemplos_coinciden_y_cubren_todo() {
         // Quien añada una variante debe añadir también su ejemplo.
-        assert_eq!(check::<CommandJson>("commands").len(), 30);
-        assert_eq!(check::<EventJson>("events").len(), 40);
+        assert_eq!(check::<CommandJson>("commands").len(), 31);
+        assert_eq!(check::<EventJson>("events").len(), 41);
         assert_eq!(check::<InputJson>("inputs").len(), 7);
         check::<Config>("config");
         check::<DecoderJson>("decoders");

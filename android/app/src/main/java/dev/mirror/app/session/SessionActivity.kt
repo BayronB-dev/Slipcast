@@ -79,6 +79,7 @@ open class SessionActivity : ComponentActivity(), SessionActions {
     private lateinit var link: SessionLink
     private lateinit var screen: SessionView
     private lateinit var ui: SessionUi
+    private val volume by lazy { PhoneVolume(this) { ui.volume = it } }
     private var monitor = 0
     private var decoders = emptyList<DecoderLimits>()
     private var away: Job? = null
@@ -125,6 +126,7 @@ open class SessionActivity : ComponentActivity(), SessionActions {
         away?.cancel()
         gone = false
         core.cursorListener = screen.cursorListener
+        volume.watch()
         wifi.forEach { it.acquire() }
         connectivity.registerDefaultNetworkCallback(networkBack)
         lifecycleScope.launch {
@@ -139,6 +141,7 @@ open class SessionActivity : ComponentActivity(), SessionActions {
         inView = false
         if (!::link.isInitialized) return
         connectivity.unregisterNetworkCallback(networkBack)
+        volume.unwatch()
         wifi.forEach { it.release() }
         // Si ya se abrió otra sesión, escucha ella.
         if (core.cursorListener === screen.cursorListener) core.cursorListener = null
@@ -394,6 +397,7 @@ open class SessionActivity : ComponentActivity(), SessionActions {
     }
 
     override fun change(change: (AppSettings) -> AppSettings) = graph.updateSettings(change)
+    override fun volume(up: Boolean) = volume.step(up)
 
     override fun pickMonitor(index: Int) {
         monitor = index

@@ -1,5 +1,6 @@
 package dev.mirror.app.service
 
+import android.Manifest.permission.RECORD_AUDIO
 import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.app.Activity
 import android.app.AlarmManager
@@ -11,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+import android.media.AudioManager
 import android.os.Environment
 import android.os.ParcelFileDescriptor.AutoCloseOutputStream
 import android.os.PowerManager
@@ -31,6 +33,7 @@ import dev.mirror.app.core.PairingError
 import dev.mirror.app.core.PathKind
 import dev.mirror.app.core.PcStatus
 import dev.mirror.app.core.PcView
+import dev.mirror.app.core.PhoneSound
 import dev.mirror.app.core.Quality
 import dev.mirror.app.core.SessionWant
 import dev.mirror.app.core.StreamEndReason
@@ -244,6 +247,41 @@ class ServicioEnVivo : ServiceBench() {
         assertEquals(Update.Installing, updater.state.value)
         skip(61)
         assertEquals("ya no hace falta", CoreCommand.Disconnect("pc"), core.last<CoreCommand.Disconnect>())
+    }
+
+    // --- El sonido ---
+
+    private val sounds get() = core.sent.toList().filterIsInstance<CoreCommand.SetPhoneSound>().map { it.state }
+
+    /** Aquí no hay sonido que tomar: se ve lo que se contesta y que no se calla el celular por nada. */
+    @Test
+    fun el_sonido_se_pide_con_la_imagen_y_se_contesta_como_va() {
+        startService()
+        watch()
+        assertEquals("a quien no lo pide no se le contesta", emptyList<PhoneSound>(), sounds)
+        arrive(CoreEvent.SetAudio("pc", true))
+        until("que falta el permiso") { sounds == listOf(PhoneSound.NO_PERMISSION) }
+        shadowOf(app).grantPermissions(RECORD_AUDIO)
+        // Al volver de la pregunta de Android, la app mira qué permisos tiene.
+        Permissions.refresh(app)
+        until("que lo intenta") { sounds == listOf(PhoneSound.NO_PERMISSION, PhoneSound.UNAVAILABLE) }
+        assertNull(core.soundFor)
+        assertFalse(app.getSystemService(AudioManager::class.java).isStreamMute(AudioManager.STREAM_MUSIC))
+        arrive(CoreEvent.SetAudio("pc", false))
+        until("que ya no") { sounds.last() == PhoneSound.OFF }
+    }
+
+    @Test
+    fun si_murio_con_el_celular_callado_al_arrancar_le_devuelve_el_sonido() {
+        val audio = app.getSystemService(AudioManager::class.java)
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+        startService()
+        assertTrue("lo calló la persona", audio.isStreamMute(AudioManager.STREAM_MUSIC))
+        service.destroy()
+        pass(200)
+        app.getSharedPreferences("sonido", Context.MODE_PRIVATE).edit().putBoolean("callado", true).commit()
+        startService()
+        assertFalse(audio.isStreamMute(AudioManager.STREAM_MUSIC))
     }
 
     private fun turnScreenOn() {

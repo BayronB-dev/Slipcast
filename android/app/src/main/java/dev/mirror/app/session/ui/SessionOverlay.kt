@@ -114,7 +114,7 @@ internal fun SessionOverlay(ui: SessionUi, actions: SessionActions) = MirrorTema
             Box(Modifier.windowInsetsPadding(below).graphicsLayer { alpha = if (ui.menu) 0f else 1f }) {
                 EdgeTab(ui.tab, actions::openMenu, actions::moveTab, safe)
             }
-            EdgeMenu(ui.menu, ui.tab.left, state, settings, actions, { ui.menu = false }, safe)
+            EdgeMenu(ui.menu, ui.tab.left, state, settings, ui.volume, actions, { ui.menu = false }, safe)
         }
 
         val scene = sceneFor(state)

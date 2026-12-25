@@ -489,6 +489,7 @@ fn grant(phone: &mut Phone, permission: &str) -> Reply {
     match permission {
         "android.permission.WRITE_SECURE_SETTINGS" => app.secure_settings = true,
         "android.permission.POST_NOTIFICATIONS" if sdk >= 33 => app.notifications = true,
+        "android.permission.RECORD_AUDIO" => app.sound = true,
         other => {
             return exception(
                 "grant",
@@ -531,6 +532,7 @@ fn describe(phone: &Phone) -> String {
             app.notifications
         );
     }
+    let _ = writeln!(out, "        android.permission.RECORD_AUDIO: granted={}", app.sound);
     out + "        android.permission.CAMERA: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED]\n"
 }
 

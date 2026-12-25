@@ -148,6 +148,10 @@ sealed interface CoreCommand {
     /** Pide al PC la app que lleva, porque es más nueva. Contesta [CoreEvent.AppOffer]. */
     @Serializable @SerialName("want_app")
     data class WantApp(val peer: String) : CoreCommand
+
+    /** Si el sonido de este celular le llega al PC que lo ve. Contesta a [CoreEvent.SetAudio] y avisa de cada cambio. */
+    @Serializable @SerialName("phone_sound")
+    data class SetPhoneSound(val peer: String, val state: PhoneSound) : CoreCommand
 }
 
 // --- Del núcleo a la app ---
@@ -254,6 +258,10 @@ sealed interface CoreEvent {
 
     @Serializable @SerialName("stop_view")
     data class StopView(val peer: String, val stream: StreamKind) : CoreEvent
+
+    /** El PC que ve este celular quiere oírlo también, o ya no. */
+    @Serializable @SerialName("set_audio")
+    data class SetAudio(val peer: String, val enabled: Boolean) : CoreEvent
 
     @Serializable @SerialName("clipboard")
     data class Clipboard(val peer: String, val text: String) : CoreEvent
@@ -462,6 +470,22 @@ enum class StreamEndReason {
     @SerialName("stopped_locally") STOPPED_LOCALLY,
     @SerialName("permission_missing") PERMISSION_MISSING,
     @SerialName("failed") FAILED,
+}
+
+/** Qué pasa con el sonido de este celular cuando lo pide el PC que lo ve. */
+@Serializable
+enum class PhoneSound {
+    /** Le llega, aunque ahora no suene nada. */
+    @SerialName("on") ON,
+    /** Dejó de pedirlo: vuelve a sonar aquí. */
+    @SerialName("off") OFF,
+    /** Falta que la persona lo permita. */
+    @SerialName("no_permission") NO_PERMISSION,
+    /** Android no lo da. */
+    @SerialName("unavailable") UNAVAILABLE,
+
+    /** La app que suena no deja tomar su sonido: mientras tanto se oye aquí. */
+    @SerialName("withheld") WITHHELD,
 }
 
 /** Por qué un PC no puede mostrar su pantalla. */

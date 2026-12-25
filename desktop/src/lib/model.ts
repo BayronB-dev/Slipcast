@@ -1,10 +1,12 @@
 import type {
   AppEvent, AppRequest, CableStatus, CableStep, DeviceId, DeviceView, FileProgress, PairingProblem, PowerAction, ServiceStatus,
-  StepState, UiState, UpdateState,
+  StepState, UiState, UpdateState, Viewing,
 } from "./contract";
 
-/** Todo lo que sabe la ventana principal. */
+/** Todo lo que sabe la ventana. */
 export interface Model {
+  /** El celular que se ve en ella, o ninguno. */
+  viewing: Viewing | null;
   service: ServiceStatus;
   state: UiState | null;
   /** Esta cuenta de Windows no es de administrador: con ella no se une ninguno. */
@@ -41,6 +43,7 @@ export type Joining =
   | { step: "accept"; name: string };
 
 export const initialModel: Model = {
+  viewing: null,
   service: "connecting",
   state: null,
   standard: false,
@@ -89,6 +92,18 @@ export function reduce(model: Model, event: AppEvent, now: number): Model {
     // Es una orden para la ventana, no algo que saber.
     case "show_pairing":
       return model;
+    case "viewing": {
+      const before = model.viewing, { state } = model;
+      // Solo cuenta hacia qué tamaño va la ventana: el celular y su canal son los mismos.
+      if (before?.number === event.phone?.number) return model;
+      // El que se deja de ver ya no se está viendo: el servicio tarda un momento en contarlo, y el inicio llegaría diciendo que sí.
+      const left = !!before && before.id !== event.phone?.id;
+      return {
+        ...model,
+        viewing: event.phone,
+        state: left && state ? { ...state, devices: state.devices.map((d) => (d.id === before.id ? { ...d, viewed_from_pc: false } : d)) } : state,
+      };
+    }
     case "update": {
       const { t: _, ...update } = event;
       const stopped = !!update.problem && !isUnderWay(update) && (isUnderWay(model.update) || model.stopped);

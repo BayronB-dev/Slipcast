@@ -32,6 +32,7 @@ import dev.mirror.app.core.Updater
 import dev.mirror.app.core.viewing
 import java.io.File
 import java.io.FileNotFoundException
+import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +66,19 @@ class ServiceCore : MirrorCore {
 
     override fun stopCapture() {
         captures += "para"
+    }
+
+    /** Para quién se envía el sonido; null si para nadie. Android de mentira no da ninguno. */
+    @Volatile var soundFor: String? = null
+
+    override fun startSound(peer: String) {
+        soundFor = peer
+    }
+
+    override fun sound(samples: ByteBuffer, frames: Int) = Unit
+
+    override fun stopSound() {
+        soundFor = null
     }
 
     override fun acceptFile(peer: String, id: Long, file: ParcelFileDescriptor) {

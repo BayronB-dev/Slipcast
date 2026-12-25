@@ -89,7 +89,7 @@ Con movimiento reducido cambian sin animación.
 └───────────────────────────────────────────────────────────┘
 ```
 
-Sin ningún equipo unido, el inicio pide el cable: «Une tu PC con tu celular», **Preparar por cable** y, debajo, «Ya tiene Slipcast». «Añadir dispositivo» no sale hasta que haya uno.
+Sin ningún equipo unido, el inicio pide el cable y avisa de la depuración: «Une tu PC con tu celular», **Preparar por cable** y, debajo, «Ya tiene Slipcast». Al pulsarlo, los pasos para activarla salen antes de conectar nada; con el celular enchufado, los de su marca. «Añadir dispositivo» no sale hasta que haya uno.
 
 **Unir un celular.** El código manda: ocupa todo el alto, para leerlo desde un metro. A su lado, el PC del que sale y una sola cosa que hacer.
 
@@ -117,7 +117,19 @@ Sin ningún equipo unido, el inicio pide el cable: «Une tu PC con tu celular»,
 - Al unirse, el celular llega por delante, ocupa el sitio del código y se enchufa. Por cable ya estaba ahí, y en el inicio sigue enchufado: «Unidos».
 - Si hay un celular enchufado, «Preparar por cable» pasa a ser el botón principal.
 
-El visor del celular es una ventana aparte, sin marco pesado: la imagen con esquinas redondas y una columna fina de botones (Atrás, Inicio, Recientes, Teclado, Enviar archivo, Cerrar). Con el celular tumbado los botones se aplanan hasta caber todos, y las palabras van al lado de las figuras. Ningún aviso tapa la imagen mientras se usa: o se quita, o se aparta al tocarla.
+**Ver el celular** ocurre en la misma ventana, que toma su forma: el celular del inicio es el que se convierte en la imagen.
+
+- **Entrar.** Las palabras se funden donde están. Las figuras van a su sitio nuevo con sus muelles, sin cruzarse, y la ventana se cierra a su alrededor en 300 ms, sin moverse de su centro. Con la primera imagen, la pantalla del celular de arcilla crece hasta ser ella.
+- **Volver.** Lo mismo al revés: la imagen se recoge en el celular de arcilla y la ventana recupera la forma, el tamaño y el sitio del inicio.
+- **Lo que llega se coloca una sola vez,** ya para el tamaño final y contado desde el centro. Lo que va junto a un borde sale cuando el borde llega a su lado.
+- **Lo que la página aún no pintó** al crecer es del material de la barra de título de Windows, no negro.
+- **Con otro a medio unir,** pedirlo desde la bandeja solo trae la ventana, que ya cuenta en qué está.
+- **Al girar el celular,** la imagen llena la ventana mientras esta gira con él.
+- Se puede cambiar de idea a mitad. Si la persona agarra la ventana, manda ella; moverla, también a otro monitor, no le cambia el tamaño. Maximizada o acoplada a un lado, no cambia de forma. Con movimiento reducido, o si alguien está mirando este PC, va directo al resultado.
+
+`herramientas/paso.mjs` lo fotografía paso a paso.
+
+Con el celular a la vista solo hay imagen, con esquinas redondas, y una columna fina de botones (Atrás, Inicio, Recientes, Teclado, Sonido, Captura de pantalla, Enviar archivo, Volver). Sonido despliega una tira sobre la imagen con silenciar, bajar, el nivel en un surco y subir. Con el celular tumbado los botones se aplanan hasta caber todos, y las palabras van al lado de las figuras. Ningún aviso tapa la imagen mientras se usa: o se quita, o se aparta al tocarla. Solo la cuenta atrás de apagado la cubre entera, sin cortarla. Si el celular corta o no contesta se ofrece reintentar y, al lado, volver.
 
 ## Componentes
 

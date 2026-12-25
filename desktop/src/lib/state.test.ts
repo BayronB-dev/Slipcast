@@ -5,7 +5,7 @@ import { anticipate, helpers, initialModel, isTesting, pickDevice, preparation, 
 import { facesFor, linkFor, situation } from "./scene";
 import {
   addressProblem, availableText, cloudText, endedText, helpersText, helperText, isCode, momentText, noPictureText, pairingText, phoneProblem, portText,
-  powerText, sizeText, sleepText, statusText, thisPcText, wakeMissing, wakeSummary, wrongNumberText,
+  powerText, sizeText, sleepText, soundProblem, statusText, thisPcText, wakeMissing, wakeSummary, wrongNumberText,
 } from "./texts";
 
 const now = new Date(2026, 11, 22, 23, 15).getTime();
@@ -50,7 +50,7 @@ describe("cada estado se ve y se lee distinto", () => {
     const seen = shown(device({ viewing_pc: true, path: "local" }), "missing");
     expect(seen).toMatchObject({ s: "no_service", link: "none", faces: { pc: "preocupado" } });
     expect(shown(null, "connecting").s).toBe("connecting");
-    expect(shown(null)).toMatchObject({ link: "searching", text: "Conecta tu celular con su cable USB. Slipcast se instala solo en él." });
+    expect(shown(null)).toMatchObject({ link: "searching", text: "Necesitas un cable USB y la depuración por USB activada en el celular. Te decimos cómo, y Slipcast se instala solo en él." });
   });
 
   it("recién unidos lo celebran, aunque todavía no haya sesión", () => {
@@ -63,6 +63,15 @@ describe("cada estado se ve y se lee distinto", () => {
     const home = device({ path: "local" }), limited = device({ path: "local", phone: { ...phone, can_control: false } });
     expect(facesFor("connected", home, true)).toEqual({ phone: "feliz", pc: "feliz" });
     expect(facesFor("connected", limited, true)).toEqual({ phone: "preocupado", pc: "feliz" });
+  });
+});
+
+describe("por qué no se oye el celular", () => {
+  it("si es de antes del sonido pide actualizarlo, y si no contesta por otra cosa no dice nada", () => {
+    expect(soundProblem(null, "0.4.1")?.title).toBe("Para oírlo aquí, actualiza Slipcast en el celular");
+    for (const version of ["0.4.2", "0.4.10", "0.5.0", null]) expect(soundProblem(null, version)).toBeNull();
+    expect(soundProblem("on", "0.4.0")).toBeNull();
+    expect(soundProblem("no_permission", "0.4.2")?.title).toBe("Para oírlo aquí falta un permiso");
   });
 });
 
@@ -505,5 +514,24 @@ describe("qué celular se muestra", () => {
     const busy = [...list, device({ id: "enlinea" }), device({ id: "enuso", viewing_pc: true, last_seen_ms: 1 })];
     expect(pickDevice(state({ devices: busy }), null)?.id).toBe("enuso");
     expect(pickDevice(state({ devices: [list[2]] }), null), "un ayudante no tiene pantalla").toBeNull();
+  });
+});
+
+describe("el celular que se ve", () => {
+  const seen = { t: "viewing", phone: { number: 1, id: "b", name: "moto g60" }, room: null } as const;
+  const ready = reduce(initialModel, { t: "snapshot", service: "ready", state: state({ devices: [device({ viewed_from_pc: true, path: "local" })] }) }, now);
+
+  it("lo dice la app, y que la ventana cambie de forma no lo empieza de nuevo", () => {
+    const viewing = reduce(ready, seen, now);
+    expect(viewing.viewing).toEqual(seen.phone);
+    expect(reduce(viewing, { ...seen, phone: { ...seen.phone }, room: [430, 860] }, now)).toBe(viewing);
+    expect(reduce(ready, { t: "viewing", phone: null, room: null }, now)).toBe(ready);
+  });
+
+  it("al dejarlo, el inicio no dice que se está viendo aunque el servicio aún no lo haya contado", () => {
+    const home = reduce(reduce(ready, seen, now), { t: "viewing", phone: null, room: null }, now);
+    expect([home.viewing, home.state!.devices[0]!.viewed_from_pc]).toEqual([null, false]);
+    const other = reduce(reduce(ready, seen, now), { ...seen, phone: { ...seen.phone, number: 2 } }, now);
+    expect(other.state!.devices[0]!.viewed_from_pc, "el mismo, otra vez").toBe(true);
   });
 });

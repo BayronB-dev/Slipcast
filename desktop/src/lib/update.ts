@@ -1,7 +1,7 @@
 import type { Settings, UiState, UpdateOrder, UpdateProblem, UpdateState } from "./contract";
 import { phones } from "./model";
 import type { Face } from "./scene";
-import { dayText, listText, momentText, type Notice } from "./texts";
+import { dayText, isOlder, listText, momentText, type Notice } from "./texts";
 
 type Action = [label: string, order: UpdateOrder];
 
@@ -81,8 +81,6 @@ function behindText(pc: UiState): string {
   const [missing, them] = names.length > 1 ? ["Faltan", "ellos"] : ["Falta", "él"];
   return ` ${missing} ${listText(names)}: abre Slipcast en ${them} y toca Actualizar.`;
 }
-
-const isOlder = (one: string, other: string) => one.localeCompare(other, "en", { numeric: true }) < 0;
 
 /** Si es noticia en el inicio. Lo demás se cuenta solo en Ajustes. */
 export function isNews({ step, told, later }: UpdateState, { notify_updates }: Settings): boolean {

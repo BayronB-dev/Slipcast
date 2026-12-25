@@ -8,7 +8,6 @@ export default defineConfig({
   build: {
     // El único navegador es WebView2, que se actualiza solo.
     target: "chrome139",
-    rollupOptions: { input: ["index.html", "viewer.html"] },
     // La CSP no admite estilos ni imágenes incrustados.
     assetsInlineLimit: 0,
   },

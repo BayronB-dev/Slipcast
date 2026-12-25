@@ -149,6 +149,10 @@ pub fn run(context: &CableContext) {
     if let Some(why) = refusal(context) {
         return tell(status(CableStep::Find, StepState::Failed, Some(&why.to_string()), &[]));
     }
+    // Sin nada enchufado, lo que hace falta se dice ya: adb tarda unos segundos en ponerse en marcha.
+    if !television && !mirror_cable::phone_plugged() {
+        show(Some(Absent::NoData.help()));
+    }
     match prepare(context, &step, &accepted, &show) {
         Ok(report) => tell(outcome(&report, television, GUIDED.load(Ordering::Relaxed))),
         Err(CableError::Cancelled) if step.get() != CableStep::Find => (context.halfway)(),
@@ -167,10 +171,11 @@ pub fn run(context: &CableContext) {
     }
 }
 
-/// Anota si se enseñó una guía, hasta que todo termina bien.
+/// Anota si se enseñó la guía de una marca, hasta que todo termina bien. Los pasos que se dan antes de conectar nada
+/// no son de ninguna.
 fn remember(guided: &AtomicBool, status: &CableStatus) {
     let done = status.steps.iter().all(|(_, state)| *state == StepState::Done);
-    if done || !status.guide.is_empty() {
+    if done || !status.guide.is_empty() && status.guide != Absent::NoData.help().steps {
         guided.store(!done, Ordering::Relaxed);
     }
 }
@@ -249,8 +254,8 @@ fn find(
     Ok((cable, phone, Role::Helper))
 }
 
-/// Qué hacer mientras no hay un celular listo. `guide`: la que se le enseñó al que acaba de irse. Hay quien lo
-/// desconecta para seguir los pasos con comodidad, y no se le quitan de delante.
+/// Qué hacer mientras no hay un celular listo. `guide`: lo que se le dice a quien acaba de desconectarlo. Hay quien lo
+/// hace para seguir los pasos con comodidad, y no se le quitan de delante; al que ya los hizo no se le piden otra vez.
 fn waiting(found: &Detection, guide: &mut Option<Help>) -> Option<Help> {
     let help = found.help();
     match found {
@@ -262,7 +267,7 @@ fn waiting(found: &Detection, guide: &mut Option<Help>) -> Option<Help> {
             help
         }
         _ => {
-            *guide = None;
+            *guide = Some("Vuelve a conectar el celular con el cable USB y desbloquéalo.".into());
             help
         }
     }
@@ -458,7 +463,8 @@ mod tests {
         let guided = AtomicBool::new(false);
         let step = |guide: &[String]| status(CableStep::Find, StepState::Active, Some("…"), guide);
         remember(&guided, &step(&[]));
-        assert!(!guided.load(Ordering::Relaxed));
+        remember(&guided, &step(Absent::NoData.help().steps));
+        assert!(!guided.load(Ordering::Relaxed), "lo que se dice a todos no es de su marca");
         remember(&guided, &step(&["Abre Ajustes.".into()]));
         remember(&guided, &step(&[]));
         assert!(guided.load(Ordering::Relaxed), "ver otra cosa después no la borra");
@@ -477,17 +483,22 @@ mod tests {
         let gone = Detection::None(Absent::NoData);
         let mut guide = None;
         let usual = waiting(&gone, &mut guide).unwrap();
-        assert!(usual.text.contains("cable USB") && usual.steps.is_empty(), "todavía no se ha visto ninguno");
+        assert_eq!(Some(usual), gone.help(), "todavía no se ha visto ninguno");
         let steps = waiting(&off("samsung"), &mut guide).unwrap().steps;
         for _ in 0..3 {
             let help = waiting(&gone, &mut guide).unwrap();
             assert_eq!(help.steps, steps);
+            assert_ne!(help.steps, usual.steps);
             assert!(help.text.contains("vuelve a conectarlo"), "ya no está conectado: {}", help.text);
         }
         // Lo que venga después manda, también si es otro celular.
         let asks = Detection::One(Connected::Unauthorized { serial: "ZY22".into() });
         assert!(waiting(&asks, &mut guide).unwrap().text.contains("«Permitir»"));
-        assert_eq!(waiting(&gone, &mut guide), Some(usual));
+        let again = waiting(&gone, &mut guide).unwrap();
+        assert!(
+            again.text.starts_with("Vuelve a conectar") && again.steps.is_empty(),
+            "la depuración ya la activó"
+        );
         // Un Motorola, como siempre.
         waiting(&off("samsung"), &mut guide);
         waiting(&off("motorola"), &mut guide);

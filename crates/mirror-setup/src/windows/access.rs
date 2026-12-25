@@ -179,25 +179,33 @@ fn set_access(file: &fs::File, access: &str, inherit: OBJECT_SECURITY_INFORMATIO
     }
 }
 
+/// Si la carpeta es de quien se puede confiar. Una que creó otra cuenta puede ser un enlace a cualquier sitio, y lo que
+/// se escribiera o borrara en ella acabaría allí.
+pub fn is_trusted(dir: &Path, rights: &Rights) -> io::Result<bool> {
+    Ok(security(&open_itself(dir, READ_CONTROL.0)?, rights)?.0)
+}
+
+/// Abre un archivo o una carpeta y, si es un enlace, el propio enlace y no a dónde lleva.
+fn open_itself(path: &Path, access: u32) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .access_mode(access)
+        .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)
+}
+
 /// Saca lo que otra cuenta dejara dentro mientras la carpeta estuvo abierta: podría ser un
 /// dispositivo emparejado que nadie emparejó. Lo demás se queda, pero sin más permisos que los de la carpeta.
 fn evict(dir: &Path, rights: &Rights) -> io::Result<()> {
-    let open = |path: &Path, access| {
-        fs::OpenOptions::new()
-            .access_mode(access)
-            .share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
-            .open(path)
-    };
     for entry in dir.read_dir()? {
         let path = entry?.path();
-        let file = open(&path, READ_CONTROL.0)?;
+        let file = open_itself(&path, READ_CONTROL.0)?;
         let kind = file.metadata()?.file_attributes();
         let is_dir = kind & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
         let keep = kind & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 && security(&file, rights)?.0;
         if keep {
             set_access(
-                &open(&path, READ_CONTROL.0 | WRITE_DAC.0)?,
+                &open_itself(&path, READ_CONTROL.0 | WRITE_DAC.0)?,
                 "D:",
                 UNPROTECTED_DACL_SECURITY_INFORMATION,
             )?;

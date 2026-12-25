@@ -52,6 +52,8 @@ export const appEvents = [
   { "t": "plugged", "phone": true },
   { "t": "plugged", "phone": false },
   { "t": "show_pairing" },
+  { "t": "viewing", "phone": { "number": 3, "id": "baaaaaaaaaaaaaaaaaaaaaaaaa", "name": "moto g60" }, "room": [430, 860] },
+  { "t": "viewing", "phone": null, "room": null },
   { "t": "file", "transfer": 7, "id": "baaaaaaaaaaaaaaaaaaaaaaaaa", "name": "foto.jpg", "sent": 500000, "size": 1000000, "failed": false },
   { "t": "power", "countdown": { "action": "shutdown", "seconds": 10, "firmware": false } },
   { "t": "power", "countdown": { "action": "restart", "seconds": 9, "firmware": true } },
@@ -120,9 +122,13 @@ export const toViewer = [
   { "t": "ended", "reason": "stopped_locally" },
   { "t": "ended", "reason": "permission_missing" },
   { "t": "ended", "reason": "failed" },
-  { "t": "file", "transfer": 7, "id": "baaaaaaaaaaaaaaaaaaaaaaaaa", "name": "foto.jpg", "sent": 1000000, "size": 1000000, "failed": true },
   { "t": "drop_target", "over": true },
-  { "t": "error", "text": "Las carpetas no se pueden enviar." }
+  { "t": "sound", "state": "on" },
+  { "t": "sound", "state": "off" },
+  { "t": "sound", "state": "no_permission" },
+  { "t": "sound", "state": "unavailable" },
+  { "t": "sound", "state": "withheld" },
+  { "t": "saved", "name": "moto g60 2026-12-25 22.40.05.png" }
 ] satisfies ToViewer[];
 
 export const fromViewer = [
@@ -141,7 +147,7 @@ export const fromViewer = [
   { "t": "skipped", "frame": 3 },
   { "t": "keyframe" },
   { "t": "retry" },
-  { "t": "send_files" },
-  { "t": "cancel_file", "transfer": 7 },
-  { "t": "close" }
+  { "t": "sound", "volume": 100 },
+  { "t": "sound", "volume": 0 },
+  { "t": "show_saved" }
 ] satisfies FromViewer[];

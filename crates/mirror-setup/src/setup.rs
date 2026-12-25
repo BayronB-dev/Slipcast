@@ -524,10 +524,41 @@ fn configure(sys: &dyn System, undo: &mut Undo, report: Report) -> Result<(), Se
     }
 
     if !sys.exists(&paths.shortcut) {
-        undo.push("quitar el acceso directo", |s| s.remove_shortcut());
+        undo.push("quitar el acceso directo", |s| s.remove_shortcut(&s.paths().shortcut));
     }
-    sys.put_shortcut().during("No se pudo crear el acceso directo del menú Inicio")?;
+    sys.put_shortcut(&paths.shortcut).during("No se pudo crear el acceso directo del menú Inicio")?;
+    put_on_desktop(sys, undo)?;
     allow(sys, undo, vec![Rule::ours(paths)]).during("No se pudo abrir el paso en el firewall")
+}
+
+/// Pone el acceso directo del escritorio una sola vez: a quien lo borre no le vuelve a salir con cada versión nueva.
+/// Hay antivirus que no dejan escribir ahí, y por eso no se deja de instalar.
+fn put_on_desktop(sys: &dyn System, undo: &mut Undo) -> Result<(), SetupError> {
+    let place = &sys.paths().desktop;
+    if read(sys, ON_DESKTOP)?.is_some() {
+        return Ok(());
+    }
+    if !sys.exists(place) {
+        undo.push("quitar el acceso directo del escritorio", |s| set_on_desktop(s, false));
+    }
+    match sys.put_shortcut(place) {
+        Ok(()) => write(sys, undo, ON_DESKTOP, Some(Data::Number(1))),
+        Err(error) => {
+            log::warn!("no se pudo poner el acceso directo en el escritorio: {error}");
+            Ok(())
+        }
+    }
+}
+
+/// Deja el acceso directo del escritorio como estaba. Si no se llegó a tocar no se intenta: el mismo antivirus tampoco
+/// dejaría ahora, y se diría que quedó algo a medias.
+fn set_on_desktop(sys: &dyn System, wanted: bool) -> io::Result<()> {
+    let place = &sys.paths().desktop;
+    match (wanted, sys.exists(place)) {
+        (true, false) => sys.put_shortcut(place),
+        (false, true) => sys.remove_shortcut(place),
+        _ => Ok(()),
+    }
 }
 
 /// Registra el servicio y lo pone en marcha.
@@ -592,8 +623,17 @@ fn unregister(sys: &dyn System, undo: &mut Undo) -> Result<(), SetupError> {
         write(sys, undo, SAS, (rest != 0).then_some(Data::Number(rest)))?;
     }
     if sys.exists(&sys.paths().shortcut) {
-        undo.push("volver a poner el acceso directo", |s| s.put_shortcut());
-        sys.remove_shortcut().during(WHAT)?;
+        undo.push("volver a poner el acceso directo", |s| s.put_shortcut(&s.paths().shortcut));
+        sys.remove_shortcut(&sys.paths().shortcut).during(WHAT)?;
+    }
+    // Antes que el acceso: si se corta aquí y se vuelve a instalar, se pone otra vez.
+    write(sys, undo, ON_DESKTOP, None)?;
+    if sys.exists(&sys.paths().desktop) {
+        undo.push("volver a poner el acceso directo del escritorio", |s| set_on_desktop(s, true));
+        // Si un antivirus no deja tocar el escritorio, queda un icono que no abre nada: peor sería no poder quitar Slipcast.
+        if let Err(error) = sys.remove_shortcut(&sys.paths().desktop) {
+            log::warn!("no se pudo quitar el acceso directo del escritorio: {error}");
+        }
     }
     let own = [VERSION, SIZE_KB, BUILD, SAS_CHANGED];
     let fixed = fixed_values(sys.paths()).into_iter().map(|(value, _)| value).filter(|v| v.key == ENTRY);

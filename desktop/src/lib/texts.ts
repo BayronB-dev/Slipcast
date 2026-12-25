@@ -1,5 +1,5 @@
 import type {
-  DeviceView, NoPicture, PairingProblem, PathKind, PhoneState, PortProblem, PowerAction, SleepPlan, StepState, StreamEndReason, UiState, WakeStatus,
+  DeviceView, NoPicture, PairingProblem, PathKind, PhoneSound, PhoneState, PortProblem, PowerAction, SleepPlan, StepState, StreamEndReason, UiState, WakeStatus,
 } from "./contract";
 import { neverPrepared, type Situation } from "./scene";
 
@@ -14,7 +14,7 @@ export function statusText(now: Situation, device: DeviceView | null, at: number
   if (now === "no_service") return "El servicio no responde. Se sigue intentando.";
   if (now === "connecting") return "Conectando con el servicio";
   if (!device && standard) return PAIRING.not_admin.help;
-  if (!device) return "Conecta tu celular con su cable USB. Slipcast se instala solo en él.";
+  if (!device) return "Necesitas un cable USB y la depuración por USB activada en el celular. Te decimos cómo, y Slipcast se instala solo en él.";
   switch (now) {
     case "outdated":
       if (device.outdated === "this") return "Su versión de Slipcast es más nueva. Actualiza este PC en Ajustes, Versión.";
@@ -56,6 +56,22 @@ export function momentText(ms: number, now: number): string {
 
 /** Lo mismo, cuando no basta con la hora: «hoy a las 22:40». */
 export const dayText = (ms: number, now: number) => (ms >= midnight(now) ? "hoy a " : "") + momentText(ms, now);
+
+export const isOlder = (one: string, other: string) => one.localeCompare(other, "en", { numeric: true }) < 0;
+
+/** La primera que envía el sonido del celular. Una anterior ni contesta. */
+const SOUND_SINCE = "0.4.2";
+
+/** Por qué no se oye en este PC el celular que se está viendo. */
+export function soundProblem(state: PhoneSound | null, version: string | null): { title: string; help?: string } | null {
+  if (!state && version && isOlder(version, SOUND_SINCE)) return { title: "Para oírlo aquí, actualiza Slipcast en el celular", help: "Ábrelo en él y toca Actualizar." };
+  if (state === "no_permission") return { title: "Para oírlo aquí falta un permiso", help: PERMISSIONS };
+  if (state === "unavailable") return { title: "Este celular no deja oír su sonido desde aquí", help: "Seguirá sonando en él." };
+  return null;
+}
+
+/** Dónde se arregla cualquier permiso que falte. */
+export const PERMISSIONS = "Abre Slipcast en el celular y entra en Ajustes > Permisos.";
 
 /** Cuándo empezó el día, o el de hace `ago` días. */
 function midnight(now: number, ago = 0): number {

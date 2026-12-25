@@ -12,6 +12,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
@@ -78,6 +79,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
@@ -207,11 +209,13 @@ class SesionEnVivo {
     }
 
     /** Centro de lo que tenga ese texto o esa descripción; null si no se ve. */
-    private fun spot(label: String): Pair<Float, Float>? {
-        fun look(node: SemanticsNode): Pair<Float, Float>? {
+    private fun spot(label: String): Pair<Float, Float>? = node(label)?.boundsInWindow?.center?.let { it.x to it.y }
+
+    private fun node(label: String): SemanticsNode? {
+        fun look(node: SemanticsNode): SemanticsNode? {
             val texts = node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() +
                 node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-            if (label in texts) return node.boundsInWindow.center.let { it.x to it.y }
+            if (label in texts) return node
             return node.children.firstNotNullOfOrNull(::look)
         }
         return views().filterIsInstance<RootForTest>().firstNotNullOfOrNull { look(it.semanticsOwner.unmergedRootSemanticsNode) }
@@ -1012,6 +1016,33 @@ class SesionEnVivo {
         // Las esperas de Compose van con el reloj de verdad.
         for (i in 1..100) if (spot("Cancelar") != null) { Thread.sleep(50); idle(40) }
         assertNull("si se cumple, el aviso se va solo", spot("Cancelar"))
+    }
+
+    @Test
+    fun el_volumen_se_cambia_desde_el_menu_y_sigue_a_las_teclas() {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 6, 0)
+        live()
+        activity.openMenu()
+        idle(500)
+        fun level() = node("Volumen")!!.config[SemanticsProperties.ProgressBarRangeInfo].current * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        assertEquals(6f, level(), 0.01f)
+        tap("Subir el volumen")
+        tap("Subir el volumen")
+        tap("Bajar el volumen")
+        assertEquals(7, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(7f, level(), 0.01f)
+        photo("18-volumen")
+        // Con las teclas del celular, Android lo cambia y lo cuenta.
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0)
+        activity.sendBroadcast(Intent("android.media.VOLUME_CHANGED_ACTION"))
+        idle(200)
+        assertEquals(3f, level(), 0.01f)
+        tap("Sonido")
+        tap("Subir el volumen")
+        assertEquals("sin sonido no hay nada que subir", 3, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertTrue(SemanticsProperties.Disabled in node("Subir el volumen")!!.config)
+        photo("19-volumen-sin-sonido")
     }
 
     /** Detrás va el video: con los controles a la vista y sin tocar nada, la interfaz no debe dibujar. */

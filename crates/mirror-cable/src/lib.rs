@@ -196,7 +196,10 @@ impl Cable {
 
         let mut checks = permissions::checks(&grants, &state, &about, order.role);
         checks.push(Check { item: Item::Pairing, problem, refused: false });
-        let limit = state.limit();
+        // Si el celular negó los permisos, el del sonido se arregla con los demás.
+        let refused = checks.iter().any(|check| check.refused);
+        let soundless = permissions::soundless(&grants).filter(|_| !refused);
+        let limit = state.limit().or(soundless);
         Ok(Report { phone: about, app_version: clean(&state.version, 32), checks, limit })
     }
 }
@@ -536,7 +539,7 @@ pub struct Report {
     pub app_version: String,
     /// Cada permiso y, al final, la unión.
     pub checks: Vec<Check>,
-    /// Lo que este celular no hará aunque todo esté bien, y no se arregla desde aquí.
+    /// Lo que este celular no hará aunque esté listo, y no se arregla desde aquí.
     pub limit: Option<&'static str>,
 }
 
@@ -617,11 +620,10 @@ impl Connected {
 impl Absent {
     pub fn help(self) -> Help {
         match self {
-            Self::NoData => {
-                "Conecta el celular con un cable USB y desbloquéalo. Si ya está conectado, prueba con otro cable: \
-                 algunos solo cargan y no pasan datos."
-            }
-            .into(),
+            Self::NoData => Help {
+                text: "Necesitas un cable USB y la depuración por USB activada en el celular. Si ya lo está, basta con el primer paso:",
+                steps: &brand::FIRST,
+            },
             Self::DebuggingOff(brand) => Help::guided(
                 brand.debugging(),
                 "El celular está conectado, pero falta activar la depuración. Haz esto en él; si algo no aparece, \
@@ -716,6 +718,16 @@ mod tests {
                 "El celular bloqueó la instalación. Desbloquéalo, repite y acepta el aviso que aparezca. Si no aparece ninguno, en Opciones para desarrolladores desactiva «Verificar aplicaciones por USB» o, si es Xiaomi, activa «Instalar vía USB»."
             );
         }
+    }
+
+    /// Quien prepara su primer celular no sabe que existe la depuración: se le dice antes de que conecte nada.
+    #[test]
+    fn sin_ningun_celular_ya_se_dice_todo_lo_que_hace_falta() {
+        let help = Absent::NoData.help();
+        assert!(help.text.contains("cable USB") && help.text.contains("depuración por USB"));
+        assert_eq!(help.steps.len(), 3, "sin botones caben tres");
+        assert!(help.steps[0].starts_with("Conecta el celular") && help.steps[0].contains("otro cable"));
+        assert_eq!(help.steps[1..], *Brand::default().debugging());
     }
 
     #[test]

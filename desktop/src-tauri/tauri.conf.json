@@ -27,7 +27,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "connect-src": "'self' ipc: http://ipc.localhost ws://127.0.0.1:* ws://localhost:4174"
       },
-      "capabilities": ["main", "viewer"]
+      "capabilities": ["main"]
     }
   },
   "bundle": {

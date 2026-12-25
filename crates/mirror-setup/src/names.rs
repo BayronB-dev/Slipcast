@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 pub const SERVICE: &str = "Slipcast";
 /// Carpeta dentro de Archivos de programa y de ProgramData.
 pub const FOLDER: &str = "Slipcast";
-/// En el menú Inicio de todos los usuarios.
+/// En el menú Inicio y en el escritorio de todos los usuarios.
 pub(crate) const SHORTCUT: &str = "Slipcast.lnk";
 /// Todas las reglas del firewall van en este grupo, para poder borrarlo entero.
 pub const FIREWALL_GROUP: &str = "Slipcast";
@@ -28,9 +28,11 @@ pub(crate) const RUN_APPROVED: Value = Value {
 };
 /// La entrada de Aplicaciones instaladas.
 pub(crate) const ENTRY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Slipcast";
-/// Propios de Slipcast, dentro de su entrada: qué compilación hay y si se cambió quién puede enviar Ctrl+Alt+Supr.
+/// Propios de Slipcast, dentro de su entrada: qué compilación hay, si se cambió quién puede enviar Ctrl+Alt+Supr y si
+/// ya se puso el acceso directo del escritorio.
 pub(crate) const BUILD: Value = entry("Build");
 pub(crate) const SAS_CHANGED: Value = entry("SasChanged");
+pub(crate) const ON_DESKTOP: Value = entry("OnDesktop");
 
 pub(crate) const fn entry(name: &'static str) -> Value {
     Value { key: ENTRY, name }
@@ -57,6 +59,8 @@ pub struct Paths {
     pub data: PathBuf,
     /// Acceso directo del menú Inicio de todos los usuarios.
     pub shortcut: PathBuf,
+    /// Acceso directo del escritorio de todos los usuarios.
+    pub desktop: PathBuf,
 }
 
 impl Paths {
@@ -185,6 +189,7 @@ mod tests {
             program: r"C:\Program Files\Slipcast".into(),
             data: r"C:\ProgramData\Slipcast".into(),
             shortcut: PathBuf::new(),
+            desktop: PathBuf::new(),
         };
         let names = [
             (paths.app(), r"C:\Program Files\Slipcast\Slipcast.exe"),
@@ -219,6 +224,7 @@ mod tests {
             (RUN_APPROVED, r"Explorer\StartupApproved\Run\Slipcast"),
             (BUILD, r"Uninstall\Slipcast\Build"),
             (SAS_CHANGED, r"Uninstall\Slipcast\SasChanged"),
+            (ON_DESKTOP, r"Uninstall\Slipcast\OnDesktop"),
         ];
         for (Value { key, name }, expected) in registry {
             let expected = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\{expected}");

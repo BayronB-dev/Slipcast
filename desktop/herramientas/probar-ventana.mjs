@@ -19,7 +19,7 @@ const text = () => browser.evaluate("document.body.innerText");
 const shows = async (...parts) => { const all = await text(); return parts.every((part) => all.includes(part)); };
 /** Pulsa de verdad, con el ratón, el botón que dice `label` (el número `nth` si hay varios), y espera a que pase. */
 const click = async (label, nth = 0, wait = 350) => {
-  const box = await browser.evaluate(`(() => { const all = [...document.querySelectorAll("button")].filter((b) => (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(label)});
+  const box = await browser.evaluate(`(() => { const all = [...document.querySelectorAll("button")].filter((b) => !b.closest("[inert]") && (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(label)});
     all[${nth}]?.scrollIntoView({ block: "nearest" }); const r = all[${nth}]?.getBoundingClientRect(); return r && !all[${nth}].disabled ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
   if (!box) throw new Error(`no hay ningún botón «${label}» que se pueda pulsar`);
   for (const type of ["mousePressed", "mouseReleased"]) await browser.send("Input.dispatchMouseEvent", { type, ...box, button: "left", clickCount: 1 });
@@ -38,7 +38,7 @@ const requests = (type) => browser.evaluate(`asked.filter((r) => r.t === ${JSON.
 const main = () => browser.evaluate(`[...document.querySelectorAll("main .boton")].map((b) => b.innerText.trim()).join()`);
 
 await open("sin-dispositivos");
-check("sin dispositivos, lo primero es el cable: el celular todavía no tiene la app", await shows("Une tu PC con tu celular", "Conecta tu celular con su cable USB. Slipcast se instala solo en él.", "Ya tiene Slipcast") && await main() === "Preparar por cable");
+check("sin dispositivos, lo primero es el cable: el celular todavía no tiene la app", await shows("Une tu PC con tu celular", "Necesitas un cable USB y la depuración por USB activada en el celular.", "Slipcast se instala solo en él.", "Ya tiene Slipcast") && await main() === "Preparar por cable");
 await click("Preparar por cable");
 check("el cable muestra sus pasos", await shows("Prepara el celular por cable", "Instalar Slipcast", "Unir los dos"));
 await key("Escape", 27);
@@ -60,7 +60,7 @@ const SETTINGS = { lan_only: false, cloud_url: null, allow_control: true, share_
 const WAKE = { adapter: null, mac: null, armed: "yes", from_shutdown: "yes", shutdown_option: null, fast_startup_off: true, wired: true, can_open_firmware: true,
   board: "other", model: "", sleep: { after_s: null, modern: false, battery: false } };
 /** Un estado del servicio con esos dispositivos, y con lo que cambie en el resto. */
-const state = (part, ...devices) => ({ t: "snapshot", service: "ready", state: { id: "a", name: "PC", version: "0.4.0", cloud_online: true, port_open: true, settings: SETTINGS, wake: WAKE,
+const state = (part, ...devices) => ({ t: "snapshot", service: "ready", state: { id: "a", name: "PC", version: "0.4.2", cloud_online: true, port_open: true, settings: SETTINGS, wake: WAKE,
   cloud_refused: null, port_problem: null, no_picture: null, ...part,
   devices: devices.map((d) => ({ kind: "phone", online: false, last_seen_ms: Date.now(), viewing_pc: false, viewed_from_pc: false, path: null, rtt_us: null, phone: null, outdated: null, version: null, ...d })) } });
 const having = (...devices) => state({}, ...devices);
@@ -156,7 +156,8 @@ check("y del código no queda nada", await browser.evaluate(`!document.querySele
 await click("Entendido", 0, 800);
 check("quitar el aviso no dice que se perdió", await shows("Unidos") && !(await shows("ya está unido")));
 await click("Ver celular");
-check("y el que se ve es el que se acaba de unir, no otro con su nombre", await browser.evaluate("asked.at(-1).id") === "e");
+check("y el que se ve es el que se acaba de unir, no otro con su nombre", (await requests("open_phone")).map((r) => r.id).join() === "e" && await browser.evaluate(`!!document.querySelector(".viewer")`));
+await click("Volver", 0, 800);
 await tell(having({ id: "e", name: NEW }));
 await click("Ajustes");
 await sleep(12_000);
@@ -528,7 +529,7 @@ await open("encendido-apagada");
 check("la opción de la tarjeta se nombra como la enseña Windows", await shows("pon «Shutdown Wake-On-Lan» en «Enabled»"));
 
 await open("ajustes-version");
-check("dice qué versión hay y cuándo se comprobó", await shows("Slipcast 0.4.0", "Es la última que hay. Se comprobó hoy a la"));
+check("dice qué versión hay y cuándo se comprobó", await shows("Slipcast 0.4.2", "Es la última que hay. Se comprobó hoy a la"));
 await click("Buscar ahora");
 check("al buscar otra, el botón espera", await shows("Buscando una versión nueva.") && await browser.evaluate(`[...document.querySelectorAll("button")].find((b) => b.innerText === "Buscar ahora").disabled`));
 await sleep(1200);
@@ -536,7 +537,7 @@ check("y cuenta lo que encontró", await shows("Es la última que hay"));
 await click("Avisarme cuando haya una versión nueva");
 check("se puede pedir que no avise", (await requests("set_settings")).at(-1).settings.notify_updates === false);
 await open("ajustes-version-lista");
-check("la que se dejó para después sigue ahí, con todo lo que trae", await shows("Slipcast 0.5.0 está lista", "Conecta más rápido fuera de casa.", "El sonido ya no se corta", "Ahora tienes la 0.4.0.") && !(await shows("Ahora no")));
+check("la que se dejó para después sigue ahí, con todo lo que trae", await shows("Slipcast 0.5.0 está lista", "Conecta más rápido fuera de casa.", "El sonido ya no se corta", "Ahora tienes la 0.4.2.") && !(await shows("Ahora no")));
 await tell(update("available", { news: ["Lo mismo.", "Lo mismo."] }));
 check("un aviso que repite una frase no estropea la página", await browser.evaluate(`document.querySelectorAll("main ul li").length`) === 2 && await shows("Lo mismo."));
 

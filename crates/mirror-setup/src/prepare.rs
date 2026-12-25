@@ -105,7 +105,12 @@ mod tests {
         fn new(name: &str, package: &[u8]) -> Self {
             let root = std::env::temp_dir().join(format!("mirror-encargo-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
-            let paths = Paths { program: root.join("Slipcast"), data: root.join("datos"), shortcut: root };
+            let paths = Paths {
+                program: root.join("Slipcast"),
+                data: root.join("datos"),
+                shortcut: root,
+                desktop: PathBuf::new(),
+            };
             fs::create_dir_all(paths.updates()).unwrap();
             fs::write(paths.download(), package).unwrap();
             Self(paths)

@@ -266,6 +266,12 @@ pub enum UiRequest {
     /// Probar los codificadores de este PC. Contesta [`UiEvent::Diagnostics`] en el acto, con la prueba en
     /// marcha, y otra vez al terminar.
     TestVideo,
+    /// Oír en este PC el celular que se está viendo, o dejar de oírlo. Vale para esta vez que se ve, también si se
+    /// corta y vuelve.
+    PhoneSound {
+        id: DeviceId,
+        enabled: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -340,6 +346,16 @@ pub enum UiEvent {
     /// antes de ofrecerlo. Llega cada vez que se suscribe, delante del estado.
     Account {
         admin: bool,
+    },
+    /// El sonido del celular que se está viendo. Las horas son del reloj del celular.
+    PhoneAudio {
+        id: DeviceId,
+        packet: AudioPacket,
+    },
+    /// Si ese sonido llega. Va también en respuesta a [`UiRequest::PhoneSound`].
+    PhoneSound {
+        id: DeviceId,
+        state: PhoneSound,
     },
 }
 

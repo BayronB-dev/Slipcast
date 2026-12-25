@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version = "1.94"
 license.workspace = true
 publish.workspace = true
-description = "Ventana, bandeja y visor del celular en el PC. Sin privilegios: todo lo pide al servicio"
+description = "Ventana y bandeja en el PC, y el celular visto desde él. Sin privilegios: todo lo pide al servicio"
 
 [lib]
 name = "mirror_desktop"
@@ -26,6 +26,7 @@ tauri-build = { version = "2.8.1", features = [] }
 [dependencies]
 mirror-proto.workspace = true
 mirror-cable = { path = "../../crates/mirror-cable" }
+mirror-sound.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
@@ -36,17 +37,19 @@ getrandom.workspace = true
 base64.workspace = true
 tauri = { version = "2.13.1", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2.5.5"
-tauri-plugin-window-state = "2.5.1"
 tauri-plugin-notification = "2.8.1"
 # Solo el lado servidor del saludo: el video del celular llega a la página por 127.0.0.1.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Diálogo de Windows para elegir archivos.
 rfd = { version = "0.18", default-features = false }
+# La misma versión que mirror-host.
+wasapi = "=0.28.0"
 
 [dependencies.windows]
 workspace = true
 features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Security_Authorization",
@@ -59,8 +62,10 @@ features = [
     "Win32_System_Services",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ]
 

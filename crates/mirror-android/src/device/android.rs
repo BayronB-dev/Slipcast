@@ -3,7 +3,6 @@
 mod codec;
 mod speaker;
 
-use crate::audio::Notice;
 use crate::contract::LOG_TAG;
 use crate::decoder::CodecEvent;
 use crate::encoder::EncoderEvent;
@@ -18,6 +17,7 @@ use jni::refs::Reference;
 use jni::Env;
 use log::LevelFilter;
 use mirror_proto::session::Codec;
+use mirror_sound::playout::Notice;
 use ndk::native_window::NativeWindow;
 use speaker::PhoneSpeaker;
 use std::fs::File;

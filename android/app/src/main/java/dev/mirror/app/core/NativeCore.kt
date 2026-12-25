@@ -1,6 +1,7 @@
 package dev.mirror.app.core
 
 import android.view.Surface
+import java.nio.ByteBuffer
 
 /**
  * Funciones de `libmirror.so` (crates/mirror-android/src/bridge.rs). El resto de la app usa
@@ -44,6 +45,11 @@ internal object NativeCore {
     /** [codec]: posición en [Codec]. */
     external fun startCapture(handle: Long, peer: String, width: Int, height: Int, fps: Int, speed: Int, codec: Int): Surface?
     external fun stopCapture(handle: Long)
+    external fun startSound(handle: Long, peer: String)
+
+    /** [samples]: directo, con números de coma flotante en el orden de bytes del celular. Se lee antes de volver. */
+    external fun sound(handle: Long, samples: ByteBuffer, frames: Int)
+    external fun stopSound(handle: Long)
 
     /** Repite a [Listener] las formas del cursor ya recibidas y su última posición. */
     external fun replayCursor(handle: Long)

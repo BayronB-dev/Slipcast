@@ -1,5 +1,5 @@
-/** Visor de ejemplo para revisar el diseño en un navegador: `?estado=visor...`. */
-import type { FromViewer, PhoneState, ToViewer } from "../lib/contract";
+/** El celular que se ve, de ejemplo, para revisar el diseño en un navegador: `?estado=visor...`. */
+import type { AppEvent, FromViewer, PhoneState, ToViewer } from "../lib/contract";
 import { FRAME_HEADER_LEN, FRAME_KEY } from "../lib/contract";
 import { socketPort, type PortHandlers, type ViewerPort } from "../lib/port";
 
@@ -11,32 +11,42 @@ const phone: PhoneState = {
 const device = (part: Partial<Extract<ToViewer, { t: "device" }>> = {}): ToViewer => ({
   t: "device", name: "moto g60", phone, link: "live", ...part,
 });
-const file = { t: "file", transfer: 1, id: "b", name: "foto.jpg", sent: 1_200_000, size: 3_400_000, failed: false } as const;
+const file = { t: "file", transfer: 1, id: "baaaaaaaaaaaaaaaaaaaaaaaaa", name: "foto.jpg", sent: 1_200_000, size: 3_400_000, failed: false } as const;
 
 /** Lo que llega del celular: un aviso, o una imagen de ese ancho y ese alto. */
 type Step = ToViewer | [width: number, height: number];
 const picture = (width: number, height: number): Step[] => [{ t: "stream", width, height }, [width, height]];
 const upright = picture(WIDTH, HEIGHT);
 
-const examples: Record<string, Step[]> = {
-  "visor": [device(), ...upright],
-  "visor-horizontal": [device(), ...picture(HEIGHT, WIDTH)],
-  "visor-llamando": [device({ phone: null })],
-  "visor-interrumpido": [device(), ...upright, device({ link: "interrupted" })],
-  "visor-sin-permiso": [device(), ...upright, device({ phone: { ...phone, can_control: false } })],
-  "visor-apagado": [device(), ...upright, device({ phone: { ...phone, screen_on: false } })],
-  "visor-archivo": [device(), ...upright, file],
-  "visor-soltar": [device(), ...upright, { t: "drop_target", over: true }],
-  "visor-falta-permiso": [device(), { t: "ended", reason: "permission_missing" }],
-  "visor-detenido": [device(), { t: "ended", reason: "stopped_locally" }],
-  "visor-fallido": [device(), { t: "ended", reason: "failed" }],
-  "visor-sin-servicio": [device({ link: "no_service" })],
+/** Lo que llega por el canal y, si hace falta, lo que cuenta la app. */
+export const pictured: Record<string, { steps: Step[]; events?: AppEvent[]; version?: string }> = {
+  "visor": { steps: [device(), ...upright] },
+  "visor-horizontal": { steps: [device(), ...picture(HEIGHT, WIDTH)] },
+  "visor-llamando": { steps: [device({ phone: null })] },
+  "visor-interrumpido": { steps: [device(), ...upright, device({ link: "interrupted" })] },
+  "visor-sin-permiso": { steps: [device(), ...upright, device({ phone: { ...phone, can_control: false } })] },
+  "visor-apagado": { steps: [device(), ...upright, device({ phone: { ...phone, screen_on: false } })] },
+  "visor-archivo": { steps: [device(), ...upright], events: [file] },
+  "visor-soltar": { steps: [device(), ...upright, { t: "drop_target", over: true }] },
+  "visor-falta-permiso": { steps: [device(), { t: "ended", reason: "permission_missing" }] },
+  "visor-detenido": { steps: [device(), { t: "ended", reason: "stopped_locally" }] },
+  "visor-fallido": { steps: [device(), { t: "ended", reason: "failed" }] },
+  "visor-sin-sonido": { steps: [device(), ...upright, { t: "sound", state: "no_permission" }] },
+  "visor-sonido-imposible": { steps: [device(), ...upright, { t: "sound", state: "unavailable" }] },
+  "visor-sonido-aparte": { steps: [device(), ...upright, { t: "sound", state: "on" }, { t: "sound", state: "withheld" }] },
+  "visor-sin-actualizar": { steps: [device(), ...upright], version: "0.4.0" },
+  "visor-sin-servicio": { steps: [device({ link: "no_service" })] },
+  "visor-energia": { steps: [device(), ...upright], events: [{ t: "power", countdown: { action: "shutdown", seconds: 10, firmware: false } }] },
 };
 
 declare global {
   interface Window {
     /** Para las pruebas en el navegador: todo lo que el visor habría enviado. */
     sent: FromViewer[];
+    /** Y sus capturas. */
+    pictures: Blob[];
+    /** Los canales que siguen abiertos. */
+    channels: Set<unknown>;
     /** Y hacer que llegue algo más del celular. */
     play(steps: Step[]): Promise<void>;
   }
@@ -48,10 +58,15 @@ export function demoPort(search: string): ViewerPort {
   const channel = query.get("canal");
   if (channel) return socketPort(() => Promise.resolve(channel));
 
-  const state = query.get("estado") ?? "visor";
+  // `?estado=casa&celular=visor-llamando`: desde el inicio, lo que hará el celular al pulsar «Ver celular».
+  const example = pictured[query.get("celular") ?? query.get("estado") ?? "visor"] ?? pictured.visor!;
   window.sent = [];
-  let handlers: PortHandlers;
+  window.pictures = [];
+  window.channels ??= new Set();
+  const own = {};
+  let handlers: PortHandlers | undefined;
   window.play = async (steps) => {
+    if (!handlers) return;
     for (const step of steps) {
       if (Array.isArray(step)) await show(handlers, ...step);
       else handlers.message(step);
@@ -60,11 +75,19 @@ export function demoPort(search: string): ViewerPort {
   return {
     open(to) {
       handlers = to;
-      void window.play(examples[state] ?? examples.visor);
+      window.channels.add(own);
+      to.opened();
+      void window.play(example.steps);
     },
+    close: () => void window.channels.delete(own),
     send(message) {
       window.sent.push(message);
-      if (message.t === "retry") void window.play(examples.visor);
+      if (message.t === "retry") void window.play(pictured.visor!.steps);
+      return true;
+    },
+    picture(png) {
+      window.pictures.push(png);
+      setTimeout(() => handlers?.message({ t: "saved", name: "moto g60 2026-12-25 22.40.05.png" }), 100);
       return true;
     },
   };
@@ -84,8 +107,9 @@ async function show(handlers: PortHandlers, width: number, height: number) {
       },
       error: console.error,
     });
+    // Para una sola imagen, arrancar el de la tarjeta gráfica cuesta más que codificarla.
     encoder.configure({
-      codec: "avc1.42E033", width, height, bitrate: 8_000_000, latencyMode: "realtime", avc: { format: "annexb" },
+      codec: "avc1.42E033", width, height, bitrate: 8_000_000, latencyMode: "realtime", hardwareAcceleration: "prefer-software", avc: { format: "annexb" },
     });
     const image = new VideoFrame(canvas, { timestamp: 0 });
     encoder.encode(image, { keyFrame: true });

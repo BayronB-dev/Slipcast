@@ -1,16 +1,18 @@
-//! Une el servicio con la bandeja, la ventana y el visor.
+//! Une el servicio con la bandeja y la ventana, y lleva la cuenta de qué celular se ve en ella.
 //!
 //! Todo pasa, en orden, por un solo hilo ([`Desk`]), que sí puede esperar a que se cree una
-//! ventana. Lo que no puede esperar va por su cuenta: los cuadros, del hilo de la tubería al
-//! canal del visor; la entrada, del canal a la tubería.
+//! ventana. Lo que no puede esperar va por su cuenta: los cuadros y el sonido, del hilo de la
+//! tubería al canal de la página y al altavoz; la entrada, del canal a la tubería.
 
 use crate::cable::{self, CableContext, Joining, Target};
 use crate::channel::{ChannelEvent, ViewerChannel};
 use crate::contract::*;
 use crate::link::{LinkEvent, ServiceLink};
-use crate::screen::{Screen, Shape, TauriScreen};
+use crate::screen::{Room, Screen, Shape, TauriScreen};
+use crate::speaker::Sound;
 use crate::state::{Model, Tray};
-use crate::{report, shell};
+use crate::window::Settled;
+use crate::{picture, report, shell};
 use crossbeam_channel::{after, bounded, never, select, unbounded, Receiver, Sender, TryRecvError};
 use mirror_proto::ipc::{PairingProblem, UiEvent, UiRequest, UpdateOrder, UpdateState, UpdateStep};
 use mirror_proto::session::{InputEvent, StreamKind, ViewRequest};
@@ -18,17 +20,16 @@ use mirror_proto::DeviceId;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Runtime, State};
 
 pub const MAIN: &str = "main";
-/// Cada visor lleva un número detrás: así puede abrirse uno mientras el anterior se cierra.
-pub const VIEWER: &str = "viewer-";
 
 /// La forma de un celular cualquiera, hasta saber la del que se mira.
 const USUAL_SHAPE: Shape = (1080, 2400);
@@ -50,7 +51,9 @@ pub fn is_own_page(url: &tauri::Url) -> bool {
 const SILENCE: Duration = Duration::from_secs(2);
 /// Lo que se espera a la preparación por cable al salir. Windows da 5 s al cerrar la sesión.
 const CABLE_GOODBYE: Duration = Duration::from_secs(4);
-/// Con el visor minimizado este rato, el celular deja de mostrarse y puede apagar la pantalla.
+/// Y a que se guarde dónde está la ventana.
+const GOODBYE: Duration = Duration::from_millis(500);
+/// Con la ventana minimizada este rato, el celular deja de mostrarse y puede apagar la pantalla.
 const NAP: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(30) };
 /// El servicio hace el informe en unas centésimas. Si tarda más, se guarda con lo que sabe la app.
 const REPORT_PATIENCE: Duration =
@@ -81,9 +84,16 @@ impl App {
         let _ = self.jobs.send(job);
     }
 
-    /// Al salir a mitad de una preparación por cable: le da un momento para retirar del celular
-    /// lo que copió y soltarlo.
-    pub fn leave_cable(&self) {
+    /// Al salir. Lo llama el hilo principal, así que no puede esperar mucho.
+    pub fn leave(&self) {
+        let (done, saved) = bounded(1);
+        self.push(Job::Leaving(done));
+        let _ = saved.recv_timeout(GOODBYE);
+        self.leave_cable();
+    }
+
+    /// A mitad de una preparación por cable: le da un momento para retirar del celular lo que copió y soltarlo.
+    fn leave_cable(&self) {
         let Some(job) = self.cable.lock().take() else { return };
         job.cancelled.store(true, Ordering::Relaxed);
         let _ = job.ended.recv_timeout(CABLE_GOODBYE);
@@ -92,18 +102,22 @@ impl App {
 
 pub enum Job {
     Service(LinkEvent),
-    /// La ventana principal cargó y quiere saberlo todo.
+    /// La página cargó y quiere saberlo todo.
     Page(Channel<AppEvent>),
     MainClosed,
+    /// La persona la soltó, o volvió a su tamaño normal.
+    Settled(Settled),
+    /// Se minimizó, o volvió.
+    Minimized(bool),
+    /// La app se va: avisa cuando ya no quede nada por guardar.
+    Leaving(Sender<()>),
     Request(AppRequest),
     OpenMain,
     /// Abre la ventana donde se une el primer celular.
     OpenPairing,
-    ViewerUrl(String, Sender<String>),
+    /// La página pide la dirección del canal de esa vez.
+    ViewerUrl(u32, Sender<String>),
     ViewerSaid(FromViewer),
-    /// Se minimizó, o volvió.
-    ViewerMinimized(bool),
-    ViewerClosed(String),
     DropTarget(bool),
     Dropped(Vec<PathBuf>),
     SendFiles(DeviceId, Vec<PathBuf>),
@@ -118,6 +132,10 @@ pub enum Job {
     SaveReport(PathBuf),
     /// Ahí quedó, o no se pudo.
     ReportSaved(bool),
+    /// Una captura, en PNG, de lo que se ve del celular.
+    Picture(Vec<u8>),
+    /// La de esa vez quedó ahí, o no se pudo guardar.
+    PictureSaved(u32, Option<PathBuf>),
 }
 
 /// Para quién está abierta la puerta del servicio, por la que se unen los celulares.
@@ -129,12 +147,20 @@ enum Door {
     Cable(Sender<Joining>),
 }
 
-/// A dónde van los cuadros. Lo consulta el hilo de la tubería con cada uno.
-type Frames = Arc<Mutex<Option<(DeviceId, ViewerChannel)>>>;
+/// A dónde van la imagen y el sonido. Lo consulta el hilo de la tubería con cada trozo.
+type Outlet = Arc<Mutex<Option<Outputs>>>;
 
+struct Outputs {
+    id: DeviceId,
+    channel: ViewerChannel,
+    sound: Sound,
+}
+
+/// El celular que se ve en la ventana.
 struct Viewer {
     id: DeviceId,
-    label: String,
+    /// Distinto cada vez: lo que llegue tarde de la anterior no le toca.
+    number: u32,
     name: String,
     /// La dirección del canal, hasta que la página la pide.
     url: Option<String>,
@@ -143,10 +169,14 @@ struct Viewer {
     fresh: bool,
     /// El celular dejó de mostrarse: no se le vuelve a llamar sin que lo pida la persona.
     ended: bool,
-    /// Lleva rato minimizado: al celular se le llamará cuando vuelva.
+    /// Lleva rato minimizada: al celular se le llamará cuando vuelva.
     asleep: bool,
     /// Lo último que se le contó del celular.
     told: Option<ToViewer>,
+    /// La página ya pidió oírlo aquí.
+    listening: bool,
+    /// Dónde quedó la última captura.
+    saved: Option<PathBuf>,
 }
 
 struct Desk<S: Screen> {
@@ -161,10 +191,10 @@ struct Desk<S: Screen> {
     files: Vec<FileProgress>,
     countdown: Option<(Countdown, Instant)>,
     viewer: Option<Viewer>,
-    /// Vence si el visor sigue minimizado.
+    /// Vence si la ventana sigue minimizada.
     nap: Receiver<Instant>,
     viewers: u32,
-    frames: Frames,
+    outlet: Outlet,
     /// Forma de la pantalla de cada celular la última vez que se vio.
     shapes: HashMap<DeviceId, Shape>,
     door: Door,
@@ -189,17 +219,26 @@ struct Desk<S: Screen> {
     outside: Outside,
 }
 
-/// Lo que se hace con el celular enchufado. Las pruebas ponen otro.
+/// Lo de este PC que las pruebas no pueden tocar: ponen otro.
 #[derive(Clone, Copy)]
 struct Outside {
     /// El trabajo del cable.
     prepare: fn(&CableContext),
-    /// Si hay uno.
+    /// Si hay un celular enchufado.
     plugged: fn() -> bool,
+    /// Por dónde suena el celular.
+    sound: fn() -> io::Result<Sound>,
+    /// Dónde se guardan las capturas.
+    pictures: fn() -> io::Result<PathBuf>,
 }
 
 impl Outside {
-    const REAL: Self = Self { prepare: cable::run, plugged: mirror_cable::phone_plugged };
+    const REAL: Self = Self {
+        prepare: cable::run,
+        plugged: mirror_cable::phone_plugged,
+        sound: Sound::open,
+        pictures: picture::folder,
+    };
 }
 
 struct CableJob {
@@ -225,8 +264,8 @@ fn launch<S: Screen + 'static>(
     let model = Model::default();
     let tray = model.tray();
     let screen = screen(app.clone(), &tray)?;
-    let frames = Frames::default();
-    let link = ServiceLink::spawn(pipe_name.into(), route(app.clone(), frames.clone()))?;
+    let outlet = Outlet::default();
+    let link = ServiceLink::spawn(pipe_name.into(), route(app.clone(), outlet.clone()))?;
     let desk = Desk {
         app: app.clone(),
         screen,
@@ -240,7 +279,7 @@ fn launch<S: Screen + 'static>(
         viewer: None,
         nap: never(),
         viewers: 0,
-        frames,
+        outlet,
         shapes: HashMap::new(),
         door: Door::Closed,
         look: never(),
@@ -258,14 +297,19 @@ fn launch<S: Screen + 'static>(
     Ok(app)
 }
 
-/// Los cuadros van directos al visor; lo demás, a la cola.
-fn route(app: App, frames: Frames) -> impl FnMut(LinkEvent) + Send {
+/// La imagen y el sonido van directos a la página y al altavoz; lo demás, a la cola.
+fn route(app: App, outlet: Outlet) -> impl FnMut(LinkEvent) + Send {
     move |event| {
         if let LinkEvent::Message(message) = event {
             match *message {
                 UiEvent::PhoneFrame { id, frame } => {
-                    if let Some((_, channel)) = frames.lock().as_ref().filter(|(viewed, _)| *viewed == id) {
-                        channel.frame(frame);
+                    if let Some(to) = outlet.lock().as_ref().filter(|to| to.id == id) {
+                        to.channel.frame(frame);
+                    }
+                }
+                UiEvent::PhoneAudio { id, packet } => {
+                    if let Some(to) = outlet.lock().as_ref().filter(|to| to.id == id) {
+                        to.sound.push(packet);
                     }
                 }
                 other => app.push(Job::Service(LinkEvent::Message(Box::new(other)))),
@@ -303,14 +347,23 @@ impl<S: Screen> Desk<S> {
             Job::MainClosed => {
                 self.page = None;
                 self.stop_cable();
-                // Un código que ya nadie ve no debe seguir valiendo.
+                // Un código que ya nadie ve no debe seguir valiendo. Un celular, tampoco.
                 self.close_door();
+                self.forget_viewer();
                 (self.look, self.seek) = (never(), never());
+                self.screen.main_closed();
+            }
+            Job::Settled(what) => self.screen.settle(what),
+            Job::Minimized(true) => self.nap = after(NAP),
+            Job::Minimized(false) => self.wake_phone(),
+            Job::Leaving(done) => {
                 self.screen.remember();
+                let _ = done.send(());
             }
             Job::Request(request) => self.request(request),
             Job::OpenMain => self.screen.open_main(),
             Job::OpenPairing => {
+                self.close_viewer();
                 self.screen.open_main();
                 if self.page.is_some() {
                     self.tell(AppEvent::ShowPairing);
@@ -318,16 +371,8 @@ impl<S: Screen> Desk<S> {
                     self.to_pairing = true;
                 }
             }
-            Job::ViewerUrl(label, reply) => self.viewer_url(&label, reply),
+            Job::ViewerUrl(number, reply) => self.viewer_url(number, reply),
             Job::ViewerSaid(message) => self.viewer_said(message),
-            Job::ViewerMinimized(true) => self.nap = after(NAP),
-            Job::ViewerMinimized(false) => self.viewer_back(),
-            Job::ViewerClosed(label) => {
-                if self.viewer.as_ref().is_some_and(|v| v.label == label) {
-                    self.forget_viewer();
-                }
-                self.screen.remember();
-            }
             Job::DropTarget(over) => self.tell_viewer(ToViewer::DropTarget { over }),
             Job::Dropped(paths) => {
                 self.tell_viewer(ToViewer::DropTarget { over: false });
@@ -368,6 +413,8 @@ impl<S: Screen> Desk<S> {
             }
             Job::SaveReport(path) => self.make_report(path),
             Job::ReportSaved(ok) => self.tell(AppEvent::ReportSaved { ok }),
+            Job::Picture(png) => self.save_picture(png),
+            Job::PictureSaved(number, path) => self.picture_saved(number, path),
         }
     }
 
@@ -448,7 +495,9 @@ impl<S: Screen> Desk<S> {
                 self.shapes.insert(id, shape);
                 let Some(viewer) = self.viewer.as_mut().filter(|v| v.id == id) else { return };
                 (viewer.stream, viewer.fresh) = (Some(shape), true);
-                self.screen.reshape_viewer(shape);
+                if let Some(room) = self.screen.reshape(shape, self.calm()) {
+                    self.tell_viewing(Some(room));
+                }
                 self.tell_viewer(ToViewer::Stream { width: info.width, height: info.height });
                 self.tell_device();
             }
@@ -458,14 +507,16 @@ impl<S: Screen> Desk<S> {
                     self.tell_viewer(ToViewer::Ended { reason });
                 }
             }
+            UiEvent::PhoneSound { id, state } => {
+                if self.viewer.as_ref().is_some_and(|v| v.id == id) {
+                    self.tell_viewer(ToViewer::Sound { state });
+                }
+            }
             UiEvent::FileProgress { transfer, id, name, sent, size, failed } => {
                 self.files.retain(|f| f.transfer != transfer);
                 let progress = FileProgress { transfer, id, name, sent, size, failed };
                 if !failed && sent < size {
                     self.files.push(progress.clone());
-                }
-                if self.viewer.as_ref().is_some_and(|v| v.id == id) {
-                    self.tell_viewer(ToViewer::File(progress.clone()));
                 }
                 self.tell(AppEvent::File(progress));
             }
@@ -481,8 +532,8 @@ impl<S: Screen> Desk<S> {
             UiEvent::Report { text } => self.save_report(text),
             UiEvent::Error { text } => self.tell_error(text),
             // El portapapeles de Windows lo pone el agente, que está siempre.
-            // Ya se entregó por el camino corto.
-            UiEvent::PhoneFrame { .. } => {}
+            // Ya se entregaron por el camino corto.
+            UiEvent::PhoneFrame { .. } | UiEvent::PhoneAudio { .. } => {}
         }
     }
 
@@ -503,7 +554,7 @@ impl<S: Screen> Desk<S> {
 
     // --- Lo que se cuenta ---
 
-    /// Bandeja, ventana y visor, solo si algo cambió para ellos.
+    /// A la bandeja y al celular que se ve, solo si algo cambió para ellos.
     fn tell_state(&mut self) {
         let tray = self.model.tray();
         if tray != self.tray {
@@ -532,8 +583,8 @@ impl<S: Screen> Desk<S> {
     }
 
     fn tell_viewer(&self, message: ToViewer) {
-        if let Some((_, channel)) = &*self.frames.lock() {
-            channel.send(message);
+        if let Some(to) = &*self.outlet.lock() {
+            to.channel.send(message);
         }
     }
 
@@ -553,8 +604,16 @@ impl<S: Screen> Desk<S> {
     }
 
     fn tell_error(&self, text: String) {
-        self.tell_viewer(ToViewer::Error { text: text.clone() });
         self.tell(AppEvent::Error { text });
+    }
+
+    fn tell_viewing(&self, room: Option<Room>) {
+        let phone = self.viewer.as_ref().map(|viewer| Viewing {
+            number: viewer.number,
+            id: viewer.id,
+            name: viewer.name.clone(),
+        });
+        self.tell(AppEvent::Viewing { phone, room });
     }
 
     /// Con la ventana cerrada, espera a que alguien la abra.
@@ -564,10 +623,12 @@ impl<S: Screen> Desk<S> {
         }
     }
 
-    // --- La ventana principal ---
+    // --- La ventana ---
 
     fn greet(&mut self, page: Channel<AppEvent>) {
         self.page = Some(page);
+        // Lo primero: así el inicio no llega a verse.
+        self.tell_viewing(None);
         self.tell(self.snapshot());
         self.tell_update();
         if std::mem::take(&mut self.to_pairing) {
@@ -596,7 +657,7 @@ impl<S: Screen> Desk<S> {
             AppRequest::ClosePhone { id } if self.viewer.as_ref().is_some_and(|v| v.id == id) => {
                 return self.close_viewer();
             }
-            AppRequest::SendFiles { id } => return self.choose_files(id, false),
+            AppRequest::SendFiles { id } => return self.choose_files(id),
             AppRequest::PrepareByCable => return self.start_cable(Target::Phone),
             AppRequest::PrepareTelevision { address, code } => {
                 return self.start_cable(Target::Television { address, code });
@@ -675,6 +736,8 @@ impl<S: Screen> Desk<S> {
         let preparing = self.preparing();
         let pc = self.model.state.as_ref().filter(|_| self.model.service == ServiceStatus::Ready);
         let notify = pc.is_some_and(|pc| pc.settings.notify_updates);
+        // Con un celular a la vista, la ventana no dice nada de esto.
+        let hidden = self.viewer.is_some();
         let Some(update) = &mut self.update else { return };
         match update.step {
             UpdateStep::Downloading { .. } | UpdateStep::Waiting { .. } if preparing => {
@@ -684,7 +747,7 @@ impl<S: Screen> Desk<S> {
                 // Lo recuerda el servicio, pero hasta que lo cuente puede llegar otro estado.
                 update.told = true;
                 self.link.send(UiRequest::Update(UpdateOrder::Told));
-                if !self.screen.is_watched() {
+                if hidden || !self.screen.is_watched() {
                     self.screen.announce_update();
                 }
             }
@@ -692,7 +755,7 @@ impl<S: Screen> Desk<S> {
             UpdateStep::RolledBack if !update.told && !self.told_failure => {
                 let (Some(failed), Some(pc)) = (&update.version, pc) else { return };
                 self.told_failure = true;
-                if !self.screen.is_watched() {
+                if hidden || !self.screen.is_watched() {
                     self.screen.announce_failure(failed, &pc.version);
                 }
             }
@@ -770,46 +833,67 @@ impl<S: Screen> Desk<S> {
         }
     }
 
-    // --- El visor ---
+    // --- El celular que se ve ---
 
     fn open_phone(&mut self, id: DeviceId) {
         if self.viewer.as_ref().is_some_and(|v| v.id == id) {
-            return self.screen.focus_viewer();
+            return self.screen.open_main();
+        }
+        // Unir uno, con el código o por cable, no se deja a medias. La ventana cuenta en qué está.
+        if self.preparing() || !matches!(self.door, Door::Closed) {
+            return self.screen.open_main();
         }
         let Some(device) = self.model.device(id) else { return };
         if device.outdated.is_some() {
-            // No se entenderían, y la ventana ya dice cuál hay que actualizar.
+            // No se entenderían, y el inicio ya dice cuál hay que actualizar.
+            self.close_viewer();
             return self.screen.open_main();
         }
         let name = device.name.clone();
-        self.close_viewer();
+        // De uno a otro, sin pasar por el inicio.
+        self.forget_viewer();
         let url = match self.open_channel(id) {
             Ok(url) => url,
-            Err(e) => return self.tell_error(format!("No se pudo preparar el visor: {e}")),
+            Err(e) => {
+                self.show_home();
+                return self.tell_error(format!("No se pudo preparar la imagen del celular: {e}"));
+            }
         };
-        // Mientras la ventana se crea, el celular ya se está conectando.
+        // Mientras la ventana cambia, o se crea, el celular ya se está conectando.
         self.call_phone(id);
         self.viewers += 1;
-        let label = format!("{VIEWER}{}", self.viewers);
-        let shape = self.shapes.get(&id).copied().unwrap_or(USUAL_SHAPE);
-        let opened = self.screen.open_viewer(&label, &name, shape);
         self.viewer = Some(Viewer {
             id,
-            label,
-            name,
+            number: self.viewers,
+            name: name.clone(),
             url: Some(url),
             stream: None,
             fresh: false,
             ended: false,
             asleep: false,
             told: None,
+            listening: false,
+            saved: None,
         });
-        if let Err(e) = opened {
-            log::error!("no se pudo abrir el visor: {e}");
-            self.forget_viewer();
-            return self.tell_error("No se pudo abrir la ventana del celular.".into());
+        let shape = self.shapes.get(&id).copied().unwrap_or(USUAL_SHAPE);
+        match self.screen.show_phone(&name, shape, self.calm()) {
+            Ok(room) => self.tell_viewing(room),
+            Err(e) => {
+                log::error!("no se pudo abrir la ventana: {e}");
+                self.forget_viewer();
+            }
         }
         self.tell_device();
+    }
+
+    /// Alguien está mirando este PC: cada animación sería video que enviarle.
+    fn calm(&self) -> bool {
+        self.model.state.iter().flat_map(|state| &state.devices).any(|device| device.viewing_pc)
+    }
+
+    fn show_home(&mut self) {
+        let room = self.screen.show_home(self.calm());
+        self.tell_viewing(room);
     }
 
     fn call_phone(&self, id: DeviceId) {
@@ -818,6 +902,8 @@ impl<S: Screen> Desk<S> {
             max_width: side,
             max_height: side,
             max_fps: fps,
+            // La primera vez la página aún no ha dicho si lo quiere: lo pide al abrirse.
+            audio: self.viewer.as_ref().is_some_and(|v| v.listening),
             ..ViewRequest::new(StreamKind::PhoneScreen)
         };
         self.link.send(UiRequest::OpenPhone { id, view });
@@ -825,11 +911,13 @@ impl<S: Screen> Desk<S> {
 
     fn open_channel(&self, id: DeviceId) -> std::io::Result<String> {
         let (link, app) = (self.link.clone(), self.app.clone());
+        let sound = (self.outside.sound)()?;
         let channel = ViewerChannel::open(ORIGINS, move |event| {
             let request = match event {
                 ChannelEvent::Said(FromViewer::Input { events }) => UiRequest::PhoneInput { id, events },
                 ChannelEvent::Said(FromViewer::Move { touches }) => UiRequest::PhoneTouchMove { id, touches },
                 ChannelEvent::Said(message) => return app.push(Job::ViewerSaid(message)),
+                ChannelEvent::Picture(png) => return app.push(Job::Picture(png)),
                 ChannelEvent::NeedsKeyframe => UiRequest::PhoneNeedsKeyframe { id },
                 ChannelEvent::Report(report) => UiRequest::PhoneReport { id, report },
                 ChannelEvent::Gone => UiRequest::PhoneInput { id, events: vec![InputEvent::ReleaseAll] },
@@ -837,22 +925,23 @@ impl<S: Screen> Desk<S> {
             link.send(request);
         })?;
         let url = channel.url().to_owned();
-        *self.frames.lock() = Some((id, channel));
+        *self.outlet.lock() = Some(Outputs { id, channel, sound });
         Ok(url)
     }
 
     /// La primera vez entrega el canal que ya espera. Si la página lo perdió, abre otro.
-    fn viewer_url(&mut self, label: &str, reply: Sender<String>) {
-        let Some(viewer) = self.viewer.as_mut().filter(|v| v.label == label) else { return };
+    fn viewer_url(&mut self, number: u32, reply: Sender<String>) {
+        let Some(viewer) = self.viewer.as_mut().filter(|v| v.number == number) else { return };
         if let Some(url) = viewer.url.take() {
             let _ = reply.send(url);
             return;
         }
-        viewer.told = None;
+        // La página empieza de cero: hay que volver a contárselo todo, también si se oye.
+        (viewer.told, viewer.listening) = (None, false);
         let (id, stream) = (viewer.id, viewer.stream);
         match self.open_channel(id) {
             Ok(url) => drop(reply.send(url)),
-            Err(e) => return log::error!("no se pudo reabrir el canal del visor: {e}"),
+            Err(e) => return log::error!("no se pudo reabrir el canal de la página: {e}"),
         }
         self.tell_device();
         if let Some((width, height)) = stream {
@@ -862,26 +951,26 @@ impl<S: Screen> Desk<S> {
         }
     }
 
-    /// Nadie lo mira hace rato: que el celular pueda apagar la pantalla.
+    /// Nadie lo mira hace rato: que el celular pueda apagar la pantalla. Si está sonando algo es que lo oyen, y dejarlo
+    /// ahora haría que siguiera sonando en el celular.
     fn rest_phone(&mut self) {
+        if self.outlet.lock().as_ref().is_some_and(|to| to.sound.heard_within(NAP)) {
+            self.nap = after(NAP);
+            return;
+        }
         if let Some(viewer) = self.viewer.as_mut().filter(|v| !v.ended) {
             viewer.asleep = true;
             self.link.send(UiRequest::ClosePhone { id: viewer.id });
         }
     }
 
-    /// Dejó de estar minimizado.
-    fn viewer_back(&mut self) {
+    /// La ventana dejó de estar minimizada: la persona ya está esperando la imagen.
+    fn wake_phone(&mut self) {
         self.nap = never();
         let Some(viewer) = &mut self.viewer else { return };
-        let (id, stream) = (viewer.id, viewer.stream);
-        // Antes que nada: la persona ya está esperando la imagen.
+        let id = viewer.id;
         if std::mem::take(&mut viewer.asleep) && !viewer.ended {
             self.call_phone(id);
-        }
-        // Pudo girar mientras tanto.
-        if let Some(shape) = stream {
-            self.screen.reshape_viewer(shape);
         }
     }
 
@@ -892,24 +981,71 @@ impl<S: Screen> Desk<S> {
                 self.viewer.iter_mut().for_each(|v| v.ended = false);
                 self.call_phone(id);
             }
-            FromViewer::SendFiles => self.choose_files(id, true),
-            FromViewer::CancelFile { transfer } => _ = self.ask(UiRequest::CancelFile { transfer }),
-            FromViewer::Close => self.close_viewer(),
+            FromViewer::Sound { volume } => self.set_sound(id, volume),
+            FromViewer::ShowSaved => self.show_saved(),
             // Lo demás no pasa por aquí.
             _ => {}
         }
     }
 
+    /// El volumen es solo de aquí. El celular solo se entera de que se le quiere oír, y mientras tanto se calla.
+    fn set_sound(&mut self, id: DeviceId, volume: u8) {
+        if let Some(to) = &*self.outlet.lock() {
+            to.sound.set(volume);
+        }
+        let first = self.viewer.as_mut().is_some_and(|v| !std::mem::replace(&mut v.listening, true));
+        if first {
+            self.link.send(UiRequest::PhoneSound { id, enabled: true });
+        }
+    }
+
+    /// En su propio hilo: Imágenes puede estar en una unidad de red apagada.
+    fn save_picture(&self, png: Vec<u8>) {
+        let Some(viewer) = &self.viewer else { return };
+        let (app, folder) = (self.app.clone(), self.outside.pictures);
+        let (number, name) = (viewer.number, viewer.name.clone());
+        thread::spawn(move || {
+            let saved = folder().and_then(|folder| picture::save(&folder, &name, &png));
+            if let Err(e) = &saved {
+                log::warn!("no se pudo guardar la captura: {e}");
+            }
+            app.push(Job::PictureSaved(number, saved.ok()));
+        });
+    }
+
+    fn picture_saved(&mut self, number: u32, path: Option<PathBuf>) {
+        let Some(viewer) = self.viewer.as_mut().filter(|v| v.number == number) else { return };
+        let Some(path) = path else {
+            let text =
+                "No se pudo guardar la captura en Imágenes. Revisa que quede espacio en el disco y que \
+                        Windows deje a Slipcast escribir en esa carpeta.";
+            return self.tell_error(text.into());
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        viewer.saved = Some(path);
+        self.tell_viewer(ToViewer::Saved { name });
+    }
+
+    fn show_saved(&mut self) {
+        let Some(path) = self.viewer.as_ref().and_then(|v| v.saved.clone()) else { return };
+        if let Err(e) = self.screen.show_file(&path) {
+            log::warn!("no se pudo enseñar la captura: {e}");
+            let text = "No se pudo abrir la carpeta de la captura. Búscala en Imágenes, dentro de Slipcast.";
+            self.tell_error(text.into());
+        }
+    }
+
     fn close_viewer(&mut self) {
         if self.viewer.is_some() {
-            self.screen.close_viewer();
             self.forget_viewer();
+            self.show_home();
         }
     }
 
     fn forget_viewer(&mut self) {
         self.nap = never();
-        *self.frames.lock() = None;
+        // Con él se calla lo que sonara.
+        *self.outlet.lock() = None;
         if let Some(viewer) = self.viewer.take() {
             // El servicio suelta lo que siguiera pulsado en el celular.
             self.link.send(UiRequest::ClosePhone { id: viewer.id });
@@ -918,9 +1054,9 @@ impl<S: Screen> Desk<S> {
 
     // --- Archivos ---
 
-    fn choose_files(&mut self, id: DeviceId, over_viewer: bool) {
+    fn choose_files(&mut self, id: DeviceId) {
         if let Some(name) = self.model.device(id).map(|d| d.name.clone()) {
-            self.screen.choose_files(id, &name, over_viewer);
+            self.screen.choose_files(id, &name);
         }
     }
 
@@ -998,7 +1134,7 @@ impl<S: Screen> Desk<S> {
     }
 }
 
-// --- Lo que pueden llamar las páginas; quién, lo dice capabilities/ ---
+// --- Lo que puede llamar la página; lo dice capabilities/ ---
 
 #[tauri::command]
 pub fn connect(app: State<'_, App>, events: Channel<AppEvent>) {
@@ -1010,12 +1146,12 @@ pub fn request(app: State<'_, App>, request: AppRequest) {
     app.push(Job::Request(request));
 }
 
-/// Dirección del canal del visor que pregunta. Espera fuera del hilo principal.
+/// Dirección del canal del celular que se ve, si sigue siendo el de esa vez. Espera fuera del hilo principal.
 #[tauri::command(async)]
-pub fn viewer_channel<R: Runtime>(app: State<'_, App>, window: WebviewWindow<R>) -> Result<String, String> {
+pub fn viewer_channel(app: State<'_, App>, number: u32) -> Result<String, String> {
     let (reply, url) = bounded(1);
-    app.push(Job::ViewerUrl(window.label().to_owned(), reply));
-    url.recv_timeout(Duration::from_secs(10)).map_err(|_| "el visor ya no está abierto".into())
+    app.push(Job::ViewerUrl(number, reply));
+    url.recv_timeout(Duration::from_secs(10)).map_err(|_| "ese celular ya no se ve".into())
 }
 
 pub fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
@@ -1025,19 +1161,24 @@ pub fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::picture::tests::{some_folder, PNG};
     use crate::pipe::{tests::test_name, Pipe};
+    use crate::speaker::Volume;
     use crossbeam_channel::RecvTimeoutError;
-    use mirror_proto::ipc::{DeviceView, Outdated, PathKind, Settings, UiState, VideoPacket, WakeStatus};
-    use mirror_proto::session::{Codec, PhoneState, StreamEndReason, StreamInfo};
+    use mirror_proto::ipc::{
+        AudioPacket, DeviceView, Outdated, PathKind, Settings, UiState, VideoPacket, WakeStatus,
+    };
+    use mirror_proto::session::{Codec, PhoneSound, PhoneState, StreamEndReason, StreamInfo};
     use mirror_proto::signal::PowerAction;
     use mirror_proto::DeviceKind;
+    use mirror_sound::playout::{Playout, Speaker};
     use serde_json::{json, Value};
     use std::net::TcpStream;
     use std::sync::atomic::AtomicU32;
     use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
     use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
     use tauri::webview::InvokeRequest;
-    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
     use tungstenite::client::IntoClientRequest;
     use tungstenite::stream::MaybeTlsStream;
     use tungstenite::{Message, WebSocket};
@@ -1045,6 +1186,9 @@ mod tests {
     const PATIENCE: Duration = Duration::from_secs(10);
     const PHONE: DeviceId = DeviceId([1; 16]);
     const TABLET: DeviceId = DeviceId([2; 16]);
+    /// Lo que mide la ventana de mentira con un celular y en el inicio.
+    const TALL: Room = (430, 860);
+    const WIDE: Room = (880, 580);
 
     // --- Una app entera entre un servicio y una pantalla de mentira ---
 
@@ -1082,21 +1226,21 @@ mod tests {
         fn keep_main_on_top(&mut self, on: bool) {
             self.note(format!("encima: {on}"));
         }
-        fn open_viewer(&mut self, label: &str, name: &str, shape: Shape) -> anyhow::Result<()> {
-            self.note(format!("abre {label} de {name}, {}x{}", shape.0, shape.1));
-            Ok(())
+        fn show_phone(&mut self, name: &str, shape: Shape, calm: bool) -> anyhow::Result<Option<Room>> {
+            self.note(format!("enseña {name}, {}x{}", shape.0, shape.1));
+            Ok((!calm).then_some(TALL))
         }
-        fn focus_viewer(&mut self) {
-            self.note("visor al frente".into());
+        fn reshape(&mut self, shape: Shape, _: bool) -> Option<Room> {
+            self.note(format!("forma de {}x{}", shape.0, shape.1));
+            None
         }
-        fn reshape_viewer(&mut self, shape: Shape) {
-            self.note(format!("visor de {}x{}", shape.0, shape.1));
+        fn show_home(&mut self, calm: bool) -> Option<Room> {
+            self.note("vuelve el inicio".into());
+            (!calm).then_some(WIDE)
         }
-        fn close_viewer(&mut self) {
-            self.note("cierra el visor".into());
-        }
-        fn choose_files(&mut self, _: DeviceId, name: &str, over_viewer: bool) {
-            self.note(format!("elegir para {name}, sobre el visor: {over_viewer}"));
+        fn settle(&mut self, _: Settled) {}
+        fn choose_files(&mut self, _: DeviceId, name: &str) {
+            self.note(format!("elegir para {name}"));
         }
         fn choose_report(&mut self) {
             self.note("elegir dónde guardar el informe".into());
@@ -1109,10 +1253,44 @@ mod tests {
             self.note(format!("abre {}", path.display()));
             Ok(())
         }
+        fn show_file(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+            path.metadata()?;
+            self.note(format!("enseña {}", path.display()));
+            Ok(())
+        }
         fn wanted(&self) -> (u16, u8) {
             (1560, 120)
         }
-        fn remember(&mut self) {}
+        fn main_closed(&mut self) {
+            self.note("ventana cerrada".into());
+        }
+        fn remember(&mut self) {
+            self.note("guarda su sitio".into());
+        }
+    }
+
+    /// Un altavoz que no suena: cuenta lo que hace, para la prueba que lo use.
+    struct FakeSpeaker(Arc<Volume>);
+
+    static SPEAKER: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    impl Speaker for FakeSpeaker {
+        fn start(&mut self, _: Arc<Mutex<Playout>>) -> anyhow::Result<()> {
+            SPEAKER.lock().push(format!("suena a {}", self.0.get()));
+            Ok(())
+        }
+        fn stop(&mut self) {
+            SPEAKER.lock().push("se calla".into());
+        }
+    }
+
+    impl Outside {
+        const FAKE: Self = Self {
+            prepare: cable::run,
+            plugged: || false,
+            sound: || Sound::through(|_, volume| FakeSpeaker(volume)),
+            pictures: || Err(std::io::ErrorKind::StorageFull.into()),
+        };
     }
 
     struct Bench {
@@ -1149,7 +1327,7 @@ mod tests {
         }
 
         fn preparing(prepare: fn(&CableContext)) -> Self {
-            Self::with(Outside { prepare, plugged: || false })
+            Self::with(Outside { prepare, ..Outside::FAKE })
         }
 
         fn with(outside: Outside) -> Self {
@@ -1188,7 +1366,14 @@ mod tests {
             self.screen.recv_timeout(PATIENCE).expect("no pasó nada en pantalla")
         }
 
+        /// La página recién abierta. Lo primero que oye es si se ve algún celular.
         fn page(&self) -> Receiver<AppEvent> {
+            let page = self.any_page();
+            assert_eq!(heard(&page), AppEvent::Viewing { phone: None, room: None });
+            page
+        }
+
+        fn any_page(&self) -> Receiver<AppEvent> {
             let (tx, page) = unbounded();
             self.app.push(Job::Page(Channel::new(move |body| {
                 let InvokeResponseBody::Json(text) = body else { panic!("se esperaba JSON") };
@@ -1206,10 +1391,10 @@ mod tests {
             assert!(self.subscribed());
         }
 
-        fn viewer_url(&self, label: &str) -> String {
+        fn viewer_url(&self, number: u32) -> String {
             let (reply, url) = unbounded();
-            self.app.push(Job::ViewerUrl(label.into(), reply));
-            url.recv_timeout(PATIENCE).expect("el visor no recibió su dirección")
+            self.app.push(Job::ViewerUrl(number, reply));
+            url.recv_timeout(PATIENCE).expect("la página no recibió la dirección del canal")
         }
     }
 
@@ -1300,7 +1485,7 @@ mod tests {
             (id, view.stream, view.max_width, view.max_height, view.max_fps),
             (PHONE, StreamKind::PhoneScreen, 1560, 1560, 120)
         );
-        assert_eq!(bench.shown(), "abre viewer-1 de moto g60, 1080x2400");
+        assert_eq!(bench.shown(), "enseña moto g60, 1080x2400");
     }
 
     #[test]
@@ -1309,11 +1494,11 @@ mod tests {
         open_phone(&bench);
         // La imagen puede llegar antes que la página: la espera.
         bench.tell(stream(PHONE, 720, 1640));
-        assert_eq!(bench.shown(), "visor de 720x1640");
+        assert_eq!(bench.shown(), "forma de 720x1640");
         bench.tell(frame(PHONE, 0, true));
         bench.tell(frame(PHONE, 1, false));
 
-        let mut page = connect_viewer(&bench.viewer_url("viewer-1"));
+        let mut page = connect_viewer(&bench.viewer_url(1));
         assert_eq!(
             read(&mut page),
             ToViewer::Device { name: "moto g60".into(), phone: None, link: ViewerLink::Live }
@@ -1334,57 +1519,178 @@ mod tests {
         }
 
         bench.tell(stream(PHONE, 1640, 720));
-        assert_eq!(bench.shown(), "visor de 1640x720", "gira con el celular");
+        assert_eq!(bench.shown(), "forma de 1640x720", "gira con el celular");
         assert_eq!(read(&mut page), ToViewer::Stream { width: 1640, height: 720 });
         bench.tell(UiEvent::PhoneEnded { id: PHONE, reason: StreamEndReason::StoppedLocally });
         assert_eq!(read(&mut page), ToViewer::Ended { reason: StreamEndReason::StoppedLocally });
 
         say(&mut page, &FromViewer::Retry);
         assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: PHONE, .. }));
-        say(&mut page, &FromViewer::SendFiles);
-        assert_eq!(bench.shown(), "elegir para moto g60, sobre el visor: true");
-        say(&mut page, &FromViewer::Close);
-        assert_eq!(bench.shown(), "cierra el visor");
+        bench.app.push(Job::Request(AppRequest::ClosePhone { id: PHONE }));
         assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
+        assert_eq!(bench.shown(), "vuelve el inicio");
     }
 
+    fn seen(number: u32, id: DeviceId, name: &str, room: Option<Room>) -> AppEvent {
+        AppEvent::Viewing { phone: Some(Viewing { number, id, name: name.into() }), room }
+    }
+
+    /// Qué se ve lo dice la app, también a una página que se vuelve a abrir.
     #[test]
-    fn cerrar_la_ventana_del_visor_deja_de_pedir_el_video() {
+    fn la_pagina_sabe_en_cada_momento_que_celular_se_ve() {
+        let bench = Bench::new();
+        let page = greeted(&bench);
+        let viewing = |page: &Receiver<AppEvent>| loop {
+            match heard(page) {
+                event @ AppEvent::Viewing { .. } => return event,
+                _ => continue,
+            }
+        };
+        open_phone(&bench);
+        assert_eq!(viewing(&page), seen(1, PHONE, "moto g60", Some(TALL)));
+        assert_eq!(heard(&bench.any_page()), seen(1, PHONE, "moto g60", None), "ya tiene su forma");
+
+        let page = bench.any_page();
+        viewing(&page);
+        // Pedirlo otra vez no empieza de nuevo.
+        bench.app.push(Job::Request(AppRequest::OpenPhone { id: PHONE }));
+        bench.app.push(Job::Request(AppRequest::OpenPhone { id: TABLET }));
+        assert_eq!(
+            viewing(&page),
+            seen(2, TABLET, "tableta", Some(TALL)),
+            "de uno a otro sin pasar por el inicio"
+        );
+        bench.app.push(Job::Request(AppRequest::ClosePhone { id: TABLET }));
+        assert_eq!(viewing(&page), AppEvent::Viewing { phone: None, room: Some(WIDE) });
+
+        // Con alguien mirando este PC no hay animación que valga.
+        let using = DeviceView { viewing_pc: true, ..device(TABLET, "tableta") };
+        bench.tell(state(vec![device(PHONE, "moto g60"), using]));
+        while !matches!(heard(&page), AppEvent::Snapshot { state: Some(s), .. } if s.devices[1].viewing_pc) {}
+        bench.app.push(Job::Request(AppRequest::OpenPhone { id: PHONE }));
+        assert_eq!(viewing(&page), seen(3, PHONE, "moto g60", None));
+        bench.app.push(Job::Request(AppRequest::ClosePhone { id: PHONE }));
+        assert_eq!(viewing(&page), AppEvent::Viewing { phone: None, room: None });
+    }
+
+    /// El canal es de una sola vez: la página de antes no se queda con el del siguiente.
+    #[test]
+    fn cada_vez_tiene_su_canal() {
         let bench = Bench::new();
         open_phone(&bench);
-        bench.app.push(Job::ViewerClosed("viewer-0".into()));
-        bench.app.push(Job::ViewerClosed("viewer-1".into()));
-        assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE }, "una sola vez, y no por el de antes");
-        bench.app.push(Job::Request(AppRequest::Diagnostics));
-        assert_eq!(bench.asked(), UiRequest::Diagnostics);
+        let first = bench.viewer_url(1);
+        bench.app.push(Job::Request(AppRequest::ClosePhone { id: PHONE }));
+        bench.app.push(Job::Request(AppRequest::OpenPhone { id: PHONE }));
+        let (reply, late) = unbounded();
+        bench.app.push(Job::ViewerUrl(1, reply));
+        assert!(late.recv_timeout(PATIENCE).is_err(), "esa ya terminó");
+        let second = bench.viewer_url(2);
+        assert_ne!(first, second);
+        assert!(matches!(read(&mut connect_viewer(&second)), ToViewer::Device { .. }));
+    }
+
+    /// Unir otro, o prepararlo, se hace en el inicio.
+    #[test]
+    fn para_unir_otro_se_deja_antes_el_que_se_ve() {
+        let bench = Bench::new();
+        let page = greeted(&bench);
+        open_phone(&bench);
+        bench.app.push(Job::OpenPairing);
+        assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
+        assert_eq!((bench.shown(), bench.shown()), ("vuelve el inicio".into(), "abre la ventana".into()));
+        let after = page.iter().skip_while(|e| !matches!(e, AppEvent::Viewing { phone: None, .. })).nth(1);
+        assert_eq!(after, Some(AppEvent::ShowPairing), "primero se vuelve");
+    }
+
+    /// Se puede pedir desde la bandeja en cualquier momento, y ahora es la misma ventana.
+    #[test]
+    fn ver_un_celular_no_deja_a_medias_el_que_se_esta_uniendo() {
+        fn until_left(context: &CableContext) {
+            while !context.cancelled() {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let bench = Bench::preparing(until_left);
+        bench.tell(state(vec![device(PHONE, "moto g60")]));
+        assert_eq!(bench.shown(), "bandeja: Este PC está disponible");
+        for (start, leave, asks) in [
+            (AppRequest::PrepareByCable, AppRequest::CancelCable, false),
+            (AppRequest::BeginPairing, AppRequest::CancelPairing, true),
+        ] {
+            bench.app.push(Job::Request(start));
+            if asks {
+                assert_eq!(bench.asked(), UiRequest::BeginPairing { cable: false });
+            }
+            bench.app.push(Job::Request(AppRequest::OpenPhone { id: PHONE }));
+            assert_eq!(bench.shown(), "abre la ventana");
+            settle(&bench);
+            bench.app.push(Job::Request(leave));
+            if asks {
+                assert_eq!(bench.asked(), UiRequest::CancelPairing);
+            }
+            bench.app.push(Job::Request(AppRequest::OpenPhone { id: PHONE }));
+            assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: PHONE, .. }), "ya sí");
+            assert_eq!(bench.shown(), "enseña moto g60, 1080x2400");
+            bench.app.push(Job::Request(AppRequest::ClosePhone { id: PHONE }));
+            assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
+            assert_eq!(bench.shown(), "vuelve el inicio");
+        }
     }
 
     #[test]
-    fn pedir_el_mismo_trae_el_visor_y_pedir_otro_lo_cambia() {
+    fn la_cuenta_atras_no_corta_el_celular_que_se_ve() {
+        let bench = Bench::new();
+        let mut page = view_phone(&bench);
+        bench.tell(UiEvent::PowerCountdown { action: PowerAction::Shutdown, seconds: 10, firmware: false });
+        while bench.shown() != "encima: true" {}
+        assert_eq!(bench.shown(), "abre la ventana");
+        say(&mut page, &FromViewer::Retry);
+        assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: PHONE, .. }), "sigue ahí");
+    }
+
+    #[test]
+    fn al_salir_se_guarda_el_sitio_de_la_ventana() {
+        let bench = Bench::new();
+        bench.app.leave();
+        assert_eq!(bench.shown(), "guarda su sitio");
+    }
+
+    #[test]
+    fn cerrar_la_ventana_deja_de_pedir_el_video() {
+        let bench = Bench::new();
+        open_phone(&bench);
+        bench.app.push(Job::MainClosed);
+        assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
+        assert_eq!(bench.shown(), "ventana cerrada");
+        settle(&bench);
+        // Quien la abre otra vez se encuentra el inicio.
+        greeted(&bench);
+    }
+
+    #[test]
+    fn pedir_el_mismo_trae_la_ventana_y_pedir_otro_lo_cambia() {
         let bench = Bench::new();
         open_phone(&bench);
         bench.app.push(Job::Request(AppRequest::OpenPhone { id: PHONE }));
-        assert_eq!(bench.shown(), "visor al frente");
+        assert_eq!(bench.shown(), "abre la ventana");
         bench.app.push(Job::Request(AppRequest::OpenPhone { id: TABLET }));
-        assert_eq!(bench.shown(), "cierra el visor");
         assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
         assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: TABLET, .. }));
-        assert_eq!(bench.shown(), "abre viewer-2 de tableta, 1080x2400");
-        // «Desconectar» en la ventana principal cierra también el visor.
+        assert_eq!(bench.shown(), "enseña tableta, 1080x2400");
         bench.app.push(Job::Request(AppRequest::ClosePhone { id: TABLET }));
-        assert_eq!(bench.shown(), "cierra el visor");
+        assert_eq!(bench.shown(), "vuelve el inicio");
         assert_eq!(bench.asked(), UiRequest::ClosePhone { id: TABLET });
     }
 
-    /// Si no, el visor pediría reintentarlo con un celular que ya no puede contestar.
+    /// Si no, se ofrecería reintentarlo con un celular que ya no puede contestar.
     #[test]
-    fn al_olvidar_un_celular_se_cierra_su_visor() {
+    fn al_olvidar_el_celular_que_se_ve_se_vuelve_al_inicio() {
         let bench = Bench::new();
         open_phone(&bench);
         bench.tell(UiEvent::PhoneEnded { id: PHONE, reason: StreamEndReason::Failed });
         bench.tell(state(vec![device(TABLET, "tableta")]));
         assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
-        assert_eq!(bench.shown(), "cierra el visor");
+        assert_eq!(bench.shown(), "vuelve el inicio");
     }
 
     #[test]
@@ -1392,10 +1698,10 @@ mod tests {
         let bench = Bench::new();
         open_phone(&bench);
         bench.tell(stream(PHONE, 720, 1640));
-        assert_eq!(bench.shown(), "visor de 720x1640");
-        let first = bench.viewer_url("viewer-1");
+        assert_eq!(bench.shown(), "forma de 720x1640");
+        let first = bench.viewer_url(1);
         drop(connect_viewer(&first));
-        let second = bench.viewer_url("viewer-1");
+        let second = bench.viewer_url(1);
         assert_ne!(first, second);
         let mut page = connect_viewer(&second);
         assert!(matches!(read(&mut page), ToViewer::Device { .. }));
@@ -1412,12 +1718,88 @@ mod tests {
     fn view_phone(bench: &Bench) -> Page {
         open_phone(bench);
         bench.tell(stream(PHONE, 720, 1640));
-        assert_eq!(bench.shown(), "visor de 720x1640");
+        assert_eq!(bench.shown(), "forma de 720x1640");
         bench.tell(state(vec![viewed()]));
-        let mut page = connect_viewer(&bench.viewer_url("viewer-1"));
+        let mut page = connect_viewer(&bench.viewer_url(1));
         assert!(matches!(read(&mut page), ToViewer::Device { link: ViewerLink::Live, .. }));
         assert!(matches!(read(&mut page), ToViewer::Stream { .. }));
         page
+    }
+
+    /// La única prueba en la que llega sonido.
+    #[test]
+    fn el_celular_se_oye_si_la_pagina_quiere_y_se_calla_al_cerrar() {
+        let bench = Bench::new();
+        let mut page = view_phone(&bench);
+        let heard = |expected: &[&str]| {
+            let limit = Instant::now() + PATIENCE;
+            while *SPEAKER.lock() != expected {
+                assert!(Instant::now() < limit, "se esperaba {expected:?} y fue {:?}", *SPEAKER.lock());
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let sound = |volume| FromViewer::Sound { volume };
+        let packet = |id, seq| {
+            let packet = AudioPacket { seq, capture_us: 0, data: vec![0xFC] };
+            bench.tell(UiEvent::PhoneAudio { id, packet });
+        };
+        say(&mut page, &sound(50));
+        assert_eq!(bench.asked(), UiRequest::PhoneSound { id: PHONE, enabled: true });
+        bench.tell(UiEvent::PhoneSound { id: TABLET, state: PhoneSound::Unavailable });
+        bench.tell(UiEvent::PhoneSound { id: PHONE, state: PhoneSound::On });
+        assert_eq!(read(&mut page), ToViewer::Sound { state: PhoneSound::On }, "lo del otro no le toca");
+        packet(TABLET, 0);
+        packet(PHONE, 0);
+        heard(&["suena a 0.25"]);
+
+        // Cambiar el volumen no es asunto del celular, tampoco silenciarlo. Al volver a llamarlo ya se le pide con sonido.
+        say(&mut page, &sound(0));
+        say(&mut page, &FromViewer::Retry);
+        assert!(matches!(bench.asked(), UiRequest::OpenPhone { view, .. } if view.audio));
+
+        // Minimizado, mientras suene algo no se corta.
+        bench.app.push(Job::Minimized(true));
+        for seq in 1..6 {
+            thread::sleep(NAP / 4);
+            packet(PHONE, seq);
+        }
+        assert!(bench.asked.try_recv().is_err(), "lo están oyendo");
+        assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE }, "ya no suena nada");
+        bench.app.push(Job::Request(AppRequest::ClosePhone { id: PHONE }));
+        heard(&["suena a 0.25", "se calla"]);
+    }
+
+    #[test]
+    fn las_capturas_se_guardan_y_se_enseñan() {
+        static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+        *FOLDER.lock() = Some(some_folder());
+        let pictures = || Ok(FOLDER.lock().clone().unwrap());
+        let bench = Bench::with(Outside { pictures, ..Outside::FAKE });
+        let mut page = view_phone(&bench);
+        say(&mut page, &FromViewer::ShowSaved);
+        page.send(Message::binary(PNG)).unwrap();
+        let ToViewer::Saved { name } = read(&mut page) else { panic!("no se guardó") };
+        assert!(name.starts_with("moto g60 20") && name.ends_with(".png"), "{name}");
+        let folder = pictures().unwrap();
+        let path = folder.join(&name);
+        assert_eq!(std::fs::read(&path).unwrap(), PNG);
+        say(&mut page, &FromViewer::ShowSaved);
+        assert_eq!(bench.shown(), "bandeja: Este PC está disponible");
+        assert_eq!(bench.shown(), format!("enseña {}", path.display()), "sin ninguna no abre nada");
+
+        std::fs::remove_dir_all(folder).unwrap();
+        let window = bench.any_page();
+        say(&mut page, &FromViewer::ShowSaved);
+        while !matches!(heard(&window), AppEvent::Error { text } if text.contains("Búscala")) {}
+    }
+
+    #[test]
+    fn si_la_captura_no_se_puede_guardar_dice_que_hacer() {
+        let bench = Bench::new();
+        let mut page = view_phone(&bench);
+        let window = bench.any_page();
+        page.send(Message::binary(PNG)).unwrap();
+        while !matches!(heard(&window), AppEvent::Error { text } if text.contains("espacio en el disco")) {}
     }
 
     #[test]
@@ -1448,7 +1830,7 @@ mod tests {
     fn minimizado_un_rato_el_celular_descansa_y_al_volver_se_le_llama_solo() {
         let mut bench = Bench::new();
         let mut page = view_phone(&bench);
-        bench.app.push(Job::ViewerMinimized(true));
+        bench.app.push(Job::Minimized(true));
         bench.app.push(Job::Request(AppRequest::Diagnostics));
         assert_eq!(bench.asked(), UiRequest::Diagnostics, "no lo suelta enseguida");
         assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
@@ -1462,16 +1844,15 @@ mod tests {
         assert_eq!(bench.shown(), "bandeja: Este PC está disponible");
         assert!(bench.asked.try_recv().is_err());
 
-        bench.app.push(Job::ViewerMinimized(false));
+        bench.app.push(Job::Minimized(false));
         assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: PHONE, .. }));
-        assert_eq!(bench.shown(), "visor de 720x1640", "pudo girar mientras tanto");
     }
 
     #[test]
-    fn minimizar_el_visor_no_corta_nada_mas() {
+    fn minimizar_la_ventana_no_corta_nada_mas() {
         let bench = Bench::new();
         open_phone(&bench);
-        let minimize = |on| bench.app.push(Job::ViewerMinimized(on));
+        let minimize = |on| bench.app.push(Job::Minimized(on));
         let quiet = |why| assert!(bench.asked.recv_timeout(NAP * 3 / 2).is_err(), "{why}");
         minimize(true);
         minimize(false);
@@ -1487,7 +1868,7 @@ mod tests {
         minimize(true);
         assert_eq!(bench.asked(), UiRequest::ClosePhone { id: TABLET });
         bench.tell(UiEvent::PhoneEnded { id: TABLET, reason: StreamEndReason::StoppedLocally });
-        let mut page = connect_viewer(&bench.viewer_url("viewer-2"));
+        let mut page = connect_viewer(&bench.viewer_url(2));
         while !matches!(read(&mut page), ToViewer::Ended { .. }) {}
         minimize(false);
         quiet("lo cortó el celular");
@@ -1511,7 +1892,7 @@ mod tests {
     fn si_el_servicio_se_reinicia_se_vuelve_a_pedir_el_celular() {
         let mut bench = Bench::new();
         open_phone(&bench);
-        let mut page = connect_viewer(&bench.viewer_url("viewer-1"));
+        let mut page = connect_viewer(&bench.viewer_url(1));
         assert!(matches!(read(&mut page), ToViewer::Device { link: ViewerLink::Live, .. }));
 
         bench.service.hang_up();
@@ -1530,27 +1911,14 @@ mod tests {
         let mut bench = Bench::new();
         open_phone(&bench);
         bench.tell(UiEvent::PhoneEnded { id: PHONE, reason: StreamEndReason::StoppedLocally });
-        let mut page = connect_viewer(&bench.viewer_url("viewer-1"));
+        let mut page = connect_viewer(&bench.viewer_url(1));
         while !matches!(read(&mut page), ToViewer::Ended { .. }) {}
         bench.restart_service();
-        say(&mut page, &FromViewer::SendFiles);
-        while bench.shown() != "elegir para moto g60, sobre el visor: true" {}
+        bench.app.push(Job::Request(AppRequest::SendFiles { id: PHONE }));
+        while bench.shown() != "elegir para moto g60" {}
         assert!(bench.asked.try_recv().is_err(), "llamó al celular sin que nadie lo pidiera");
         say(&mut page, &FromViewer::Retry);
         assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: PHONE, .. }));
-    }
-
-    #[test]
-    fn el_visor_solo_cuenta_los_archivos_de_su_celular() {
-        let bench = Bench::new();
-        open_phone(&bench);
-        let mut page = connect_viewer(&bench.viewer_url("viewer-1"));
-        assert!(matches!(read(&mut page), ToViewer::Device { .. }));
-        for (transfer, id) in [(1, TABLET), (2, PHONE)] {
-            let name = "a.jpg".into();
-            bench.tell(UiEvent::FileProgress { transfer, id, name, sent: 1, size: 9, failed: false });
-        }
-        assert!(matches!(read(&mut page), ToViewer::File(f) if f.transfer == 2));
     }
 
     #[test]
@@ -1887,7 +2255,7 @@ mod tests {
             LOOKS.fetch_add(1, Ordering::Relaxed);
             PLUGGED.load(Ordering::Relaxed)
         };
-        let bench = Bench::with(Outside { prepare: |_| {}, plugged });
+        let bench = Bench::with(Outside { prepare: |_| {}, plugged, ..Outside::FAKE });
         let page = greeted(&bench);
         settle(&bench);
         assert_eq!(LOOKS.load(Ordering::Relaxed), 0, "nadie lo necesita todavía");
@@ -2036,6 +2404,7 @@ mod tests {
             let _ = tx.send(serde_json::from_str::<AppEvent>(&text).unwrap());
             Ok(())
         })));
+        assert!(matches!(page.recv_timeout(PATIENCE).unwrap(), AppEvent::Viewing { phone: None, .. }));
         assert!(matches!(
             page.recv_timeout(PATIENCE).unwrap(),
             AppEvent::Snapshot { service: ServiceStatus::Connecting, .. }
@@ -2119,6 +2488,21 @@ mod tests {
         known(true);
         assert_eq!(bench.asked(), UiRequest::Update(UpdateOrder::Told));
         quiet("la ventana está delante");
+    }
+
+    /// Entonces la ventana está delante, pero enseña el celular y no lo que pasa con las versiones.
+    #[test]
+    fn con_un_celular_a_la_vista_lo_de_la_version_nueva_se_avisa() {
+        for (step, notice) in [
+            (UpdateStep::Available, "aviso: hay una versión nueva"),
+            (UpdateStep::RolledBack, "aviso: la 0.5.0 no funcionó y sigue la 0.4.0"),
+        ] {
+            let bench = Bench::new();
+            open_phone(&bench);
+            bench.watched.store(true, Ordering::Relaxed);
+            bench.tell(UiEvent::Update(update(step)));
+            assert_eq!(bench.shown(), notice);
+        }
     }
 
     /// Tras volver atrás, la app se queda en la bandeja: sin aviso, nadie sabría por qué sigue la de antes.
@@ -2277,7 +2661,7 @@ mod tests {
         assert!(matches!(heard(&page), AppEvent::Error { text } if text.contains("licencias")));
     }
 
-    // --- Permisos de las páginas ---
+    // --- Permisos de la página ---
 
     fn call(window: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
         let request = InvokeRequest {
@@ -2292,14 +2676,14 @@ mod tests {
         get_ipc_response(window, request).map(|body| body.deserialize().unwrap())
     }
 
-    /// Con los permisos y las páginas de verdad, sin abrir ninguna ventana.
+    /// Con los permisos y la página de verdad, sin abrir ninguna ventana.
     #[test]
-    fn cada_pagina_solo_puede_pedir_lo_suyo() {
+    fn la_pagina_solo_puede_pedir_lo_suyo() {
         let (app, queue) = App::new();
         let tauri = with_commands(mock_builder()).manage(app).build(tauri::generate_context!()).unwrap();
         let open =
             |label: &str| WebviewWindowBuilder::new(&tauri, label, WebviewUrl::default()).build().unwrap();
-        let (main, viewer) = (open(MAIN), open("viewer-7"));
+        let (main, other) = (open(MAIN), open("otra"));
 
         let order = json!({ "request": { "t": "cancel_power" } });
         assert_eq!(call(&main, "request", order.clone()), Ok(Value::Null));
@@ -2308,27 +2692,27 @@ mod tests {
         assert!(matches!(queue.try_recv(), Ok(Job::Page(_))));
 
         let answer = thread::spawn(move || {
-            let Ok(Job::ViewerUrl(label, reply)) = queue.recv_timeout(PATIENCE) else { panic!() };
-            assert_eq!(label, "viewer-7");
+            let Ok(Job::ViewerUrl(number, reply)) = queue.recv_timeout(PATIENCE) else { panic!() };
+            assert_eq!(number, 7);
             reply.send("ws://127.0.0.1:1/clave".into()).unwrap();
             queue
         });
-        assert_eq!(call(&viewer, "viewer_channel", json!({})), Ok("ws://127.0.0.1:1/clave".into()));
+        let number = json!({ "number": 7 });
+        assert_eq!(call(&main, "viewer_channel", number.clone()), Ok("ws://127.0.0.1:1/clave".into()));
         let queue = answer.join().unwrap();
 
         for (window, cmd, body) in [
-            (&main, "viewer_channel", json!({})),
-            (&viewer, "request", order),
-            (&viewer, "connect", json!({ "events": "__CHANNEL__:5" })),
+            (&other, "viewer_channel", number),
+            (&other, "request", order),
+            (&other, "connect", json!({ "events": "__CHANNEL__:5" })),
             (
                 &main,
                 "plugin:event|listen",
                 json!({ "event": "x", "target": { "kind": "Any" }, "handler": 0 }),
             ),
             (&main, "plugin:window|close", json!({})),
-            (&viewer, "plugin:window|set_size", json!({})),
+            (&main, "plugin:window|set_size", json!({})),
             (&main, "plugin:notification|notify", json!({})),
-            (&viewer, "plugin:window-state|filename", json!({})),
         ] {
             assert!(call(window, cmd, body).is_err(), "{} pudo llamar a {cmd}", window.label());
         }
@@ -2336,10 +2720,10 @@ mod tests {
     }
 
     #[test]
-    fn las_paginas_no_pueden_irse_a_otro_sitio() {
+    fn la_pagina_no_puede_irse_a_otro_sitio() {
         for (url, own) in [
             ("http://tauri.localhost/index.html", true),
-            ("http://tauri.localhost/viewer.html?x#y", true),
+            ("http://tauri.localhost/index.html?x#y", true),
             ("https://pagina.ajena/?robado=1", false),
             ("http://tauri.localhost.pagina.ajena/", false),
             ("http://tauri.localhost:81/", false),

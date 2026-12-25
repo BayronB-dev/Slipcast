@@ -175,6 +175,7 @@ fn el_informe_cuenta_lo_que_paso_sin_decir_quien_es_nadie() {
     // Quien ya no está en la lista también sale en los registros.
     let mut helper = Phone::open_helper(None, true).unwrap();
     helper.pair(&ui.invite()).unwrap();
+    ui.until(|state| state.devices.iter().any(|device| device.id == helper.id()).then_some(()));
     ui.ask(UiRequest::Forget { id: helper.id() });
     ui.ask(UiRequest::Report {
         window: "2026-12-23 15:42:01 INFO  app: la ventana de El de Ximena\n".into(),

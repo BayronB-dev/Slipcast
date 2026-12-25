@@ -28,8 +28,8 @@
 
 body {
   margin: 0;
-  /* La pared: no se mueve con lo que cuelga de ella. */
-  background: var(--pared) fixed;
+  /* La pared: no se mueve con lo que cuelga de ella. El color es para cuando la ventana crece y la página aún no ha llegado. */
+  background: var(--mesa) var(--pared) fixed;
   color: var(--tinta);
   font: var(--t-cuerpo);
   user-select: none;
@@ -44,6 +44,10 @@ h2 { font: var(--t-seccion); }
 :focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
 /* El título recibe el foco al cambiar de vista, pero no es algo que se pulse. */
 h1:focus-visible { outline: none; }
+
+/* Cada pieza se pinta después de la anterior, también al moverse: una que se levanta sin esto pasa por delante de las
+   demás, y su sombra se monta sobre la de al lado. */
+:where(.arcilla) { position: relative; }
 
 /* La acción principal: una por pantalla. */
 .boton {

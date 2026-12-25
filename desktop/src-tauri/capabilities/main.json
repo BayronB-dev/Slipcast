@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "La ventana principal solo puede escuchar a la app y pedirle lo que figura en AppRequest",
+  "description": "La página solo puede escuchar a la app, pedirle lo que figura en AppRequest y, con un celular a la vista, la dirección de su canal",
   "windows": ["main"],
-  "permissions": ["allow-connect", "allow-request"]
+  "permissions": ["allow-connect", "allow-request", "allow-viewer-channel"]
 }

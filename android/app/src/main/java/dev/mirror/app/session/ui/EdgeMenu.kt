@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -46,15 +48,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
@@ -66,6 +76,7 @@ import dev.mirror.app.core.AppSettings
 import dev.mirror.app.core.PointerMode
 import dev.mirror.app.core.Quality
 import dev.mirror.app.session.SessionState
+import dev.mirror.app.session.Volume
 import dev.mirror.app.ui.componentes.ConControl
 import dev.mirror.app.ui.componentes.Figura
 import dev.mirror.app.ui.componentes.FilaDeAcciones
@@ -78,6 +89,7 @@ import dev.mirror.app.ui.theme.LocalMovimiento
 import dev.mirror.app.ui.theme.Mirror
 import dev.mirror.app.ui.theme.Tokens
 import dev.mirror.app.ui.theme.arcilla
+import dev.mirror.app.ui.theme.hueco
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -186,6 +198,7 @@ internal fun EdgeMenu(
     left: Boolean,
     state: SessionState,
     settings: AppSettings,
+    volume: Volume,
     actions: SessionActions,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -227,7 +240,7 @@ internal fun EdgeMenu(
                         Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Espacio.e4)) {
                             Column(Modifier.weight(1f)) {
                                 Tiles(actions, onClose)
-                                Switches(settings, actions)
+                                Switches(settings, volume, actions)
                             }
                             Column(Modifier.weight(1f)) { Choices(state, settings, actions) }
                         }
@@ -235,7 +248,7 @@ internal fun EdgeMenu(
                         Column {
                             Tiles(actions, onClose)
                             Choices(state, settings, actions)
-                            Switches(settings, actions)
+                            Switches(settings, volume, actions)
                         }
                     }
                 }
@@ -310,12 +323,60 @@ private fun Choices(state: SessionState, settings: AppSettings, actions: Session
 }
 
 @Composable
-private fun Switches(settings: AppSettings, actions: SessionActions) {
+private fun Switches(settings: AppSettings, volume: Volume, actions: SessionActions) {
     Switch(R.string.menu_sonido, R.drawable.arcilla_sonido, settings.audio) { on -> actions.change { it.copy(audio = on) } }
+    VolumeRow(volume, settings.audio, actions::volume)
     Switch(R.string.menu_datos, R.drawable.arcilla_datos, settings.showStats) { on -> actions.change { it.copy(showStats = on) } }
 }
 
 private val ROW_ICON = 40.dp
+
+/** Menos, el nivel y más, bajo su interruptor. Lo que ahora no sirve, atenuado: todo sin sonido, o un botón al llegar al tope. */
+@Composable
+private fun VolumeRow(volume: Volume, on: Boolean, onStep: (Boolean) -> Unit) {
+    val share = volume.now.toFloat() / volume.max.coerceAtLeast(1)
+    val name = stringResource(R.string.menu_volumen)
+    Row(
+        Modifier.fillMaxWidth().padding(start = Tokens.Espacio.e1 + ROW_ICON + Tokens.Espacio.e3, end = Tokens.Espacio.e1),
+        Arrangement.spacedBy(Tokens.Espacio.e2), Alignment.CenterVertically,
+    ) {
+        Step(R.string.menu_volumen_bajar, R.drawable.ic_sesion_menos, on && volume.now > 0) { onStep(false) }
+        val groove = CircleShape
+        Box(
+            Modifier.weight(1f).height(16.dp).dimmed(!on).hueco(groove, Tokens.Volumen.ficha).clip(groove).semantics {
+                contentDescription = name
+                progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f)
+                // Al cambiarlo con los botones, TalkBack dice cómo quedó.
+                liveRegion = LiveRegionMode.Polite
+                if (!on) disabled()
+            },
+        ) {
+            // Entera y corrida, no más corta: cada tamaño necesitaría sus propias sombras.
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = (share - 1f) * size.width }.arcilla(Mirror.colores.encendido, Tokens.Volumen.ficha, groove))
+        }
+        Step(R.string.menu_volumen_subir, R.drawable.ic_sesion_mas, on && volume.now < volume.max) { onStep(true) }
+    }
+}
+
+/** Atenúa la pieza con su sombra, que sale de su sitio: una capa del tamaño justo la recortaría. */
+private fun Modifier.dimmed(yes: Boolean) = if (!yes) this else drawWithContent {
+    val air = 12.dp.toPx()
+    drawContext.canvas.withSaveLayer(Rect(-air, -air, size.width + air, size.height + air), Paint().apply { alpha = 0.38f }) { drawContent() }
+}
+
+@Composable
+private fun Step(@StringRes label: Int, @DrawableRes icon: Int, enabled: Boolean, onClick: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val name = stringResource(label)
+    Box(
+        Modifier.size(48.dp).dimmed(!enabled).foco(touch, Tokens.Radio.ficha)
+            .clickable(touch, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = name }
+            .ficha(Mirror.colores.crema, pressed),
+        Alignment.Center,
+    ) { Icon(painterResource(icon), null, Modifier.size(22.dp), Tokens.sobreColor) }
+}
 
 @Composable
 private fun Switch(@StringRes label: Int, @DrawableRes icon: Int, on: Boolean, onChange: (Boolean) -> Unit) {

@@ -1289,6 +1289,55 @@ fn la_entrada_de_la_interfaz_va_al_celular_que_se_ve() {
 }
 
 #[test]
+fn el_sonido_del_celular_va_a_la_ventana_que_lo_pide() {
+    let audio = |peer| Event::Audio { peer, packet: AudioPacket { seq: 3, capture_us: 9, data: vec![1] } };
+    let want = |enabled| UiRequest::PhoneSound { id: a(), enabled };
+    let mut bench = Bench::viewing(a());
+    bench.ui(want(true));
+    bench.core(audio(a()));
+    assert!(bench.take().is_empty(), "nadie está viendo el celular");
+
+    open(&mut bench, a());
+    assert!(matches!(&bench.told(a())[..], [CtlMsg::StartView(view)] if !view.audio));
+    bench.core(audio(a()));
+    assert_eq!(bench.told_ui(), [], "no se pidió");
+    bench.give(Input::Ui(UI + 1, want(true)));
+    assert_eq!(bench.told(a()), [], "lo está viendo otra ventana");
+    bench.ui(want(true));
+    assert_eq!(bench.told(a()), [CtlMsg::SetAudio { enabled: true }]);
+    bench.pass(STATE_EVERY);
+    bench.out.clear();
+    bench.says(a(), CtlMsg::PhoneSound(PhoneSound::On));
+    bench.core(audio(a()));
+    bench.core(audio(b()));
+    let packet = AudioPacket { seq: 3, capture_us: 9, data: vec![1] };
+    let told =
+        [UiEvent::PhoneSound { id: a(), state: PhoneSound::On }, UiEvent::PhoneAudio { id: a(), packet }];
+    assert_eq!(bench.told_ui(), told);
+    assert!(!bench.hub.dirty, "el sonido no cambia el estado");
+    assert!(bench.hub.watches[&a()].until.is_some(), "ni cuenta como imagen");
+
+    // Tras un corte se pide otra vez con lo último que se quiso, también si se cambió durante él.
+    let returns = |bench: &mut Bench| {
+        bench.core(Event::Connected { peer: a(), path: path(PathKind::Local) });
+        bench.told(a()).into_iter().find_map(|msg| match msg {
+            CtlMsg::StartView(view) => Some(view.audio),
+            _ => None,
+        })
+    };
+    bench.core(Event::Interrupted { peer: a() });
+    assert_eq!(returns(&mut bench), Some(true));
+    bench.core(Event::Interrupted { peer: a() });
+    bench.out.clear();
+    bench.ui(want(false));
+    assert_eq!(bench.told(a()), [CtlMsg::SetAudio { enabled: false }], "puede volver sin conectar de nuevo");
+    assert_eq!(returns(&mut bench), Some(false));
+    bench.out.clear();
+    bench.core(audio(a()));
+    assert_eq!(bench.told_ui(), [], "venía de camino");
+}
+
+#[test]
 fn si_la_interfaz_se_atasca_espera_a_un_cuadro_clave() {
     let mut bench = Bench::viewing(a());
     open(&mut bench, a());
@@ -2823,7 +2872,7 @@ fn cualquier_orden_de_avisos_se_aguanta() {
         let request = ViewRequest { max_fps: random(256) as u8, max_width: random(4000) as u16, ..view() };
         let reasons = [DisconnectReason::Lost, DisconnectReason::Remote, DisconnectReason::Local];
         let problem = [PairingError::Declined, PairingError::NoAnswer][random(2) as usize];
-        let input = match random(55) {
+        let input = match random(57) {
             0 => {
                 let want = SessionWant { view_pc: random(2) == 0, view_phone: random(2) == 0 };
                 Input::Core(Event::Connecting { peer, want, view: Some(request), asked: random(2) == 0 })
@@ -2918,6 +2967,8 @@ fn cualquier_orden_de_avisos_se_aguanta() {
                 _ => updates::News::Finished(Ok(Box::new(on_trial()))),
             }),
             53 => Input::NotAdmin(number),
+            54 => Input::Ui(number, UiRequest::PhoneSound { id: peer, enabled: random(2) == 0 }),
+            55 => Input::Core(Event::Ctl { peer, msg: CtlMsg::PhoneSound(PhoneSound::On) }),
             _ => Input::PhoneVideoDropped(number),
         };
         bench.give(input);

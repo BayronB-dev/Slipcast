@@ -1,5 +1,5 @@
 /**
- * Lo que se dicen la app y sus dos páginas. La otra mitad está en
+ * Lo que se dicen la app y su página. La otra mitad está en
  * `src-tauri/src/contract.rs`; los tipos del servicio, en `mirror-proto/src/ipc.rs`.
  */
 
@@ -228,6 +228,13 @@ export interface CableStatus {
 export type PairingProblem =
   | "expired" | "too_many_attempts" | "no_answer" | "declined" | "wrong_digits" | "unattended" | "reused" | "not_admin";
 
+/** El celular que se ve en la ventana. `number`, distinto cada vez, sirve para pedir la dirección de su canal. */
+export interface Viewing {
+  number: number;
+  id: DeviceId;
+  name: string;
+}
+
 export type AppEvent =
   /** `standard`: esta cuenta de Windows no es de administrador, y con ella no se une ninguno. */
   | { t: "snapshot"; service: ServiceStatus; state: UiState | null; standard?: true }
@@ -248,6 +255,11 @@ export type AppEvent =
   | { t: "plugged"; phone: boolean }
   /** Ir a donde se une el primer celular, esté donde esté la persona: así abre la app el instalador. */
   | { t: "show_pairing" }
+  /**
+   * El celular que se ve, o ninguno. Llega al abrir la página, antes que nada, y en cada cambio. `room`: ancho y alto por
+   * dentro, en píxeles físicos, que está tomando la ventana. Sin él ya los tiene, y no hay nada que animar.
+   */
+  | { t: "viewing"; phone: Viewing | null; room: [number, number] | null }
   /** Cómo va lo de la versión nueva. Llega al abrir la página y en cada cambio. */
   | ({ t: "update" } & UpdateState)
   /** El informe quedó donde eligió la persona, o no se pudo guardar. Si cerró el diálogo no llega nada. */
@@ -283,7 +295,7 @@ export type AppRequest =
   /** Abre la página de Windows donde se agrega lo que falta con `missing_component`. */
   | { t: "open_optional_features" };
 
-// --- Visor ---
+// --- El celular que se ve ---
 
 /** De 0 a 65535 sobre la imagen. */
 export interface Point {
@@ -317,14 +329,20 @@ export type InputEvent =
 
 export type ViewerLink = "live" | "interrupted" | "no_service" | "calling";
 
+/** `off`: no se pidió, y suena en el celular. `no_permission`: falta que la persona lo permita en él. `unavailable`: su Android no lo da. */
+export type PhoneSound = "on" | "off" | "no_permission" | "unavailable" | "withheld";
+
 export type ToViewer =
   | { t: "device"; name: string; phone: PhoneState | null; link: ViewerLink }
   | { t: "stream"; width: number; height: number }
   | { t: "ended"; reason: StreamEndReason }
-  | ({ t: "file" } & FileProgress)
   | { t: "drop_target"; over: boolean }
-  | { t: "error"; text: string };
+  /** Si el sonido del celular llega. Uno con una versión anterior no dice nada. */
+  | { t: "sound"; state: PhoneSound }
+  /** La captura quedó en Imágenes con ese nombre. */
+  | { t: "saved"; name: string };
 
+/** Las capturas van aparte, en binario: un PNG cada una. */
 export type FromViewer =
   | { t: "input"; events: InputEvent[] }
   | { t: "move"; touches: TouchPoint[] }
@@ -332,9 +350,10 @@ export type FromViewer =
   | { t: "skipped"; frame: number }
   | { t: "keyframe" }
   | { t: "retry" }
-  | { t: "send_files" }
-  | { t: "cancel_file"; transfer: number }
-  | { t: "close" };
+  /** Oír el celular en este PC, y a qué volumen, de 0 a 100. Al abrir y en cada cambio. */
+  | { t: "sound"; volume: number }
+  /** Abrir la carpeta de la última captura. */
+  | { t: "show_saved" };
 
 /** Delante de cada cuadro: indicadores, tres bytes libres y el número en u32 LE. */
 export const FRAME_HEADER_LEN = 8;

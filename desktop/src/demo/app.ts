@@ -1,8 +1,9 @@
 /** Datos de ejemplo para revisar la ventana en un navegador: `?estado=...`. Con `&callado`, a los números no contesta nadie. */
 import type { Bridge } from "../lib/bridge";
+import { demoPort, pictured } from "./viewer";
 import type {
   AppEvent, AppRequest, Board, CableStatus, DeviceView, NoPicture, PairingProblem, PhoneState, Settings, UiState, UpdateOrder, UpdateState, UpdateStep,
-  WakeStatus,
+  Viewing, WakeStatus,
 } from "../lib/contract";
 import type { Section } from "../views/Settings.svelte";
 
@@ -23,13 +24,13 @@ const phoneState: PhoneState = {
 function phone(extra: Partial<DeviceView> = {}): DeviceView {
   return {
     id: "baaaaaaaaaaaaaaaaaaaaaaaaa", name: "moto g60", kind: "phone", online: true, last_seen_ms: Date.now(),
-    viewing_pc: false, viewed_from_pc: false, path: null, rtt_us: null, phone: phoneState, outdated: null, version: "0.4.0", ...extra,
+    viewing_pc: false, viewed_from_pc: false, path: null, rtt_us: null, phone: phoneState, outdated: null, version: "0.4.2", ...extra,
   };
 }
 
 function base(devices: DeviceView[]): UiState {
   return {
-    id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", name: "PC de la sala", version: "0.4.0", devices,
+    id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", name: "PC de la sala", version: "0.4.2", devices,
     settings: {
       lan_only: false, cloud_url: null, allow_control: true, share_audio: true,
       share_clipboard: true, max_fps: 120, lock_after_session: false, allow_power: true,
@@ -91,6 +92,15 @@ const GUIDED: CableStatus = {
   ],
   problems: [], confirm: null, finished: false, accepted: false,
 };
+/** Lo primero que se ve, sin nada enchufado. */
+const FIRST: CableStatus = {
+  ...GUIDED, help: "Necesitas un cable USB y la depuración por USB activada en el celular. Si ya lo está, basta con el primer paso:",
+  guide: [
+    "Conecta el celular a este PC con un cable USB y desbloquéalo. Si aquí no cambia nada, prueba con otro cable: algunos solo cargan.",
+    "Abre Ajustes o Configuración, entra en Acerca del teléfono y toca siete veces «Número de compilación» o la versión del sistema.",
+    "Busca «Opciones de desarrollador» con la lupa de Ajustes y activa ahí «Depuración por USB».",
+  ],
+};
 const BLOCKED: CableStatus = {
   ...GUIDED, finished: true, steps: [["find", "done"], ["install", "failed"], ["grant", "pending"], ["pair", "pending"]],
   help: "El celular bloqueó la instalación. Haz esto:",
@@ -129,7 +139,7 @@ interface Example {
 }
 
 const examples: Record<string, Example> = {
-  "conectando": { events: [] },
+  "conectando": { events: [{ t: "snapshot", service: "connecting", state: null }] },
   /** Como la abre el instalador. */
   "recien-instalado": { events: [ready(base([])), { t: "show_pairing" }] },
   "sin-servicio": { events: [ready(base([phone()])), { t: "snapshot", service: "missing", state: null }] },
@@ -176,6 +186,7 @@ const examples: Record<string, Example> = {
   "unido": { events: joined([]) },
   "cable": { start: "cable", events: [ready(base([]))] },
   "cable-corriente": { start: "cable", events: [ready(base([phone()]))], standard: true },
+  "cable-sin-celular": { start: "cable", events: [ready(base([]))], cable: FIRST },
   "cable-guia": { start: "cable", events: [ready(base([]))], cable: GUIDED },
   "cable-bloqueado": { start: "cable", events: [ready(base([]))], cable: BLOCKED },
   "cable-negado": { start: "cable", events: [ready(base([]))], cable: DENIED },
@@ -268,16 +279,19 @@ declare global {
     tell(events: AppEvent[]): void;
     /** Y todo lo que la ventana pidió. */
     asked: AppRequest[];
+    /** Lo que mide la ventana con un celular y en el inicio. Sin esto, no cambia de tamaño. */
+    rooms?: Record<"phone" | "home", [number, number]>;
   }
 }
 
 export function demoProps(search: string) {
   const query = new URLSearchParams(search);
-  const name = query.get("estado") ?? "casa";
-  if (name.startsWith("visor")) location.replace(`viewer.html${search}`);
-  const example = examples[name] ?? examples.casa;
+  const name = query.get("estado") ?? "casa", seen = pictured[name];
+  const example: Example = seen ? { events: [viewing({ number: 1, id: phone().id, name: phone().name }, null), ready(base([phone(seen.version ? { version: seen.version } : {})])), ...seen.events ?? []] } : (examples[name] ?? examples.casa);
   return { bridge: new DemoBridge(example, query.has("callado")), start: example.start, startSection: example.section };
 }
+
+const viewing = (phone: Viewing | null, room: [number, number] | null): AppEvent => ({ t: "viewing", phone, room });
 
 /** Contesta como lo haría el servicio, para poder recorrer la ventana entera. */
 class DemoBridge implements Bridge {
@@ -286,6 +300,8 @@ class DemoBridge implements Bridge {
   private update: UpdateState = updated("unknown");
   private testing = false;
   private codes = 0;
+  /** Veces que se ha visto el celular. */
+  private views = 1;
   /** Intentos que quedan de escribir el número. */
   private left = 3;
   private readonly example: Example;
@@ -307,6 +323,10 @@ class DemoBridge implements Bridge {
     for (const event of this.example.events) this.emit(event);
     window.tell = (events) => events.forEach(this.emit);
     window.asked = [];
+  }
+
+  viewer() {
+    return demoPort(location.search);
   }
 
   request(request: AppRequest) {
@@ -337,9 +357,12 @@ class DemoBridge implements Bridge {
       case "set_settings":
         return this.emit(ready({ ...this.state, settings: request.settings }));
       case "open_phone":
-        return change(request.id, { viewed_from_pc: true, path: "local" });
-      case "close_phone":
-        return change(request.id, { viewed_from_pc: false });
+      case "close_phone": {
+        const { id } = request, open = request.t === "open_phone", own: [number, number] = [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio];
+        const name = this.state.devices.find((d) => d.id === id)?.name ?? "";
+        this.emit(viewing(open ? { number: ++this.views, id, name } : null, window.rooms?.[open ? "phone" : "home"] ?? own));
+        return change(id, { viewed_from_pc: open, path: open ? "local" : null });
+      }
       case "end_session":
         return change(request.id, { viewing_pc: false });
       case "send_files":
@@ -381,7 +404,7 @@ class DemoBridge implements Bridge {
     this.emit({
       t: "diagnostics",
       lines: [
-        ["Versión", "0.4.0"], ["Windows", "11 IoT Enterprise LTSC, compilación 26200"], ["Equipo", "PRIME Z690-P"], ["En marcha desde hace", "3 horas y 12 minutos"],
+        ["Versión", "0.4.2"], ["Windows", "11 IoT Enterprise LTSC, compilación 26200"], ["Equipo", "PRIME Z690-P"], ["En marcha desde hace", "3 horas y 12 minutos"],
         ["Puerto", "UDP 47822; el habitual, 47820, lo tiene otro programa"], ["Puerto en el router", "abierto"], ["Punto de encuentro", "conectado"],
         ["Puede mostrar su pantalla", "sí, HEVC y H.264 hasta 120 cuadros por segundo"], ["Tarjeta gráfica", "NVIDIA GeForce RTX 3060"], ["Controlador de video", "32.0.15.9186"],
         ["Codificador en uso", "HEVC, directo de NVIDIA"], ["Prueba de video", this.testing ? "en marcha" : "24 de diciembre, 60 cuadros por segundo, 1,8 ms"],

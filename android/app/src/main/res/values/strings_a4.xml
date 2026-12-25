@@ -260,6 +260,7 @@
     <string name="permisos_por_cable">Lo activa el PC cuando conectas el cable.</string>
     <string name="permiso_concedido">Listo</string>
     <string name="permiso_pendiente">Falta</string>
+    <string name="permiso_opcional">Opcional</string>
 
     <!-- Ayudante -->
     <string name="ayudante_cuida">Ayudante de %s</string>

@@ -45,8 +45,8 @@ use windows::Win32::System::SystemInformation::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken, CREATE_NO_WINDOW};
 use windows::Win32::UI::Shell::{
-    FOLDERID_CommonPrograms, FOLDERID_ProgramData, FOLDERID_ProgramFiles, SHGetKnownFolderPath,
-    KF_FLAG_DEFAULT,
+    FOLDERID_CommonPrograms, FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_Public,
+    FOLDERID_PublicDesktop, SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY,
 };
 
 /// Cuánto se espera a que otro termine de cambiar algo: lo que tarda en irse quien acaba de fallar.
@@ -107,6 +107,7 @@ pub fn harden() -> io::Result<()> {
     let data = known_folder(&FOLDERID_ProgramData)?;
     std::env::set_var("ProgramData", &data);
     std::env::set_var("ALLUSERSPROFILE", &data);
+    std::env::set_var("PUBLIC", known_folder(&FOLDERID_Public)?);
     Ok(())
 }
 
@@ -115,12 +116,14 @@ fn known_paths() -> io::Result<Paths> {
         program: known_folder(&FOLDERID_ProgramFiles)?.join(FOLDER),
         data: known_folder(&FOLDERID_ProgramData)?.join(FOLDER),
         shortcut: known_folder(&FOLDERID_CommonPrograms)?.join(SHORTCUT),
+        desktop: known_folder(&FOLDERID_PublicDesktop)?.join(SHORTCUT),
     })
 }
 
+/// Dónde va, aunque alguien la haya borrado: sin el escritorio de todos, el servicio tiene que arrancar igual.
 fn known_folder(id: &GUID) -> io::Result<PathBuf> {
     unsafe {
-        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).plain()?;
+        let path = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None).plain()?;
         let text = path.to_string();
         CoTaskMemFree(Some(path.0 as _));
         Ok(text.map_err(io::Error::other)?.into())
@@ -290,6 +293,19 @@ fn run_for(order: &mut Command, limit: Duration) -> io::Result<()> {
     }
 }
 
+impl Windows {
+    /// Si se puede escribir ahí con permisos de administrador. Solo se duda del escritorio de todos: si falta, su
+    /// carpeta la puede crear cualquiera.
+    fn is_ours(&self, shortcut: &Path) -> io::Result<bool> {
+        match shortcut.parent() {
+            Some(folder) if shortcut == self.paths.desktop => {
+                access::is_trusted(folder, &self.program_rights)
+            }
+            _ => Ok(true),
+        }
+    }
+}
+
 impl System for Windows {
     fn paths(&self) -> &Paths {
         &self.paths
@@ -445,11 +461,17 @@ impl System for Windows {
         firewall::remove(which)
     }
 
-    fn put_shortcut(&self) -> io::Result<()> {
-        shortcut::write(&self.paths.shortcut, &self.paths.app())
+    fn put_shortcut(&self, at: &Path) -> io::Result<()> {
+        if !self.is_ours(at)? {
+            return Err(io::Error::other("la carpeta del escritorio la creó otra cuenta"));
+        }
+        shortcut::write(at, &self.paths.app())
     }
 
-    fn remove_shortcut(&self) -> io::Result<()> {
-        files::ignore_missing(std::fs::remove_file(&self.paths.shortcut))
+    fn remove_shortcut(&self, at: &Path) -> io::Result<()> {
+        if !self.is_ours(at).unwrap_or(false) {
+            return Ok(());
+        }
+        files::ignore_missing(std::fs::remove_file(at))
     }
 }

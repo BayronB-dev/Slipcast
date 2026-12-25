@@ -2624,7 +2624,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-android"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -2634,6 +2634,7 @@ dependencies = [
  "log",
  "mirror-core",
  "mirror-proto",
+ "mirror-sound",
  "ndk",
  "ndk-sys",
  "opus",
@@ -2644,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-cable"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "log",
  "mirror-proto",
@@ -2657,7 +2658,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-core"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -2690,7 +2691,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-desktop"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2699,6 +2700,7 @@ dependencies = [
  "log",
  "mirror-cable",
  "mirror-proto",
+ "mirror-sound",
  "parking_lot",
  "rfd",
  "serde",
@@ -2707,14 +2709,14 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
- "tauri-plugin-window-state",
  "tungstenite",
+ "wasapi",
  "windows",
 ]
 
 [[package]]
 name = "mirror-host"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -2727,6 +2729,7 @@ dependencies = [
  "mirror-proto",
  "mirror-setup",
  "mirror-sim",
+ "mirror-sound",
  "openh264",
  "opus",
  "parking_lot",
@@ -2742,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-instalador"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "getrandom 0.3.4",
  "mirror-setup",
@@ -2755,7 +2758,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-proto"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "postcard",
@@ -2768,7 +2771,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-setup"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -2784,17 +2787,31 @@ dependencies = [
 
 [[package]]
 name = "mirror-sim"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
  "log",
  "mirror-core",
  "mirror-proto",
+ "mirror-sound",
  "openh264",
  "serde",
  "serde_json",
  "socket2",
+]
+
+[[package]]
+name = "mirror-sound"
+version = "0.4.2"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "log",
+ "mirror-core",
+ "mirror-proto",
+ "opus",
+ "parking_lot",
 ]
 
 [[package]]
@@ -4672,21 +4689,6 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zbus 5.19.0",
-]
-
-[[package]]
-name = "tauri-plugin-window-state"
-version = "2.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c7ac6e8c4ace7deb355d922d1fb82cce3d5b9801b1b64ce0243f2f2d0040219"
-dependencies = [
- "bitflags",
- "log",
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "thiserror 2.0.21",
 ]
 
 [[package]]

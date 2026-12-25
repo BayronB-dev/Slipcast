@@ -145,6 +145,53 @@ describe("las historias", () => {
   });
 });
 
+describe("de una vista a otra", () => {
+  /** Donde se ve cada cosa, en píxeles, con el origen de la escena en `x`, `y` y `u` píxeles por unidad. */
+  const at = (stage: Stage, x: number, y: number, u: number) => [stage.pc, stage.phone].flatMap((f) => [x + f.x.at * u, y + f.y.at * u, f.scale.at * u])
+    .concat(x + stage.plug.x.at * u, y + stage.plug.y.at * u, stage.knots.flatMap((k) => [x + k.x * u, y + k.y * u]));
+
+  it("en otro sitio y a otro tamaño, todo sigue donde se veía y desde ahí va a su casa", () => {
+    const old = ready(HOME, horizontal), next = new Stage(vertical, () => 0.5, { ...AWAY, pc: "despierto", link: "searching" });
+    old.wish({ ...HOME, phone: "preocupado" });
+    run(old, 0.1);
+    const before = at(old, 35, 14, 71);
+    next.carry(old, { x: (35 - 235) / 54, y: (14 - 200) / 54, k: 71 / 54 });
+    at(next, 235, 200, 54).forEach((value, i) => expect(value).toBeCloseTo(before[i]!, 6));
+    expect([next.phone.face, next.pc.own]).toEqual(["despierto", 71 / 54]);
+    run(next, 4);
+    expect([next.pc.x.at, next.phone.x.at, next.phone.y.at].map((v) => Math.round(v * 100) / 100)).toEqual([vertical.pc[0], ...vertical.celular]);
+    expect([next.pc.scale.at, next.pc.own, next.plugged].map((v) => typeof v === "number" ? Math.round(v * 100) / 100 : v)).toEqual([1, 1, false]);
+  });
+
+  it("si se sigue en el mismo sitio, solo cambia desde dónde", () => {
+    const stage = ready(HOME, horizontal), before = at(stage, 0, 0, 60);
+    stage.carry(stage, { x: -2, y: 1, k: 60 / 50 });
+    at(stage, 100, -50, 50).forEach((value, i) => expect(value).toBeCloseTo(before[i]!, 6));
+    run(stage, 4);
+    expect(seen(stage, false)).toEqual(seen(ready(HOME, horizontal)));
+  });
+
+  it("al volver, la pantalla que era la imagen encoge hasta su sitio, y a mitad se puede cambiar de idea", () => {
+    const stage = ready(HOME, horizontal), pose = { x: 5, y: 3, scale: 5, squash: 1.1 };
+    stage.comeBack("phone", pose);
+    expect([stage.phone.x.at, stage.phone.y.at, stage.phone.scale.at, stage.phone.squash.at]).toEqual([5, 3, 5, 1.1]);
+    let last = 5;
+    for (let i = 0; i < 24; i++) {
+      stage.step(1 / 60);
+      if (last > 1.02) expect(stage.phone.scale.at).toBeLessThan(last);
+      last = stage.phone.scale.at;
+    }
+    expect(stage.phone.scale.at).toBeCloseTo(1, 1);
+    stage.enter("phone", pose);
+    run(stage, 0.1);
+    const halfway = stage.phone.scale.at;
+    stage.comeBack("phone");
+    expect(stage.phone.scale.at, "sin saltar a ningún sitio").toBe(halfway);
+    run(stage, 4);
+    expect(seen(stage, false)).toEqual(seen(ready(HOME, horizontal)));
+  });
+});
+
 describe("el gasto", () => {
   it("sin novedades se queda quieta, y solo despierta para parpadear", () => {
     const stage = ready(AWAY);

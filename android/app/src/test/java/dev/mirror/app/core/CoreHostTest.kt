@@ -2,6 +2,8 @@ package dev.mirror.app.core
 
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Modifier
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -178,6 +180,12 @@ class CoreHostTest {
         host.setAudioEnabled(false)
         assertEquals(null, host.startCapture("a".repeat(26), 720, 1280, 60, 120, Codec.H264))
         host.stopCapture()
+        host.sound(ByteBuffer.allocateDirect(3840).order(ByteOrder.nativeOrder()), 480)
+        host.startSound("a".repeat(26))
+        host.sound(ByteBuffer.allocateDirect(3840).order(ByteOrder.nativeOrder()), 480)
+        host.sound(ByteBuffer.allocateDirect(8), 480)
+        host.sound(ByteBuffer.allocate(3840), -1)
+        host.stopSound()
         host.cursorListener = object : CursorListener {
             override fun onCursor(x: Int, y: Int, visible: Boolean, shape: Int, echo: Int) = fail("no hay cursor")
             override fun onCursorShape(id: Int, width: Int, height: Int, hotX: Int, hotY: Int, rgba: ByteArray) =
