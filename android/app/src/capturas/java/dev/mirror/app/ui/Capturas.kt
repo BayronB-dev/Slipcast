@@ -336,6 +336,18 @@ class Capturas {
         Dialogo("¿Reiniciar PC de la sala?", stringResource(R.string.reiniciar_aviso), "Reiniciar", {}, {}, icono = R.drawable.arcilla_reiniciar)
     }
 
+    /** Una vez, antes de que Android pregunte si puede grabar audio. */
+    private fun ofrecerSonido(nombre: String, letra: Float = 1f) = foto(nombre, letra) {
+        Dialogo(
+            stringResource(R.string.oferta_sonido), stringResource(R.string.oferta_sonido_detalle), stringResource(R.string.oferta_sonido_si), {}, {},
+            Mirror.colores.celular, R.drawable.arcilla_sonido, stringResource(R.string.nueva_ahora_no),
+        )
+    }
+
+    @Test fun ofrecer_sonido() = ofrecerSonido("26g-ofrecer-sonido")
+    @Test @Config(qualifiers = NOCHE) fun ofrecer_sonido_oscuro() = ofrecerSonido("26h-oscuro-ofrecer-sonido")
+    @Test @Config(qualifiers = MINIMA, fontScale = 2f) fun minima_ofrecer_sonido() = ofrecerSonido("26i-minima-ofrecer-sonido", letra = 2f)
+
     // --- Unir ---
 
     private fun unir(nombre: String, estado: Pairing = Pairing.Idle, cerca: Nearby? = Nearby(true), letra: Float = 1f, perdida: Boolean = false, vuelve: Boolean = false) =

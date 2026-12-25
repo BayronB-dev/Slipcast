@@ -4,6 +4,7 @@ import android.Manifest.permission.RECORD_AUDIO
 import android.app.Application
 import android.content.Intent
 import android.provider.Settings
+import android.view.ViewTreeObserver
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -79,6 +80,7 @@ import dev.mirror.app.core.WakeBlock
 import dev.mirror.app.core.WakeFailure
 import dev.mirror.app.service.Brand
 import dev.mirror.app.service.Permission
+import dev.mirror.app.service.Permissions
 import dev.mirror.app.service.PermissionsState
 import dev.mirror.app.ui.componentes.rememberHundido
 import dev.mirror.app.ui.helper.FormerHelperScreen
@@ -100,6 +102,7 @@ import dev.mirror.app.ui.settings.SettingsActions
 import dev.mirror.app.ui.settings.SettingsScreen
 import dev.mirror.app.ui.theme.MirrorTema
 import java.io.File
+import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -113,6 +116,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 
 /** Lo que pasa al tocar, sin celular. */
 @RunWith(RobolectricTestRunner::class)
@@ -857,6 +861,114 @@ class Interaccion {
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, abierto())
     }
 
+    /** Tarda en salir, no contesta por un toque que iba a otra cosa, y si algo más urgente la tapa vuelve después. */
+    @Test
+    fun oirlo_en_el_pc_se_ofrece_con_calma() {
+        var toca by mutableStateOf(true)
+        ver { OfferSound(toca) { hecho += it } }
+        rule.onNodeWithText("el micrófono no se usa", substring = true).assertIsDisplayed()
+        toca = false
+        esperar()
+        rule.onAllNodesWithText(OFERTA).assertCountEquals(0)
+        toca = true
+        esperar(700)
+        rule.onAllNodesWithText(OFERTA).assertCountEquals(0)
+        esperar(200)
+        rule.onNodeWithText("Continuar").performClick()
+        assertTrue("aún no dio tiempo a leerla", hecho.isEmpty())
+        esperar()
+        tocar("Ahora no", enDialogo = true)
+        tocar("Continuar", enDialogo = true)
+        assertEquals(listOf<Any>(false, true), hecho)
+    }
+
+    /** Aquí nadie mueve el foco al abrirse otra ventana, así que se avisa a mano, como haría Android. */
+    private fun foco(tiene: Boolean) = rule.runOnUiThread {
+        ViewTreeObserver::class.java.getDeclaredMethod("dispatchOnWindowFocusChange", Boolean::class.java).apply { isAccessible = true }
+            .invoke(rule.activity.window.decorView.viewTreeObserver, tiene)
+    }
+
+    /** Su propia ventana le quita el foco a la de la app: no por eso se va. */
+    @Test
+    fun oirlo_en_el_pc_sigue_a_la_vista_sin_el_foco() {
+        ver { OfferSound(true) { hecho += it } }
+        rule.onNodeWithText(OFERTA).assertIsDisplayed()
+        foco(false)
+        esperar()
+        rule.onNodeWithText(OFERTA).assertIsDisplayed()
+    }
+
+    /** Quien está contestando si apaga el PC no puede encontrarse otra bajo el dedo. */
+    @Test
+    fun oirlo_en_el_pc_no_se_pone_encima_de_otra_pregunta() {
+        var toca by mutableStateOf(false)
+        ver { OfferSound(toca) { hecho += it } }
+        foco(false)
+        toca = true
+        esperar(5_000)
+        rule.onAllNodesWithText(OFERTA).assertCountEquals(0)
+        foco(true)
+        esperar(700)
+        rule.onAllNodesWithText(OFERTA).assertCountEquals(0)
+        esperar(400)
+        rule.onNodeWithText(OFERTA).assertIsDisplayed()
+    }
+
+    /** En segundo plano no corre el tiempo: al volver, no salta a la cara. */
+    @Test
+    fun oirlo_en_el_pc_no_se_ofrece_si_la_app_no_esta_delante() {
+        var toca by mutableStateOf(false)
+        ver { OfferSound(toca) { hecho += it } }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        toca = true
+        esperar(10_000)
+        rule.onAllNodesWithText(OFERTA).assertCountEquals(0)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        esperar(2_000)
+        rule.onNodeWithText(OFERTA).assertIsDisplayed()
+    }
+
+    /** Cerrar la pregunta de Android no es decir que no, y darlo «solo esta vez» caduca: en los dos casos se puede volver a preguntar. */
+    @Test
+    fun el_de_oirlo_se_puede_volver_a_pedir_si_no_se_nego() {
+        ver(conEscena = false) {}
+        fun pedir() = rule.runOnUiThread { Permissions.fix(rule.activity, Permission.SOUND) }
+        fun contestar(tras: Long) = rule.runOnUiThread {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(tras))
+            Permissions.answered(rule.activity)
+        }
+        fun preguntado() = Permissions.soundAsked(rule.activity)
+        fun ajustes() = generateSequence { abierto() }.toList().contains(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        assertFalse(preguntado())
+        pedir()
+        assertTrue(preguntado())
+        contestar(tras = 3_000)
+        assertFalse("la cerró sin contestar", preguntado())
+        pedir()
+        shadowOf(rule.activity.packageManager).setShouldShowRequestPermissionRationale(RECORD_AUDIO, true)
+        contestar(tras = 3_000)
+        assertTrue("dijo que no", preguntado())
+        assertFalse(ajustes())
+        // La segunda negativa: Android ya no pregunta más.
+        pedir()
+        shadowOf(rule.activity.packageManager).setShouldShowRequestPermissionRationale(RECORD_AUDIO, false)
+        contestar(tras = 3_000)
+        assertFalse(ajustes())
+        pedir()
+        assertTrue(ajustes())
+    }
+
+    /** Apagado en los ajustes de Android, contesta que no sin enseñar nada: el botón no puede quedarse mudo. */
+    @Test
+    fun el_de_oirlo_lleva_a_los_ajustes_si_android_no_pregunta() {
+        ver(conEscena = false) {}
+        rule.runOnUiThread {
+            Permissions.fix(rule.activity, Permission.SOUND)
+            Permissions.answered(rule.activity)
+        }
+        assertTrue(generateSequence { abierto() }.toList().contains(Settings.ACTION_APPLICATION_DETAILS_SETTINGS))
+    }
+
     /** La captura se pide cada vez que se bloquea desde Android 15, y antes, tras cada reinicio. */
     @Test
     fun el_de_verlo_dice_cuando_pregunta_android() = diceCuandoPregunta("después de cada reinicio")
@@ -1078,6 +1190,7 @@ class Interaccion {
     private companion object {
         val PC = Peer("a", DeviceKind.PC, "PC de la sala", listOf(listOf(1, 2, 3, 4, 5, 6)))
         fun vista(estado: PcStatus) = PcView(PC, estado, if (estado is PcStatus.On) Link.HOME else Link.NONE)
+        const val OFERTA = "¿Oír este celular en tu PC?"
         const val TELEVISOR = "w960dp-h540dp-land-television-xhdpi"
         val SAMSUNG = Brand.pick(Brand.read(File("src/main/res/raw/marcas.json").readText()), "samsung", "samsung")
     }

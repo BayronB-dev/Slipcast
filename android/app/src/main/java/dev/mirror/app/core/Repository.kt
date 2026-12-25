@@ -161,6 +161,8 @@ data class Notes(
     val missedBoot: Boolean = false,
     /** La versión a la que se dijo «Ahora no»: lo recuerda [Updater]. */
     val laterVersion: String? = null,
+    /** Ya se ofreció oír este celular en el PC: lo recuerda [SoundOffer]. */
+    val soundOffered: Boolean = false,
 )
 
 @Serializable

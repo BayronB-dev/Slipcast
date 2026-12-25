@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.provider.Settings.Secure
 import android.security.advancedprotection.AdvancedProtectionManager
@@ -297,14 +298,43 @@ object Permissions {
 
     /** Con la pregunta de Android. Falso si ya no la muestra, porque se negó dos veces: entonces toca ir a sus ajustes. */
     private fun ask(activity: Activity, permission: String): Boolean {
-        val asked = activity.getSharedPreferences("permisos", Context.MODE_PRIVATE)
-        val canAsk = !granted(activity, permission) && (activity.shouldShowRequestPermissionRationale(permission) || !asked.contains(permission))
+        val refused = activity.shouldShowRequestPermissionRationale(permission)
+        val canAsk = !granted(activity, permission) && (refused || !asked(activity).contains(permission))
         if (canAsk) {
-            asked.edit { putBoolean(permission, true) }
+            asked(activity).edit { putBoolean(permission, true) }
+            question = Question(permission, refused, SystemClock.elapsedRealtime())
             activity.requestPermissions(arrayOf(permission), 1)
         }
         return canAsk
     }
+
+    /** Los que ya se pidieron y no se concedieron. */
+    private fun asked(context: Context) = context.getSharedPreferences("permisos", Context.MODE_PRIVATE)
+
+    /** La pregunta de Android que está a la vista. [refused]: ya se había negado una vez. */
+    private class Question(val permission: String, val refused: Boolean, val at: Long)
+
+    private var question: Question? = null
+
+    /** Android contestó a lo que se pidió con [ask]. */
+    fun answered(activity: Activity) {
+        val last = question ?: return
+        val permission = last.permission
+        question = null
+        val undecided = !last.refused && !activity.shouldShowRequestPermissionRationale(permission)
+        when {
+            // Si vuelve a faltar, por darlo «solo esta vez», se podrá preguntar otra vez.
+            granted(activity, permission) -> asked(activity).edit { remove(permission) }
+            !undecided -> Unit
+            // Contestó que no sin preguntar: la persona lo tiene apagado en los ajustes.
+            SystemClock.elapsedRealtime() - last.at < UNSEEN_MS -> openInfo(activity)
+            // Se cerró sin contestar, y eso no es una negativa.
+            else -> asked(activity).edit { remove(permission) }
+        }
+    }
+
+    /** Ya se le pidió a la persona oír este celular en el PC, y no quiso. */
+    fun soundAsked(context: Context): Boolean = asked(context).contains(RECORD_AUDIO)
 
     // La app no va a la tienda y necesita seguir conectada: es el caso para el que existe esta pantalla.
     @SuppressLint("BatteryLife")
@@ -329,4 +359,7 @@ object Permissions {
     /** Abrir una ventana sin estar a la vista, y abrirla con la pantalla bloqueada. */
     private val MIUI_WINDOWS = listOf(10021, 10020)
     private const val ROW_KEY = ":settings:fragment_args_key"
+
+    /** Nadie lee y contesta una pregunta en menos. */
+    private const val UNSEEN_MS = 400L
 }

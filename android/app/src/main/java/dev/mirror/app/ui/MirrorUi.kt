@@ -47,6 +47,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
@@ -110,16 +111,16 @@ import kotlinx.coroutines.withContext
  */
 internal enum class Place { ROOT, SETTINGS, PERMISSIONS, LICENSES, JOIN, SCAN, CABLE }
 
-/** Toda la interfaz. [graph] es null el instante que tarda en cargarse. */
+/** Toda la interfaz. [graph] es null el instante que tarda en cargarse. [entering]: puede estar a punto de irse a la sesión. */
 @Composable
-fun MirrorUi(graph: Graph?) {
+fun MirrorUi(graph: Graph?, entering: Boolean = false) {
     Box(Modifier.fillMaxSize().pared()) {
-        if (graph != null) Places(graph)
+        if (graph != null) Places(graph, entering)
     }
 }
 
 @Composable
-private fun Places(graph: Graph) {
+private fun Places(graph: Graph, entering: Boolean) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val owner = LocalLifecycleOwner.current
@@ -354,26 +355,64 @@ private fun Places(graph: Graph) {
             }
         }
     }
-    peers.find { it.id in asking && it.via == null }?.let { asker ->
-        key(asker.id) { AskAccess(asker.name, { graph.allow(asker.id, true) }, { MirrorService.refuse(context, asker.id) }) }
+    val asker = peers.find { it.id in asking && it.via == null }
+    if (asker != null) key(asker.id) { AskAccess(asker.name, { graph.allow(asker.id, true) }, { MirrorService.refuse(context, asker.id) }) }
+
+    // En el inicio, y si algún PC puede ver este celular: a los demás no les sirve. A quien ya se lo negó a Android, tampoco.
+    val unheard by graph.soundOffer.due.collectAsStateWithLifecycle()
+    val atHome = path().last() == Place.ROOT && pc != null && graph.helper == null && !entering
+    OfferSound(
+        unheard && !permissions.sound && allowed.isNotEmpty() && atHome && asker == null && update !is Update.Confirm &&
+            !Permissions.soundAsked(context),
+    ) { yes ->
+        graph.soundOffer.answered()
+        if (yes) activity?.let { Permissions.fix(it, Permission.SOUND) }
     }
+}
+
+/** Lo que hay que saber antes de que Android pregunte si Slipcast puede «grabar audio». Sale con la app delante y ya quieta. */
+@Composable
+internal fun OfferSound(due: Boolean, onAnswer: (Boolean) -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    // Otra pregunta encima, sea de Slipcast o de Android, le quita el foco a esta ventana.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    var shown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(owner, due, focused) {
+        if (!due) shown = false
+        else if (!shown && focused) owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(SETTLED_MS)
+            shown = true
+        }
+    }
+    if (!due || !shown) return
+    val deliberate = rememberDeliberate()
+    Dialogo(
+        stringResource(R.string.oferta_sonido), stringResource(R.string.oferta_sonido_detalle), stringResource(R.string.oferta_sonido_si),
+        alAceptar = deliberate { onAnswer(true) }, alCerrar = deliberate { onAnswer(false) }, color = Mirror.colores.celular,
+        icono = R.drawable.arcilla_sonido, negar = stringResource(R.string.nueva_ahora_no),
+    )
 }
 
 /** El PC que quiere ver este celular, si tiene que decidirlo el usuario: la misma pregunta que en el aviso. */
 @Composable
 private fun AskAccess(name: String, onAllow: () -> Unit, onRefuse: () -> Unit) {
-    // Puede salir justo bajo el dedo de quien iba a tocar otra cosa: un toque tan rápido no contesta nada.
+    val deliberate = rememberDeliberate()
+    Dialogo(
+        stringResource(R.string.permiso_pc_ver, name), stringResource(R.string.permiso_pc_ver_detalle), stringResource(R.string.permiso_pc_si),
+        alAceptar = deliberate(onAllow), alCerrar = deliberate(onRefuse), color = Mirror.colores.celular, icono = R.drawable.arcilla_permisos,
+        negar = stringResource(R.string.permiso_pc_no),
+    )
+}
+
+/** Un diálogo puede salir justo bajo el dedo de quien iba a tocar otra cosa: un toque tan rápido no contesta nada. */
+@Composable
+private fun rememberDeliberate(): (() -> Unit) -> () -> Unit {
     var read by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(REFLEX_MS)
         read = true
     }
-    fun answer(how: () -> Unit) = { if (read) how() }
-    Dialogo(
-        stringResource(R.string.permiso_pc_ver, name), stringResource(R.string.permiso_pc_ver_detalle), stringResource(R.string.permiso_pc_si),
-        alAceptar = answer(onAllow), alCerrar = answer(onRefuse), color = Mirror.colores.celular, icono = R.drawable.arcilla_permisos,
-        negar = stringResource(R.string.permiso_pc_no),
-    )
+    return { answer -> { if (read) answer() } }
 }
 
 /** Si ofrecer «Entrar al abrir». Toca al pulsar «Entrar», y se enseña al volver: mientras se entra nada debe moverse. */
@@ -470,6 +509,9 @@ private val SETTLE = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
 private const val JOINED_MS = 1500L
 private const val ACCESSIBILITY_MS = 6000L
 private const val REFLEX_MS = 500L
+
+/** Lo que tarda en asentarse el inicio, al abrir la app o al volver a él. */
+private const val SETTLED_MS = 800L
 
 private val PLACES = listSaver<SnapshotStateList<Place>, String>(
     save = { list -> list.map { it.name } },

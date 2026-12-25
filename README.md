@@ -88,7 +88,7 @@ Al escribir desde el PC, el teclado de la pantalla del celular se aparta para no
 
 El celular avisa siempre que el PC lo está viendo, y desde ese aviso se puede **Cortar**. Las aplicaciones bancarias y el video protegido se ven en negro: es una protección de Android que Slipcast no salta.
 
-El sonido del celular se oye en el PC mientras lo ves, y el celular se calla para no oírlo dos veces. La primera vez hay que permitirlo en el celular: **Ajustes**, **Permisos**, **Oírlo en el PC**. Android lo llama grabar audio, pero Slipcast no usa el micrófono. En la columna de botones, **Sonido** sube y baja el volumen o lo silencia. Algunas aplicaciones no dejan que su sonido salga del celular: Slipcast lo avisa y esas se siguen oyendo en él.
+El sonido del celular se oye en el PC mientras lo ves, y el celular se calla para no oírlo dos veces. La primera vez, Slipcast pide permiso al abrirlo en el celular. Android lo llama grabar audio, pero Slipcast no usa el micrófono. Si dijiste que no, se activa en **Ajustes**, **Permisos**, **Oírlo en el PC**. En la columna de botones, **Sonido** sube y baja el volumen o lo silencia. Algunas aplicaciones no dejan que su sonido salga del celular: Slipcast lo avisa y esas se siguen oyendo en él.
 
 **Captura de pantalla** guarda lo que se ve del celular en Imágenes, en la carpeta Slipcast.
 

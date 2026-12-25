@@ -26,6 +26,7 @@ import dev.mirror.app.core.PeerBook
 import dev.mirror.app.core.QuickAccess
 import dev.mirror.app.core.Repository
 import dev.mirror.app.core.SecureStore
+import dev.mirror.app.core.SoundOffer
 import dev.mirror.app.core.Stored
 import dev.mirror.app.core.Updater
 import dev.mirror.app.core.WakeOnLan
@@ -106,6 +107,7 @@ class Graph(private val app: Application, helpers: Boolean = Features.HELPERS) :
     val trouble: StateFlow<PeerBook.Trouble?> = book.trouble
     val repository: Repository
     val enterOffer = EnterOffer(notes, saved, scope)
+    val soundOffer = SoundOffer(notes, scope)
     override val closures = Closures(notes, scope, System::currentTimeMillis)
     override val updater: Updater
 
