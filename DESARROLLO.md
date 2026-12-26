@@ -13,7 +13,7 @@
 | `desktop` | Ventana del PC (Tauri y Svelte) e instalador |
 | `crates/mirror-setup` | Instalar, actualizar, volver atrás y quitar Slipcast en Windows |
 | `cloud` | Punto de encuentro para conectarse fuera de casa (Cloudflare Workers) |
-| `cloud/descargas` | Espacio público con las versiones, ya firmadas |
+| `cloud/descargas` | Espacio público con las versiones, ya firmadas, y la página de la que un celular descarga la app |
 
 ```bash
 bash scripts/turno.sh cargo cargo test -p mirror-core -j 4
@@ -22,7 +22,7 @@ bash scripts/empaquetar.sh
 ```
 
 - `scripts/empaquetar.sh` deja en `dist/` el instalador y el APK, y lo que usa `publicar.sh`: `slipcast.paquete` y `publicar.exe`. Con `--ensayo` no exige las claves de las versiones.
-- `scripts/claves.sh` crea, una sola vez, las dos claves que firman las versiones. `scripts/publicar.sh` firma una versión y la pone en internet.
+- `scripts/claves.sh` crea, una sola vez, las dos claves que firman las versiones. `scripts/publicar.sh` firma una versión y la pone en internet. Con `pagina` pone solo la página de descarga, que es adonde lleva el código QR del PC.
 - `scripts/prueba.sh` deja `Prueba de Slipcast.exe`, para comprobar el video en otros PC sin instalar nada.
 - `scripts/turno.sh` ejecuta lo pesado con un tope de memoria y, con alguien usando el PC, de uno en uno.
 - Por dentro, los paquetes de Rust y las clases de Kotlin se siguen llamando `mirror`, el primer nombre de la app. Lo que ven la persona, Windows y Android es siempre Slipcast.

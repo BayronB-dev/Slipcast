@@ -4,11 +4,11 @@ Todo lo que se puede hacer, con detalle. Para instalarlo y empezar basta con el 
 
 ## Unir los dos equipos
 
-Se hace una sola vez, con los dos en la misma red. En el PC abre Slipcast; tras instalarlo por primera vez, se abre solo. Si aún no tiene ningún equipo, ofrece **Preparar por cable** y, debajo, **Ya tiene Slipcast**, que enseña el código. Para unir otro más, elige **Añadir dispositivo**. Usa la forma que prefieras:
+Se hace una sola vez, con los dos en la misma red. En el PC abre Slipcast; tras instalarlo por primera vez, se abre solo. Si aún no tiene ningún equipo, ofrece **Unir sin cable** y, debajo, **Preparar por cable**. Para unir otro más, elige **Añadir dispositivo**. Usa la forma que prefieras:
 
 | Forma | Qué hacer |
 |---|---|
-| **Con el código** | En el celular, toca **Escanear el código** y apunta al que muestra el PC. |
+| **Con el código** | Si el celular aún no tiene Slipcast, escanea el código del PC con su cámara: abre la página para descargarla. Después abre Slipcast, toca **Escanear el código** y apunta otra vez al PC. |
 | **Sin código** | Toca tu PC cuando aparezca en el celular y escribe en el PC las seis cifras que te enseña. |
 | **Con el cable USB** | Es la única que deja listos todos los permisos y, si hace falta, instala la app. Mira abajo. |
 
@@ -96,6 +96,7 @@ Para quitarlo del PC, usa Configuración, Aplicaciones, Slipcast.
 | Qué pasa | Qué revisar |
 |---|---|
 | El instalador no se abre | Un antivirus o un PC de empresa pueden bloquearlo, porque todavía no lleva firma digital de pago. |
+| El celular no deja instalar Slipcast | Android puede bloquear lo que no viene de Google Play. Conéctalo al PC con un cable USB y elige **Preparar por cable**. En un Samsung puede ser el **Bloqueador automático**: apágalo en Ajustes, Seguridad y privacidad, instala Slipcast y vuelve a encenderlo. |
 | El celular no encuentra el PC | Que el PC esté encendido y con internet. En el PC: Ajustes, Diagnóstico. |
 | El PC no despierta | Que tenga corriente y el cable de red puesto, que el celular esté en el Wi-Fi de tu casa, y los pasos del BIOS de Ajustes, Encendido. Si hubo un corte de luz, enciéndelo una vez con su botón. |
 | Va lento en casa | Usa el Wi-Fi de 5 GHz y conecta el PC al router con cable. |

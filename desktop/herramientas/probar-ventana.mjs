@@ -38,16 +38,18 @@ const requests = (type) => browser.evaluate(`asked.filter((r) => r.t === ${JSON.
 const main = () => browser.evaluate(`[...document.querySelectorAll("main .boton")].map((b) => b.innerText.trim()).join()`);
 
 await open("sin-dispositivos");
-check("sin dispositivos, lo primero es el cable: el celular todavía no tiene la app", await shows("Une tu PC con tu celular", "Necesitas un cable USB y la depuración por USB activada en el celular.", "Slipcast se instala solo en él.", "Ya tiene Slipcast") && await main() === "Preparar por cable");
+check("sin dispositivos, lo primero es el código, que también descarga la app", await shows("Une tu PC con tu celular", "Escanea un código con el celular para descargar Slipcast en él", "No necesitas cable.", "Preparar por cable") && await main() === "Unir sin cable");
 await click("Preparar por cable");
 check("el cable muestra sus pasos", await shows("Prepara el celular por cable", "Instalar Slipcast", "Unir los dos"));
 await key("Escape", 27);
-check("Escape vuelve de donde se vino", await main() === "Preparar por cable");
-await click("Ya tiene Slipcast", 0, 600);
-check("el código aparece, con la otra forma de unirse", await shows("lee este código", "elige este PC en el celular", "Este PC se llama PC de la sala") && await browser.evaluate(`!!document.querySelector('.code[role="img"] path')`));
+check("Escape vuelve de donde se vino", await main() === "Unir sin cable");
+await click("Unir sin cable", 0, 600);
+check("el código aparece, y dice qué hacer con la app y sin ella", await shows("Escanea este código con la cámara del celular y descarga Slipcast.", "Si ya la tiene, ábrela", "Preparar por cable", "Este PC se llama PC de la sala") && await browser.evaluate(`!!document.querySelector('.code[role="img"] path')`));
 await click("Preparar por cable");
 await key("Escape", 27);
-check("también desde el cable, si se vino del código", await shows("lee este código"));
+check("también desde el cable, si se vino del código", await shows("Escanea este código"));
+await tell({ t: "invite", text: "SLIPCAST1:D60JR3TECT3S.1L3+MV-V/GSN5K4QLXZNGYCY321CDCLBYALA0", ttl_secs: 120 });
+check("si el código no lleva a la página, no promete descargar nada", await shows("Abre Slipcast en el celular y escanea este código.", "elige este PC en el celular") && !(await shows("descarga Slipcast")));
 await click("Preparar por cable");
 await click("Usar el código");
 await key("Escape", 27);
@@ -212,7 +214,7 @@ const DENIED = ["Hace falta un administrador", ADMIN];
 /** Los botones que hay, sin contar el de volver ni el de los ajustes. */
 const offers = () => browser.evaluate(`[...document.querySelectorAll("button")].map((b) => b.innerText.trim()).filter((label) => !["Volver", "Ajustes"].includes(label)).join()`);
 await open("sin-dispositivos-corriente");
-check("en una cuenta corriente, sin ninguno unido, el inicio ya lo dice y no ofrece nada", await shows("Une tu PC con tu celular", ADMIN) && await offers() === "" && !(await shows("cable USB")));
+check("en una cuenta corriente, sin ninguno unido, el inicio ya lo dice y no ofrece nada", await shows("Une tu PC con tu celular", ADMIN) && await offers() === "" && !(await shows("Escanea un código")));
 await open("celular-antiguo-corriente");
 check("ni ofrece actualizar por cable el que ya está unido", await shows("Para actualizarla, entra en Windows con una cuenta de administrador.") && !(await shows("Actualizar por cable")));
 await open("unir-corriente");
@@ -228,7 +230,7 @@ check("sin nada enchufado, el cable es la segunda opción", await main() === "" 
 await tell({ t: "plugged", phone: true });
 check("al enchufar un celular se ofrece, y pasa a ser lo principal", await main() === "Preparar por cable" && await shows("Hay un celular enchufado") && (await said()).startsWith("Hay un celular enchufado"));
 await tell({ t: "plugged", phone: false });
-check("y si se quita, vuelve a su sitio", await main() === "" && await shows("lee este código"));
+check("y si se quita, vuelve a su sitio", await main() === "" && await shows("Escanea este código"));
 
 await open("unir", { still: true });
 const moves = [];
@@ -241,8 +243,8 @@ await sleep(300);
 check("con movimiento reducido no se mueve nada, y todo se ve igual", moves.every((count) => count === 0) && await shows("En Windows se contestó que no")
   && await browser.evaluate(`document.querySelectorAll(".code path").length`) === 1, moves.join());
 
-// Cuanto más grande el cuadro, de más lejos se lee. Con 10 px, a un metro de un monitor de 24 pulgadas.
-for (const [width, height, least] of [[720, 520, 10], [880, 580, 11]]) {
+// Cuanto más grande el cuadro, de más lejos se lee. Lo que da de sí un código que además es un enlace: 41 cuadros.
+for (const [width, height, least] of [[720, 520, 7.5], [880, 580, 8.5]]) {
   await open("unir", { width, height });
   const side = await browser.evaluate(`(() => { const svg = document.querySelector(".code svg"); return svg.getBoundingClientRect().width / svg.viewBox.baseVal.width; })()`);
   check(`en una ventana de ${width} x ${height}, cada cuadro del código mide al menos ${least} px`, side >= least, side.toFixed(2));
@@ -311,7 +313,7 @@ await tell({ ...guided(SEARCHING, null, []), steps: [["find", "done"], ["install
 check("y al dejar de hacer falta, la guía se va", !(await shows("Número de compilación")) && await shows("No desconectes el cable hasta que termine"));
 
 await open("recien-instalado");
-check("así la abre el instalador: con el cable delante, sin moverse ni poner el foco en nada", await shows("Une tu PC con tu celular") && await main() === "Preparar por cable"
+check("así la abre el instalador: con el código delante, sin moverse ni poner el foco en nada", await shows("Une tu PC con tu celular") && await main() === "Unir sin cable"
   && await browser.evaluate("document.activeElement === document.body && !document.querySelector('.moved')"));
 await open("ajustes");
 await tell({ t: "show_pairing" });
@@ -333,7 +335,7 @@ await click("Volver", 0, 40);
 check("una vista se puede usar antes de que termine de entrar", arriving && await shows("Ver celular") && !(await shows("Dispositivos")));
 
 await open("sin-dispositivos");
-await click("Ya tiene Slipcast");
+await click("Unir sin cable");
 if (await shows("Preparar un televisor")) {
   await click("Preparar un televisor");
   check("el televisor se prepara en tres pasos, con los nombres de sus menús", await shows("Prepara un televisor", "Compilación del SO de Android TV", "Depuración inalámbrica", "código de vinculación"));

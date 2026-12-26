@@ -1,0 +1,93 @@
+/* La página que abre el código del PC leído con la cámara. Los colores y la arcilla son los de la app: colores.css es
+   desktop/src/estilo/tokens.css, que pone aquí scripts/publicar.sh junto con la letra y las figuras. */
+@font-face {
+  font-family: "Slipcast Redonda";
+  src: url("letra.woff2") format("woff2");
+  font-weight: 400 750;
+  font-display: swap;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0;
+  padding: var(--e4) max(var(--e5), env(safe-area-inset-right)) var(--e5) max(var(--e5), env(safe-area-inset-left));
+  background: var(--mesa) var(--pared);
+  color: var(--tinta);
+  font: var(--t-cuerpo);
+  -webkit-text-size-adjust: 100%;
+}
+
+main, footer { width: 100%; max-width: 420px; margin: 0 auto; }
+main { flex: 1; }
+h1, h2, p, ol { margin: 0; }
+h1 { font: var(--t-titulo); letter-spacing: -0.01em; text-wrap: balance; }
+h2 { margin-top: var(--e6); font: var(--t-seccion); }
+h1 + p { margin-top: var(--e2); color: var(--tinta-suave); }
+strong { font-weight: 680; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
+
+section { display: none; }
+[data-equipo="android"] .android, [data-equipo="iphone"] .iphone, [data-equipo="pc"] .pc { display: block; }
+
+/* La imagen trae aire arriba y abajo. */
+.figuras { display: block; width: min(256px, 62vw); height: auto; margin: -12px auto -8px; }
+
+.boton {
+  --c: var(--celular);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  margin-top: var(--e5);
+  padding: var(--e2) var(--e5);
+  font: var(--t-boton);
+  text-align: center;
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--soltar);
+}
+.boton:active { transform: scale(0.97); transition: transform var(--pulsar); }
+.pc .boton { --c: var(--pc); }
+/* Un navegador que no sabe aclarar un color se queda sin fondo ni volumen: el color liso. */
+@supports not (color: oklch(from red l c h)) {
+  .boton { background: var(--c); box-shadow: 3px 6px 14px rgb(84 74 140 / 0.35); }
+}
+.nota { margin-top: var(--e3); color: var(--tinta-suave); font: var(--t-nota); text-align: center; }
+
+ol { display: grid; gap: var(--e4); margin-top: var(--e3); padding: 0; list-style: none; counter-reset: paso; }
+li { position: relative; padding-left: 44px; counter-increment: paso; }
+/* El número, hundido en la pared: no es algo que se toque. */
+li::before {
+  content: counter(paso);
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--hundido);
+  box-shadow: inset 2px 3px 5px rgb(84 74 140 / 0.24), inset -1px -1px 3px light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.07));
+  font: 700 16px/30px var(--fuente);
+  text-align: center;
+}
+
+.hoja + .hoja { margin-top: var(--e3); }
+.hoja { margin-top: var(--e6); padding: var(--e4) var(--e5); border-radius: var(--r-fila); background: var(--velada); }
+footer { margin-top: var(--e6); color: var(--tinta-suave); font: var(--t-nota); text-align: center; }
+footer a { display: inline-block; padding: var(--e2) var(--e4); }
+
+@media (prefers-reduced-motion: reduce) {
+  .boton { transition: none; }
+}
+/* Un celular tumbado: las figuras, al lado, y el botón sin desplazarse. */
+@media (orientation: landscape) and (max-height: 480px) {
+  main { max-width: 760px; display: grid; grid-template-columns: min(38vw, 256px) 1fr; column-gap: var(--e6); }
+  .figuras { width: 100%; }
+}

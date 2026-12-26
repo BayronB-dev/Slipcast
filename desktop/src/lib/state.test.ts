@@ -50,7 +50,7 @@ describe("cada estado se ve y se lee distinto", () => {
     const seen = shown(device({ viewing_pc: true, path: "local" }), "missing");
     expect(seen).toMatchObject({ s: "no_service", link: "none", faces: { pc: "preocupado" } });
     expect(shown(null, "connecting").s).toBe("connecting");
-    expect(shown(null)).toMatchObject({ link: "searching", text: "Necesitas un cable USB y la depuración por USB activada en el celular. Te decimos cómo, y Slipcast se instala solo en él." });
+    expect(shown(null)).toMatchObject({ link: "searching", text: "Escanea un código con el celular para descargar Slipcast en él y unirlo a este PC. No necesitas cable." });
   });
 
   it("recién unidos lo celebran, aunque todavía no haya sesión", () => {
@@ -221,7 +221,7 @@ describe("unirse, en palabras", () => {
 
   it("y en el inicio no pide nada que en esa cuenta no se pueda hacer", () => {
     const first = (standard: boolean) => statusText("no_devices", null, 0, standard);
-    expect(first(false)).toContain("cable USB");
+    expect(first(false)).toContain("Escanea un código");
     expect(first(true)).toBe(pairingText("not_admin", true).help);
     const old = device({ outdated: "other" }), ours = device({ outdated: "this" });
     expect(statusText("outdated", old, 0, false)).toContain("Actualízala");

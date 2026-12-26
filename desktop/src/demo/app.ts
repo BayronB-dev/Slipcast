@@ -8,11 +8,13 @@ import type {
 import type { Section } from "../views/Settings.svelte";
 
 const MINUTE = 60_000;
-/** De verdad, hechos con `PairInvite::to_text`: del mismo PC, en 192.168.1.10. El segundo, además en 10.0.0.7. */
+/** La página de la que un celular descarga la app: tan larga como la de verdad, para que el código tenga los mismos cuadros. */
+const PAGE = "https://descargas-de-slipcast.para-ejemplos.app/#";
+/** De verdad, hechos con `PairInvite::to_text` e `invite_link`: del mismo PC, en 192.168.1.10. El segundo, además en 10.0.0.7. */
 const CODES = [
-  "SLIPCAST1:D60JR3TECT3S.1L3+MV-V/GSN5K4QLXZNGYCY321CDCLBYALA0",
-  "SLIPCAST1:VD0WQL1K2HO5 8LDB7GP9T%0/XK4QLXZNGYCY321CDCLBYAL5C100070",
-  "SLIPCAST1:D70QS18BP9VJPSV10N3O8/T08RT4QLXZNGYCY321CDCLBYALA0",
+  `${PAGE}SLIPCAST1:D60JR3TECT3S.1L3+MV-V/GSN5K4QLXZNGYCY321CDCLBYALA0`,
+  `${PAGE}SLIPCAST1:VD0WQL1K2HO5%208LDB7GP9T%250/XK4QLXZNGYCY321CDCLBYAL5C100070`,
+  `${PAGE}SLIPCAST1:D70QS18BP9VJPSV10N3O8/T08RT4QLXZNGYCY321CDCLBYALA0`,
 ];
 /** El número que enseña el celular de ejemplo. */
 const DIGITS = "048291";

@@ -23,6 +23,7 @@ use mirror_core::clock::unix_ms;
 use mirror_core::{Command, DisconnectReason, Event, LinkStats, PairingError, PeerRecord, Reachability};
 use mirror_proto::cloud::Why;
 use mirror_proto::ipc::*;
+use mirror_proto::pairing::invite_link;
 use mirror_proto::session::*;
 use mirror_proto::signal::*;
 use mirror_proto::{DeviceId, DeviceKind};
@@ -81,6 +82,8 @@ pub struct Setup {
     pub can_suspend: bool,
     /// El punto de encuentro de Slipcast. Compilado para pruebas, ninguno.
     pub official: Option<String>,
+    /// La página de la que un celular descarga la app: `https://servidor`. Compilado para pruebas, ninguna.
+    pub page: Option<String>,
     /// La versión de Windows, para Diagnóstico.
     pub windows: String,
     /// El puerto que se pidió; 0 si daba igual.
@@ -538,6 +541,10 @@ impl Hub {
             Event::Invite { text, ttl, ended } => {
                 let ended = ended.map(|why| self.pairing_problem(why));
                 let ttl_secs = ttl.as_secs().min(u16::MAX.into()) as u16;
+                // Por el cable no lo lee ninguna cámara: va tal cual.
+                let by_cable = self.pairing.as_ref().is_some_and(|pairing| pairing.cable);
+                let page = self.setup.page.as_deref().filter(|_| !by_cable);
+                let text = page.map_or(text.clone(), |page| invite_link(page, &text));
                 self.tell_pairing(UiEvent::Invite { text, ttl_secs, ended });
             }
             Event::PairingAsk { name, left } => {

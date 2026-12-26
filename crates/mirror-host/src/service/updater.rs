@@ -28,6 +28,17 @@ use std::time::{Duration, Instant};
 
 /// Dónde se publican las versiones, mientras ningún aviso diga otra cosa.
 const COMPILED: Option<&str> = option_env!("MIRROR_DESCARGAS");
+
+fn official() -> Option<String> {
+    COMPILED.map(str::trim).filter(|base| is_address(base)).map(str::to_owned)
+}
+
+/// La página de la que un celular descarga la app: está en ese mismo sitio (`cloud/descargas/pagina`).
+pub fn page() -> Option<String> {
+    // Un celular no admite otra cosa.
+    official().filter(|base| base.starts_with("https://"))
+}
+
 /// Lo que ocupa una versión instalada, en veces lo que pesa su paquete. Hoy son dos y media.
 const UNPACKED: u64 = 3;
 /// Lo que tiene que quedar libre en el disco.
@@ -84,7 +95,7 @@ impl Kit {
             machine: Arc::new(Installed),
             paths: windows.paths().clone(),
             keys: KEYS.into(),
-            base: COMPILED.map(str::trim).filter(|base| is_address(base)).map(str::to_owned),
+            base: official(),
             forced: None,
             state,
         })

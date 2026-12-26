@@ -286,6 +286,12 @@ impl PairInvite {
     }
 }
 
+/// El código detrás de la dirección de una página, que ofrece descargar la app. Así sirve también leído con la cámara
+/// del celular, y lo que va detrás de `#` el navegador no se lo cuenta al servidor. Lo entiende [`PairInvite::from_text`].
+pub fn invite_link(page: &str, code: &str) -> String {
+    format!("{}/#{}", page.trim_end_matches('/'), code.replace('%', "%25").replace(' ', "%20"))
+}
+
 /// Si empieza como los nuestros, pero con otro número.
 fn is_of_another_version(code: &str) -> bool {
     let word = INVITE_PREFIX.trim_end_matches(|c: char| c == ':' || c.is_ascii_digit());
@@ -499,9 +505,15 @@ mod tests {
             let invite = invite(&mut state);
             let text = invite.to_text();
             let escaped = text.replace('%', "%25").replace(' ', "%20");
+            let ours = invite_link("https://ejemplo.app", &text);
+            assert_eq!(ours, format!("https://ejemplo.app/#{escaped}"));
+            assert_eq!(invite_link("https://ejemplo.app/", &text), ours);
+            let allowed = |c: char| c.is_ascii_alphanumeric() || "$%*+-./:".contains(c);
+            assert!(escaped.chars().all(allowed), "cabe en un enlace: {ours}");
             // Quien arma enlaces puede escapar de más, y el principio no distingue mayúsculas.
             let all: String = text.bytes().map(|byte| format!("%{byte:02X}")).collect();
             for link in [
+                ours,
                 format!("https://ejemplo.app/u#{escaped}"),
                 format!("HTTPS://EJEMPLO.APP/U?x=1#{escaped}"),
                 format!("https://ejemplo.app/u#{all}"),

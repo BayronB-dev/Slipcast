@@ -14,7 +14,7 @@ export function statusText(now: Situation, device: DeviceView | null, at: number
   if (now === "no_service") return "El servicio no responde. Se sigue intentando.";
   if (now === "connecting") return "Conectando con el servicio";
   if (!device && standard) return PAIRING.not_admin.help;
-  if (!device) return "Necesitas un cable USB y la depuración por USB activada en el celular. Te decimos cómo, y Slipcast se instala solo en él.";
+  if (!device) return "Escanea un código con el celular para descargar Slipcast en él y unirlo a este PC. No necesitas cable.";
   switch (now) {
     case "outdated":
       if (device.outdated === "this") return "Su versión de Slipcast es más nueva. Actualiza este PC en Ajustes, Versión.";

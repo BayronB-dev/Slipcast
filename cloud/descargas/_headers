@@ -1,3 +1,8 @@
+# La página de descarga: nada de fuera, y a dónde se va desde ella no se le cuenta a nadie.
+/
+  Content-Security-Policy: default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
 # El aviso cambia siempre en el mismo sitio. Una parte se llama como su huella, así que no cambia nunca.
 /estable/*
   Cache-Control: no-store

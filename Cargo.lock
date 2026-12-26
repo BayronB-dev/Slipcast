@@ -2624,7 +2624,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-android"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-cable"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "log",
  "mirror-proto",
@@ -2658,7 +2658,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-core"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -2691,7 +2691,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-desktop"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2716,7 +2716,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-host"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -2745,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-instalador"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "getrandom 0.3.4",
  "mirror-setup",
@@ -2758,7 +2758,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-proto"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "base64 0.22.1",
  "postcard",
@@ -2771,7 +2771,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-setup"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -2787,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-sim"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -2803,7 +2803,7 @@ dependencies = [
 
 [[package]]
 name = "mirror-sound"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "anyhow",
  "crossbeam-channel",

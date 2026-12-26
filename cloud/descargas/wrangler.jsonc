@@ -8,5 +8,6 @@
   "observability": { "enabled": false },
   // Solo archivos: sin «main», ninguna petición ejecuta código ni gasta el cupo gratuito del punto de encuentro.
   // La carpeta la prepara scripts/publicar.sh, y solo se sube con él: así el aviso nunca llega antes que sus partes.
-  "assets": { "directory": "./dist/subida", "html_handling": "none", "not_found_handling": "none" }
+  // «auto-trailing-slash» es lo que enseña index.html en la dirección a secas.
+  "assets": { "directory": "./dist/subida", "html_handling": "auto-trailing-slash", "not_found_handling": "none" }
 }

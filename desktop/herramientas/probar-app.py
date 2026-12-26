@@ -478,11 +478,11 @@ def unir():
     """Desde que lo abre el instalador hasta que un celular se une de cerca."""
     with opened("--unir", phones=()) as (service, app):
         page, window = app.page(), app.window("Slipcast")
-        page.wait("Slipcast se instala solo en él")
+        page.wait("No necesitas cable")
         still = page.js("document.activeElement === document.body && !document.querySelector('.moved')")
         check("con --unir sale ya donde se une el primero, sin moverse ni poner el foco en nada", still and "BeginPairing" not in service.names())
-        page.click("Ya tiene Slipcast")
-        page.wait("lee este código")
+        page.click("Unir sin cable")
+        page.wait("escanea este código")
         time.sleep(3)
         desktop.focus(window, False)
         time.sleep(1)
@@ -509,12 +509,12 @@ def unir():
         check("al unirse vuelve al inicio y lo dice", True)
         before = len(service.asked)
         page.click("Añadir dispositivo")
-        page.wait("lee este código")
+        page.wait("escanea este código")
         page.click("Volver")
         service.wait("CancelPairing", before)
         check("y al salir de la pantalla de unir ya no se atiende a nadie", True)
         page.click("Añadir dispositivo")
-        page.wait("lee este código")
+        page.wait("escanea este código")
         service.tell({"PairingAsk": {"name": "Otra tableta", "left": 3}})
         page.wait("quiere unirse")
         before = len(service.asked)
@@ -522,7 +522,7 @@ def unir():
         service.wait("Subscribe", before)
         service.tell(state("tableta"))
         service.wait("BeginPairing", before)
-        page.wait("lee este código")
+        page.wait("escanea este código")
         check("si el servicio se reinicia pide otro código, y del número no queda nada", not page.shows("quiere unirse"))
 
 
@@ -701,7 +701,7 @@ def cable():
 def cuenta_corriente():
     """Solo un administrador une un celular. Se dice antes de enseñar un código o de tocar el celular."""
     with with_adb(dict(phones=[handset()])) as (service, _, page, calls, _):
-        page.wait("lee este código")
+        page.wait("escanea este código")
         service.tell("standard")
         page.click("Preparar por cable")
         page.wait("Hace falta un administrador")
@@ -717,7 +717,7 @@ def cuenta_corriente():
         service.tell(state())
         page.wait("Une tu PC con tu celular")
         check("sin ninguno unido, el inicio lo dice antes de ofrecer nada", page.shows("entra en Windows con una cuenta de administrador")
-              and not page.shows("Preparar por cable") and not page.shows("Ya tiene Slipcast"))
+              and not page.shows("Preparar por cable") and not page.shows("Unir sin cable"))
 
 
 @case
@@ -755,7 +755,7 @@ def cable_y_version_nueva():
         check("mientras se prepara un celular no se espera para cambiar de versión", service.asked[before] == ("Update", "cancel"), service.asked[before:])
         before = len(service.asked)
         page.click("Usar el código")
-        page.wait("lee este código")
+        page.wait("escanea este código")
         service.tell(update(dict(waiting=dict(by=None))))
         time.sleep(1)
         check("al dejarlo, sí", "Update" not in service.names(before))
@@ -785,7 +785,7 @@ def television():
 
 def offers_television(page):
     """Los ayudantes están ocultos si la página no se compiló con ellos."""
-    page.wait("lee este código")
+    page.wait("escanea este código")
     offered = page.shows("Preparar un televisor")
     if not offered:
         print("      esta compilación no los ofrece: npm run build -- --mode ayudantes")

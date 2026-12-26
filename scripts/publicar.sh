@@ -4,7 +4,8 @@
 #        La deja firmada en este PC, sin subir nada. Pide la contraseña de la clave principal.
 #   bash scripts/publicar.sh subir       la pone en internet: desde ese momento la ofrecen todos los PC
 #   bash scripts/publicar.sh comprobar   baja lo que hay en internet, como lo haría un PC
-# Las tres se pueden repetir, también tras un corte. Desde PowerShell, en lugar de «bash scripts/publicar.sh»:
+#   bash scripts/publicar.sh pagina      pone solo la página de la que un celular descarga la app. Las versiones, igual
+# Las cuatro se pueden repetir, también tras un corte. Desde PowerShell, en lugar de «bash scripts/publicar.sh»:
 #   & "C:\Program Files\Git\bin\bash.exe" C:/Users/Administrator/Desktop/Mirror/scripts/publicar.sh
 #
 # Antes de subirla se puede probar: «preparar» deja en cloud/descargas/dist/publico justo lo que verán los PC.
@@ -202,6 +203,51 @@ preparar() {
   para_powershell publicar.sh subir
 }
 
+# La página de descarga. Lo que comparte con la app sale de su sitio, para que no haya dos copias.
+pone_pagina() { # la carpeta
+  cp cloud/descargas/_headers cloud/descargas/pagina/* "$1/"
+  cp desktop/src/estilo/tokens.css "$1/colores.css"
+  cp desktop/src/estilo/mirror-redonda.woff2 "$1/letra.woff2"
+  cp design/fuente/OFL.txt "$1/letra-licencia.txt"
+  cp desktop/public/personajes/pareja.webp "$1/pareja.webp"
+  cp desktop/src-tauri/icons/128x128.png "$1/icono.png"
+}
+
+pagina_a_la_vista() {
+  curl -fsS -o "$taller/pagina" "$base/" 2>/dev/null && cmp -s "$taller/pagina" cloud/descargas/pagina/index.html
+}
+
+# Cada subida reemplaza todo lo que hay: con la página va también la versión publicada, que no cambia.
+pagina() {
+  local intento
+  mira_dist
+  # Lo que dejó una subida a medias puede estar ya en internet sin que desde aquí se vea: no se pisa con lo de antes.
+  cmp -s "$publico/estable/aviso" "$publicado" || ! cmp -s "$publico/estable/aviso" "$subida/estable/aviso" ||
+    acaba "La última subida no terminó. Termínala antes:" "$(para_powershell publicar.sh subir)"
+  [ -d cloud/node_modules/wrangler ] || (cd cloud && npm ci --prefer-offline --no-audit --no-fund)
+  trae_lo_publicado
+  if [ "$ultimo" ]; then
+    [ -f "$taller/publico/estable/aviso" ] ||
+      acaba "No se subió nada: la versión publicada no se pudo comprobar, y se perdería. Publica antes una:" \
+        "$(para_powershell publicar.sh preparar)"
+    cp "$ultimo" "$taller/publico/estable/aviso"
+  fi
+  rm -rf "$subida"
+  cp -r "$taller/publico" "$subida"
+  pone_pagina "$subida"
+  echo "Subiendo la página de descarga."
+  despliega
+  for intento in {1..40}; do
+    ! pagina_a_la_vista || break
+    [ "$intento" != 40 ] || acaba "Está subida, pero desde aquí todavía no se ve. Repite la orden en unos minutos."
+    sleep 3
+  done
+  [ -z "$ultimo" ] || dist/publicar.exe comprobar "$base" || acaba "La página está, pero la versión publicada no. Repite la orden."
+  rm -rf "$subida"
+  echo
+  echo "La página de descarga está en $base/"
+}
+
 a_la_vista() {
   curl -fsS -o "$taller/visto" "$base/estable/aviso" 2>/dev/null && cmp -s "$taller/visto" "$publico/estable/aviso"
 }
@@ -229,7 +275,7 @@ subir() {
     rm -rf "$subida"
     mkdir -p "$subida/estable"
     cp -r "$publico/partes" "$subida/"
-    cp cloud/descargas/_headers "$subida/"
+    pone_pagina "$subida"
     # Nada que un PC no aceptaría: ni con una parte estropeada aquí, ni preparado hace medio año.
     sella "$publico/estable/aviso" "$subida" ||
       acaba "No se subió nada: lo preparado se estropeó o ya caducó. Prepáralo otra vez:" "$otra_vez"
@@ -267,5 +313,6 @@ case "${1:-} $#" in
   preparar\ *) shift; preparar "$@" ;;
   'subir 1') subir ;;
   'comprobar 1') comprobar || exit 1 ;;
-  *) sed -n 2,15p "$0" >&2; exit 2 ;;
+  'pagina 1') pagina ;;
+  *) sed -n 2,16p "$0" >&2; exit 2 ;;
 esac

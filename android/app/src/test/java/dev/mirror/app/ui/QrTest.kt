@@ -2,6 +2,7 @@ package dev.mirror.app.ui
 
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
+import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import dev.mirror.app.ui.pair.looksLikeInvite
@@ -18,12 +19,19 @@ import org.junit.Test
 class QrTest {
     /** Como los del PC con dos direcciones: 37 bytes en base45, en el modo alfanumérico y con corrección M. */
     private val invite = "SLIPCAST1:" + Random(7).let { r -> List(56) { "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:".random(r) } }.joinToString("")
-    private val code = QRCodeWriter().encode(invite, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M))
+    private val code = coded(invite, ErrorCorrectionLevel.M)
+
+    /** El que enseña el PC desde la 0.4.4: el mismo, tras una dirección tan larga como la de verdad, con la corrección que le queda. */
+    private val link = "https://descargas-de-slipcast.para-ejemplos.app/#" + invite.replace("%", "%25").replace(" ", "%20")
+    private val linked = coded(link, ErrorCorrectionLevel.L)
+
+    private fun coded(text: String, correction: ErrorCorrectionLevel) =
+        QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.ERROR_CORRECTION to correction))
 
     /** Un cuadro de la cámara apuntando al monitor: girado, con ruido, luz desigual y relleno al final de cada fila. */
     private fun frame(
         width: Int = 1280, height: Int = 720, stride: Int = 1344, pixels: Float = 5.5f, degrees: Double = 0.0,
-        inverted: Boolean = false, noise: Int = 12, seed: Int = 1,
+        inverted: Boolean = false, noise: Int = 12, seed: Int = 1, code: BitMatrix = this.code,
     ): ByteArray {
         val random = Random(seed)
         val out = ByteArray(stride * height)
@@ -56,6 +64,16 @@ class QrTest {
     fun se_lee_desde_lejos() {
         assertEquals("cuadros por lado, sin contar el borde", 33, code.width - 2 * 4)
         assertEquals("a la mitad de tamaño en la foto", invite, read(frame(pixels = 2.8f)))
+    }
+
+    /** A 2,8 puntos por cuadro equivale más o menos a un metro de un monitor de 24 pulgadas, con la ventana del PC al mínimo. */
+    @Test
+    fun el_que_ademas_descarga_la_app_tambien_se_lee_desde_lejos() {
+        assertEquals("cuadros por lado, sin contar el borde", 41, linked.width - 2 * 4)
+        for (seed in 1..5) for (degrees in listOf(0.0, 12.0, 90.0)) for (pixels in listOf(5.5f, 4f, 2.8f)) {
+            assertEquals("$pixels a $degrees", link, read(frame(pixels = pixels, degrees = degrees, seed = seed, code = linked)))
+        }
+        assertTrue(looksLikeInvite(link))
     }
 
     @Test

@@ -502,9 +502,9 @@ class HistoriasCompletasDeLosTropiezos : HistoriasConPantalla() {
         const val STEPS = 80
         val STATES = listOf("Idle", "Digits", "Confirm", "Failed", "sin red")
         const val PC = "Despacho-PC"
-        const val SEARCHING = "En el PC, abre Slipcast y elige «Añadir dispositivo» o «Ya tiene Slipcast»."
+        const val SEARCHING = "En el PC, abre Slipcast y elige «Unir sin cable» o «Añadir dispositivo»."
         const val DAMAGED_CODE = "SLIPCAST1:ABC"
-        const val CAMERA = "Abre Slipcast en el PC, elige «Añadir dispositivo» o «Ya tiene Slipcast» y escanea el código."
+        const val CAMERA = "Abre Slipcast en el PC, elige «Unir sin cable» o «Añadir dispositivo» y escanea el código."
         const val NO_WIFI = "Conecta este celular al Wi-Fi de tu casa."
         const val DECLINED = "No se aceptó en el PC. Inténtalo otra vez y pulsa Sí cuando Windows pregunte."
         const val NO_ANSWER = "El PC no respondió. Comprueba que siga enseñando el código y que los dos estén en la misma red."

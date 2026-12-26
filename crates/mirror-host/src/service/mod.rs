@@ -149,6 +149,7 @@ pub fn run(
         version: options.version,
         can_suspend: !options.real_power || power::can_suspend(),
         official: cloud::official(),
+        page: updater::page(),
         windows: machine::windows_version(),
         port: options.port,
         development: options.development.told.clone(),

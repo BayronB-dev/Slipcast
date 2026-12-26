@@ -28,7 +28,7 @@ MARGEN = 0.6
 # Lo que en la ventana no sale nunca. Iría dentro del programa para nada.
 SOLO_CELULAR = {
     "figuras": {"candado-arco", "candado-cuerpo", "sombra-candado-clara", "sombra-candado-oscura"},
-    "iconos": {"bateria", "camara", "candado-arco", "candado-cuerpo", "disco-lavanda", "flecha", "girar", "qr", "teclado"},
+    "iconos": {"bateria", "camara", "candado-arco", "candado-cuerpo", "disco-lavanda", "flecha", "girar", "teclado"},
     "personajes": {"pc-dormido"},
 }
 

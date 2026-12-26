@@ -106,6 +106,7 @@ impl Bench {
             version: "0.4.0".into(),
             can_suspend: false,
             official: Some("https://encuentro.ejemplo.app".into()),
+            page: None,
             windows: "10.0.26200.7462 (Professional)".into(),
             port: 47820,
             development: None,
@@ -1960,6 +1961,18 @@ fn unirse_solo_se_le_cuenta_a_la_ventana_que_tiene_la_pantalla() {
     assert!(matches!(bench.commands()[..], [Command::CancelPairing]));
     bench.core(code("SLIPCAST1:tarde", None));
     assert!(!bench.take().iter().any(|output| matches!(output, Output::Ui(..))));
+}
+
+/// Con la cámara del celular lleva a descargar la app, y la app lo sigue entendiendo. Por el cable no lo lee ninguna cámara.
+#[test]
+fn el_codigo_a_la_vista_es_un_enlace_a_la_pagina_de_descarga() {
+    for (cable, seen) in [(false, "https://descargas.ejemplo.app/#SLIPCAST1:A%20B%25"), (true, "SLIPCAST1:A B%")] {
+        let mut bench = joining(cable);
+        bench.hub.setup.page = Some("https://descargas.ejemplo.app".into());
+        bench.core(code("SLIPCAST1:A B%", None));
+        let told = bench.told_ui();
+        assert!(matches!(&told[..], [UiEvent::Invite { text, .. }] if text == seen), "{told:?}");
+    }
 }
 
 #[test]

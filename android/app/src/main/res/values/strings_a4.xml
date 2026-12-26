@@ -6,8 +6,8 @@
 
     <!-- Unir -->
     <string name="unir_titulo">Une tu PC con tu celular</string>
-    <!-- «Ya tiene Slipcast» es lo que enseña un PC que aún no tiene ningún equipo. -->
-    <string name="unir_texto">En el PC, abre Slipcast y elige «Añadir dispositivo» o «Ya tiene Slipcast».</string>
+    <!-- «Unir sin cable» es lo que enseña un PC que aún no tiene ningún equipo. -->
+    <string name="unir_texto">En el PC, abre Slipcast y elige «Unir sin cable» o «Añadir dispositivo».</string>
     <string name="unir_tarda">¿No aparece tu PC? Los dos deben estar en la misma red.</string>
     <string name="unir_sin_red">Conecta este celular al Wi-Fi de tu casa.</string>
     <string name="unir_abrir_wifi">Conectar al Wi-Fi</string>
@@ -31,7 +31,7 @@
 
     <!-- La cámara -->
     <string name="emparejar_titulo">Une tu PC</string>
-    <string name="emparejar_texto">Abre Slipcast en el PC, elige «Añadir dispositivo» o «Ya tiene Slipcast» y escanea el código.</string>
+    <string name="emparejar_texto">Abre Slipcast en el PC, elige «Unir sin cable» o «Añadir dispositivo» y escanea el código.</string>
     <string name="emparejar_cable">También puedes usar el cable USB</string>
     <string name="emparejar_sin_codigo">Unir con %s sin código</string>
     <string name="emparejar_elegir">Elegir un PC de tu red</string>

@@ -218,10 +218,10 @@ class UnirEnVivo {
 
     @Test fun mientras_busca_dice_que_abrir_en_el_pc() {
         open()
-        sees("Une tu PC con tu celular", "En el PC, abre Slipcast y elige «Añadir dispositivo» o «Ya tiene Slipcast».", "Escanear el código", "Usar el cable USB")
+        sees("Une tu PC con tu celular", "En el PC, abre Slipcast y elige «Unir sin cable» o «Añadir dispositivo».", "Escanear el código", "Usar el cable USB")
         missing("¿No aparece tu PC? Los dos deben estar en la misma red.", "Cancelar")
         turn(nearby = Nearby(true, late = true))
-        sees("En el PC, abre Slipcast y elige «Añadir dispositivo» o «Ya tiene Slipcast».", "¿No aparece tu PC? Los dos deben estar en la misma red.")
+        sees("En el PC, abre Slipcast y elige «Unir sin cable» o «Añadir dispositivo».", "¿No aparece tu PC? Los dos deben estar en la misma red.")
         press("Usar el cable USB")
         assertEquals(listOf<Any>("cable"), done)
         press("Escanear el código")
@@ -370,11 +370,11 @@ class UnirEnVivo {
     @Test fun un_codigo_que_falla_al_instante_tambien_se_explica() {
         open()
         press("Escanear el código")
-        sees("Abre Slipcast en el PC, elige «Añadir dispositivo» o «Ya tiene Slipcast» y escanea el código.")
+        sees("Abre Slipcast en el PC, elige «Unir sin cable» o «Añadir dispositivo» y escanea el código.")
         turn(Pairing.Failed(PairingError.CORRUPT))
         pass(400)
         hears("El código no se leyó completo.")
-        missing("Abre Slipcast en el PC, elige «Añadir dispositivo» o «Ya tiene Slipcast» y escanea el código.")
+        missing("Abre Slipcast en el PC, elige «Unir sin cable» o «Añadir dispositivo» y escanea el código.")
         assertEquals(listOf(Place.ROOT), places.toList())
     }
 

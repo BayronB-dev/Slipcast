@@ -89,7 +89,7 @@ Con movimiento reducido cambian sin animación.
 └───────────────────────────────────────────────────────────┘
 ```
 
-Sin ningún equipo unido, el inicio pide el cable y avisa de la depuración: «Une tu PC con tu celular», **Preparar por cable** y, debajo, «Ya tiene Slipcast». Al pulsarlo, los pasos para activarla salen antes de conectar nada; con el celular enchufado, los de su marca. «Añadir dispositivo» no sale hasta que haya uno.
+Sin ningún equipo unido, el inicio ofrece primero lo que no pide nada: «Une tu PC con tu celular», **Unir sin cable** y, debajo, «Preparar por cable». Al pulsar lo segundo, los pasos para activar la depuración salen antes de conectar nada; con el celular enchufado, los de su marca. «Añadir dispositivo» no sale hasta que haya uno.
 
 **Unir un celular.** El código manda: ocupa todo el alto, para leerlo desde un metro. A su lado, el PC del que sale y una sola cosa que hacer.
 
@@ -111,7 +111,7 @@ Sin ningún equipo unido, el inicio pide el cable y avisa de la depuración: «U
 ```
 
 - La ficha del código **sale del PC y vuelve a él**; deja un hueco en la pared. Al renovarse se da la vuelta una vez, en 300 ms, sin cuenta atrás. Lo que se está escribiendo no se entera.
-- Cada cuadro del código mide 10 px o más, también en la ventana más pequeña. Va con los menos cuadros posibles (29 × 29) y la corrección que quepa sin añadir ninguno.
+- El código es un enlace: leído con la cámara del celular abre la página de la que se descarga la app (`cloud/descargas/pagina`), y leído desde la app, une. Por eso lleva 41 × 41 cuadros, y cada uno mide 7,5 px o más también en la ventana más pequeña. Va con los menos posibles y la corrección que quepa sin añadir ninguno.
 - **Las cifras** son fichas que caen en su hueco, de tres en tres, y el PC las sigue con la mirada. Si no eran, se sacuden y se caen; si eran, se hunden en la pared.
 - Cuando falta aceptar en Windows no hay ningún botón: desde la ventana no se puede, y no se insinúa.
 - Al unirse, el celular llega por delante, ocupa el sitio del código y se enchufa. Por cable ya estaba ahí, y en el inicio sigue enchufado: «Unidos».
@@ -150,8 +150,8 @@ Español neutro, de tú, frases cortas, sin signos de exclamación. Un celular y
 | Situación | Texto |
 |---|---|
 | Sin unir | Une tu PC con tu celular. |
-| Código a la vista, en el PC | Abre Slipcast en el celular y lee este código. Si no puedes leerlo, elige este PC en el celular. |
-| Buscando, en el celular | En el PC, abre Slipcast y elige «Añadir dispositivo» o «Ya tiene Slipcast». |
+| Código a la vista, en el PC | Escanea este código con la cámara del celular y descarga Slipcast. Si ya la tiene, ábrela y escanéalo desde ella. |
+| Buscando, en el celular | En el PC, abre Slipcast y elige «Unir sin cable» o «Añadir dispositivo». |
 | Se pide el número | PC: “moto g(60)” quiere unirse. Escribe el número que ves en él. Celular: Escribe este número en Despacho-PC. |
 | El número no era | PC: No coincide. Te quedan 2 intentos. Celular: No coincidió. Escríbelo otra vez. |
 | Falta el sí de Windows | PC: Acepta el aviso de Windows. Celular: Falta aceptar en el PC. |

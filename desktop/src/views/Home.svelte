@@ -77,8 +77,8 @@
     <div class="actions"><SaveReport saved={model.saved} {request} /></div>
   {:else if current === "no_devices"}
     {#if !model.standard}
-      <div class="actions"><button class="boton arcilla calido" onclick={() => go("cable")}><ClayIcon name="cable" size={32} />Preparar por cable</button></div>
-      <div class="actions other"><button class="accion" onclick={() => go("pair")}>Ya tiene Slipcast</button></div>
+      <div class="actions"><button class="boton arcilla calido" onclick={() => go("pair")}><ClayIcon name="qr" size={32} />Unir sin cable</button></div>
+      <div class="actions other"><button class="accion" onclick={() => go("cable")}>Preparar por cable</button></div>
     {/if}
   {:else if device}
     <div class="actions">

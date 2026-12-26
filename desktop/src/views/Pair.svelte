@@ -24,6 +24,7 @@
 
   // --- En qué se está
 
+  /** Hecho para repartirse, es un enlace a la página de la que se descarga la app. La app también lo entiende. */
   const code = $derived(model.invite);
   /** Ya se enseñó un código desde que se pidió: si falta y nadie dice por qué, se lo llevó otra ventana. */
   let had = $state(false);
@@ -90,8 +91,10 @@
         return {
           title: "Une tu celular",
           help: model.plugged
-            ? "Hay un celular enchufado. Por cable queda listo también para manejarlo desde aquí."
-            : "Abre Slipcast en el celular y lee este código. Si no puedes leerlo, elige este PC en el celular.",
+            ? "Hay un celular enchufado: prepáralo por cable o escanea el código con la cámara para descargar Slipcast."
+            : code?.startsWith("https:")
+              ? "Escanea este código con la cámara del celular y descarga Slipcast. Si ya la tiene, ábrela y escanéalo desde ella."
+              : "Abre Slipcast en el celular y escanea este código. Si no puedes, elige este PC en el celular.",
         };
     }
   });
