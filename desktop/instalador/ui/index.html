@@ -8,6 +8,7 @@
   <script src="instalador.js" defer></script>
 </head>
 <body>
+  <!-- Los textos los pone todos instalador.js, en el idioma de la persona. -->
   <!-- Las imágenes traen pintada una sombra clara, que de noche parece un halo y con el filtro del
        barro cambiaría de color: aquí se quita, y la hoja de estilos pone la que toca. -->
   <svg class="oculto" aria-hidden="true">
@@ -38,15 +39,15 @@
   </div>
   <label class="conservar panel">
     <span>
-      <span class="pregunta">Conservar mis dispositivos</span>
-      <span class="nota">Si vuelves a instalarlo, no tendrás que unirlos otra vez.</span>
+      <span class="pregunta"></span>
+      <span class="nota"></span>
     </span>
     <button class="interruptor" role="switch" aria-checked="false"><span class="arcilla"></span></button>
   </label>
   <div class="acciones">
     <button class="boton arcilla"></button>
     <button class="accion"></button>
-    <p class="avance hueco" role="progressbar" aria-label="Progreso"><span></span><b></b></p>
+    <p class="avance hueco" role="progressbar"><span></span><b></b></p>
   </div>
 </body>
 </html>

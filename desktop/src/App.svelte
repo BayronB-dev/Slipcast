@@ -4,7 +4,8 @@
   import { fly } from "svelte/transition";
   import type { Bridge } from "./lib/bridge";
   import type { AppEvent, DeviceId } from "./lib/contract";
-  import { anticipate, initialModel, isOver, pickDevice, reduce, type Model } from "./lib/model";
+  import { language, say, speak, type Language } from "./lib/language.svelte";
+  import { anticipate, initialModel, isOver, pickDevice, pickFile, reduce, type Model } from "./lib/model";
   import Calm from "./parts/Calm.svelte";
   import { fadeAway, sendOff } from "./parts/leave";
   import Notice from "./parts/Notice.svelte";
@@ -66,6 +67,8 @@
     const timer = setTimeout(() => (joined = celebrating ? { id, celebrating: false } : null), celebrating ? CELEBRATE_MS : LOOK_MS - CELEBRATE_MS);
     return () => clearTimeout(timer);
   });
+  /** El idioma que eligió la persona; `null`, el de Windows. */
+  let spoken = $state<Language | null>(null);
   let now = $state(Date.now());
   /** Cuántos celulares han pedido el número. */
   let asked = $state(0);
@@ -92,6 +95,13 @@
 
   onMount(() => {
     bridge.connect((event) => {
+      // Aparte del modelo: así, al abrir, se sabe antes de que haya nada que enseñar.
+      if (event.t === "language") {
+        spoken = event.chosen;
+        // Lo que redactó el servicio está en el de antes. Al volver a Diagnóstico se le pide otra vez.
+        if (latest.diagnostics && event.now !== language()) update({ ...latest, diagnostics: null });
+        return speak(event.now);
+      }
       if (event.t === "file" && cancelled.has(event.transfer)) return;
       // Venía de camino cuando se salió de la pantalla del código. Por cable, solo se pide en el último paso.
       if (event.t === "pairing_confirm" && view !== "pair" && !latest.cable?.steps.some(([step, state]) => step === "pair" && state === "active")) return;
@@ -124,6 +134,7 @@
 
   const request: Bridge["request"] = (what) => {
     if (what.t === "cancel_file") cancelled.add(what.transfer);
+    if (what.t === "set_language") spoken = what.language;
     update(anticipate(latest, what));
     bridge.request(what);
   };
@@ -256,14 +267,14 @@
   {:else if viewing && port}
     {#key port}
       <Viewer bind:this={viewer} {port} id={viewing.id} called={viewing.name} path={viewed?.path ?? null} version={viewed?.version ?? null}
-        file={model.files.findLast((f) => f.id === viewing.id)} error={model.error} {seat} settled={!room} turning={!!turning} behind={counting}
-        {request} {complain} dismiss={() => update({ ...latest, files: latest.files.filter((f) => !isOver(f)) })} />
+        file={pickFile(model.files.filter((f) => f.id === viewing.id))} error={model.error} {seat} settled={!room} turning={!!turning} behind={counting}
+        {request} {complain} dismiss={() => update({ ...latest, files: latest.files.filter((f) => f.id !== viewing.id || !isOver(f)) })} />
     {/key}
     {#if model.power}<div class="over">{@render warning()}</div>{/if}
   {:else if model.power}
     {@render warning()}
   {:else if shown === "settings" && model.state}
-    <Settings {model} ui={model.state} {now} {request} {go} bind:section />
+    <Settings {model} ui={model.state} chosen={spoken} {now} {request} {go} bind:section />
   {:else if shown === "pair"}
     <Pair {model} {asked} {request} {go} />
   {:else if shown === "cable"}
@@ -276,7 +287,7 @@
   {#if error && !model.power && !viewing}
     <div class="error" transition:fly={{ y: -24, duration: still.current ? 0 : 260 }}>
       <Notice who="pc" face="preocupado" title={error} urgent>
-        {#snippet actions()}<button class="accion" onclick={() => complain(null)}>Entendido</button>{/snippet}
+        {#snippet actions()}<button class="accion" onclick={() => complain(null)}>{say("Entendido", "Got it")}</button>{/snippet}
       </Notice>
     </div>
   {/if}

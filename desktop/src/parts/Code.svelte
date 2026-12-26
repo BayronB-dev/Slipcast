@@ -2,6 +2,7 @@
   import { quadIn, quadOut } from "svelte/easing";
   import { prefersReducedMotion as still } from "svelte/motion";
   import { encode } from "uqr";
+  import { say } from "../lib/language.svelte";
 
   let { text }: { text: string } = $props();
 
@@ -36,7 +37,7 @@
   };
 </script>
 
-<div class="code" role="img" aria-label="Código para unir el celular">
+<div class="code" role="img" aria-label={say("Código para unir el celular", "Code to pair the phone")}>
   {#key text}
     <div class="frame arcilla" in:turn={-90} out:turn={90}>
       <svg viewBox="-3 -3 {code.size + 6} {code.size + 6}" aria-hidden="true"><path d={squares} shape-rendering="crispEdges" /></svg>

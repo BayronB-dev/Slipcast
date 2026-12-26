@@ -1,6 +1,7 @@
 //! Lo que impide que Slipcast funcione en este PC. Se mira antes de abrir la ventana: si no, lo diría Windows, en
 //! otro idioma o con un número, y la persona no sabría qué hacer.
 
+use mirror_proto::Language;
 use mirror_setup::windows::{build, is_arm};
 
 /// Windows 10 de mayo de 2020. De ahí a la última de Windows 10 son todas la misma base.
@@ -19,16 +20,25 @@ pub enum Obstacle {
 impl Obstacle {
     /// Qué pasa y qué se puede hacer.
     pub fn text(self) -> &'static str {
+        let language = Language::current();
         match self {
-            Self::OldWindows => {
+            Self::OldWindows => language.pick(
                 "Slipcast necesita Windows 11, o Windows 10 de 2020 o posterior. Actualiza Windows y vuelve a \
-                 abrir este instalador."
-            }
-            Self::Arm => "Este PC tiene un procesador ARM y Slipcast todavía no funciona en él.",
-            Self::NoWebView => {
+                 abrir este instalador.",
+                "Slipcast needs Windows 11, or Windows 10 from 2020 or later. Update Windows and open this \
+                 installer again.",
+            ),
+            Self::Arm => language.pick(
+                "Este PC tiene un procesador ARM y Slipcast todavía no funciona en él.",
+                "This PC has an ARM processor, and Slipcast doesn't work on it yet.",
+            ),
+            // No se cita el botón: lo escribe Windows, en su idioma, que puede ser otro.
+            Self::NoWebView => language.pick(
                 "A este Windows le falta WebView2, una pieza gratuita de Microsoft con la que Slipcast dibuja \
-                 sus ventanas. Pulsa Aceptar para abrir su página, instálala y vuelve a abrir este instalador."
-            }
+                 sus ventanas. Instálala y vuelve a abrir este instalador.\n\n¿Abrir ahora su página?",
+                "This Windows is missing WebView2, a free Microsoft component that Slipcast uses to draw its \
+                 windows. Install it and open this installer again.\n\nOpen its page now?",
+            ),
         }
     }
 }

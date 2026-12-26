@@ -7,6 +7,7 @@
 use super::capture::{duplicate, Desktop};
 use super::convert::{Converter, Rotation};
 use super::encoder::{self, threads, EncoderConfig, Frame, Limits, VideoEncoder};
+use super::explain;
 use super::gpu::Gpu;
 use super::screens::{Card, Layout, Place, NVIDIA};
 use super::source::{Source, Trouble};
@@ -16,6 +17,8 @@ use crate::service::launch::Child;
 use crate::win;
 use anyhow::{bail, Context, Result};
 use mirror_proto::ipc::{RateMode, Via, VideoStep};
+use mirror_proto::language::{both, Both, Language};
+use mirror_proto::say;
 use mirror_proto::session::{Codec, Quality};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
@@ -58,18 +61,27 @@ pub enum Note {
     Testing(Piece),
     Tested(Piece, Outcome),
     Done,
+    /// Ni siquiera empezó, y por qué. Lo anota quien la lanza.
+    Unable(Both),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Machine {
     pub mirror: String,
-    pub date: String,
+    pub date: Date,
     pub windows: String,
     pub processor: String,
     pub threads: usize,
     pub on_battery: bool,
     pub cards: Vec<Card>,
     pub screens: Vec<ScreenFacts>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Date {
+    pub year: u16,
+    pub month: u16,
+    pub day: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -89,14 +101,14 @@ pub enum Outcome {
     },
     Encoded(EncoderFacts),
     /// Qué estaba haciendo y qué pasó.
-    Failed(String, String),
+    Failed(Both, Both),
 }
 
 /// Lo que hizo un codificador con un texto a 1080p y 60 cuadros.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EncoderFacts {
     /// Quién dice ser y qué ajustes no acepta.
-    pub name: String,
+    pub name: Both,
     pub open_ms: f32,
     pub first_ms: f32,
     /// Lo que tarda cada cuadro: la mediana y el que solo superan cinco de cada cien.
@@ -110,8 +122,18 @@ pub struct EncoderFacts {
     pub still_bytes: usize,
     /// Claves que nadie pidió.
     pub extra_keys: u32,
-    /// Lo que tarda cada cuadro en 4K. Vacío si no se prueba; si no puede, por qué.
-    pub big: String,
+    pub big: Big,
+}
+
+/// Lo que tarda cada cuadro en 4K.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Big {
+    #[default]
+    Untested,
+    Ms(f32),
+    /// No puede, y por qué.
+    Failed(Both),
 }
 
 /// `slipcast-host prueba`, con los argumentos que le sigan:
@@ -159,7 +181,7 @@ struct Diary(File);
 impl Diary {
     fn create(path: &Path) -> Result<Self> {
         let file = OpenOptions::new().create(true).write(true).truncate(true).open(path);
-        Ok(Self(file.context("no se puede escribir el resultado")?))
+        Ok(Self(file.context(both("no se puede escribir el resultado", "the result can't be written"))?))
     }
 
     fn write(&mut self, note: &impl Serialize) {
@@ -187,7 +209,8 @@ pub fn everything(notes: &Path, stop: &AtomicBool, mut tell: impl FnMut(Note, f3
     let machine = machine()?;
     let pieces = pieces(&machine);
     tell(Note::Machine(machine), 0.0);
-    let exe = std::env::current_exe().context("no se sabe dónde está este programa")?;
+    let exe = std::env::current_exe()
+        .context(both("no se sabe dónde está este programa", "it isn't known where this program is"))?;
     // Con los permisos del servicio, las bibliotecas nunca se buscan en otro sitio: quien pudiera dejar allí una
     // la vería cargada con ellos.
     let volunteer = !win::is_system();
@@ -200,7 +223,10 @@ pub fn everything(notes: &Path, stop: &AtomicBool, mut tell: impl FnMut(Note, f3
             // Slipcast solo deja cargar bibliotecas de sitios seguros, y a algún controlador podría faltarle una.
             let Some(again) = delegate(&exe, notes, *piece, true, stop) else { return Ok(()) };
             if matches!(again, Outcome::Encoded(_)) {
-                *what += "; sin limitar de dónde salen las bibliotecas, sí funciona";
+                *what = both(
+                    format!("{what}; sin limitar de dónde salen las bibliotecas, sí funciona"),
+                    format!("{what:+}; it does work when libraries can come from anywhere"),
+                );
             }
         }
         tell(Note::Tested(*piece, outcome), (at + 1) as f32 / pieces.len() as f32);
@@ -250,7 +276,7 @@ fn delegate(exe: &Path, notes: &Path, piece: Piece, anywhere: bool, stop: &Atomi
     let args = args.map(str::to_owned);
     let child = match Child::launch(exe, &args, None) {
         Ok(child) => child,
-        Err(error) => return Some(Outcome::Failed("lanzar".into(), error.to_string())),
+        Err(error) => return Some(Outcome::Failed(both("lanzar", "launching"), win::reason(&error))),
     };
     let deadline = Instant::now() + PATIENCE;
     let given_up = || stop.load(Ordering::Relaxed);
@@ -261,19 +287,23 @@ fn delegate(exe: &Path, notes: &Path, piece: Piece, anywhere: bool, stop: &Atomi
     drop(child);
     let told = read::<Told>(&std::fs::read_to_string(notes).unwrap_or_default());
     let _ = std::fs::remove_file(notes);
-    let end = if ended { format!("se cayó (0x{code:08X})") } else { "se quedó colgado".into() };
+    let end = if ended {
+        both(format!("se cayó (0x{code:08X})"), format!("it crashed (0x{code:08X})"))
+    } else {
+        both("se quedó colgado", "it hung")
+    };
     (!given_up()).then(|| conclude(told, end))
 }
 
 /// Cómo fue, según lo que llegó a anotar. `end`: cómo acabó el proceso, si no le dio tiempo a contarlo.
-fn conclude(mut told: Vec<Told>, end: String) -> Outcome {
+fn conclude(mut told: Vec<Told>, end: Both) -> Outcome {
     match told.pop() {
         Some(Told::Ended(outcome)) => outcome,
-        None => Outcome::Failed("empezar".into(), end),
+        None => Outcome::Failed(starting(), end),
         Some(Told::Doing(what)) => match told.pop() {
             // Solo le faltaba el 4K: lo demás ya estaba medido, y vale.
             Some(Told::Ended(Outcome::Encoded(facts))) => {
-                Outcome::Encoded(EncoderFacts { big: end, ..facts })
+                Outcome::Encoded(EncoderFacts { big: Big::Failed(end), ..facts })
             }
             _ => Outcome::Failed(what, end),
         },
@@ -306,24 +336,45 @@ fn machine() -> Result<Machine> {
     })
 }
 
-fn today() -> String {
-    const MONTHS: [&str; 12] = [
-        "enero",
-        "febrero",
-        "marzo",
-        "abril",
-        "mayo",
-        "junio",
-        "julio",
-        "agosto",
-        "septiembre",
-        "octubre",
-        "noviembre",
-        "diciembre",
-    ];
+fn today() -> Date {
     let now = unsafe { GetLocalTime() };
-    let month = MONTHS.get((now.wMonth as usize).wrapping_sub(1)).unwrap_or(&"");
-    format!("{} de {month} de {}", now.wDay, now.wYear)
+    Date { year: now.wYear, month: now.wMonth, day: now.wDay }
+}
+
+/// «23 de diciembre», o «December 23».
+fn day_of(date: Date, language: Language) -> String {
+    let months = language.pick(
+        [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ],
+        [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ],
+    );
+    let month = months.get((date.month as usize).wrapping_sub(1)).copied().unwrap_or_default();
+    say!(language, "{day} de {month}", "{month} {day}", day = date.day)
 }
 
 windows::core::link!("ntdll.dll" "system" fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32);
@@ -355,8 +406,13 @@ fn registry(key: PCWSTR, name: PCWSTR) -> Option<String> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Told {
-    Doing(String),
+    Doing(Both),
     Ended(Outcome),
+}
+
+/// Lo primero que hace cada proceso.
+fn starting() -> Both {
+    both("empezar", "starting")
 }
 
 /// En las mismas condiciones que el agente: sin ellas, lo que saliera aquí no diría nada de Slipcast.
@@ -368,39 +424,46 @@ fn test(piece: Piece, anywhere: bool, diary: &mut Diary) -> Result<()> {
     }
     win::raise_process_priority();
     win::raise_priority(THREAD_PRIORITY_TIME_CRITICAL);
-    let mut doing = "empezar";
-    let mut told = |what| {
-        doing = what;
-        diary.write(&Told::Doing(what.into()));
+    let mut doing = starting();
+    let mut told = |what: Both| {
+        doing = what.clone();
+        diary.write(&Told::Doing(what));
     };
     let outcome = match piece {
         Piece::Capture(screen) => capture(screen, &mut told),
         Piece::Encoder(card, step) => measure(card, step, &mut told).map(Outcome::Encoded),
     };
-    let outcome = outcome.unwrap_or_else(|error| Outcome::Failed(doing.into(), format!("{error:#}")));
+    let outcome = outcome.unwrap_or_else(|error| Outcome::Failed(doing, explain(&error)));
     diary.write(&Told::Ended(outcome.clone()));
     // Lo que más puede atascar a una tarjeta modesta va al final, con lo demás ya anotado.
     if let (Piece::Encoder(card, step), Outcome::Encoded(facts)) = (piece, outcome) {
         let limit = Limits::of(step).size;
         if limit.0 >= BIG.0 && limit.1 >= BIG.1 {
-            diary.write(&Told::Doing("4K".into()));
-            let big = big(card, step).unwrap_or_else(|error| format!("{error:#}"));
+            diary.write(&Told::Doing(both("4K", "4K")));
+            let big = big(card, step).map_or_else(|error| Big::Failed(explain(&error)), Big::Ms);
             diary.write(&Told::Ended(Outcome::Encoded(EncoderFacts { big, ..facts })));
         }
     }
     Ok(())
 }
 
-fn capture(screen: usize, doing: &mut dyn FnMut(&'static str)) -> Result<Outcome> {
-    doing("abrir la tarjeta");
-    follow_input_desktop().context("no se pudo seguir al escritorio")?;
+fn opening_card() -> Both {
+    both("abrir la tarjeta", "opening the graphics card")
+}
+
+fn capture(screen: usize, doing: &mut dyn FnMut(Both)) -> Result<Outcome> {
+    doing(opening_card());
+    follow_input_desktop().context(both("no se pudo seguir al escritorio", "couldn't follow the desktop"))?;
     let layout = Layout::read()?;
-    let wanted = layout.screens.get(screen).context("esa pantalla ya no está")?;
+    let wanted = layout
+        .screens
+        .get(screen)
+        .context(both("esa pantalla ya no está", "that screen is no longer there"))?;
     let gpu = Gpu::open_on(wanted.place)?;
-    doing("pedir la captura");
+    doing(both("pedir la captura", "requesting the capture"));
     // Aparte, para que quede el código de error tal como lo da Windows.
     drop(duplicate(&gpu, wanted)?);
-    doing("capturar");
+    doing(both("capturar", "capturing"));
     let from = Instant::now();
     let mut desktop = Desktop::default();
     desktop.place(screen as u8)?;
@@ -415,13 +478,15 @@ fn capture(screen: usize, doing: &mut dyn FnMut(&'static str)) -> Result<Outcome
                 Ok(())
             }
             Err(Trouble::Lost) => desktop.open(&gpu, screen as u8).map(|_| ()),
-            Err(Trouble::Denied) => bail!("Windows no da permiso para verla"),
-            Err(Trouble::NoScreen) => bail!("está apagada"),
-            Err(Trouble::NoEncoder) => bail!("sin codificador"),
+            Err(Trouble::Denied) => {
+                bail!(both("Windows no da permiso para verla", "Windows doesn't allow viewing it"))
+            }
+            Err(Trouble::NoScreen) => bail!(both("está apagada", "it's turned off")),
+            Err(Trouble::NoEncoder) => bail!(both("sin codificador", "no encoder")),
             Err(Trouble::OtherGpu(error) | Trouble::Failed(error)) => return Err(error),
         };
     }
-    let first = first.context("no llegó ninguna imagen")?;
+    let first = first.context(both("no llegó ninguna imagen", "no image arrived"))?;
     Ok(Outcome::Captured { first_ms: ms(first), images })
 }
 
@@ -466,21 +531,24 @@ impl Bench {
 }
 
 fn open_card(card: usize) -> Result<Gpu> {
-    let gpu = Gpu::open_on(*Layout::read()?.places.get(card).context("esa tarjeta ya no está")?)?;
+    let layout = Layout::read()?;
+    let place =
+        layout.places.get(card).context(both("esa tarjeta ya no está", "that card is no longer there"))?;
+    let gpu = Gpu::open_on(*place)?;
     gpu.boost_clocks(true);
     Ok(gpu)
 }
 
-fn measure(card: usize, step: VideoStep, doing: &mut dyn FnMut(&'static str)) -> Result<EncoderFacts> {
+fn measure(card: usize, step: VideoStep, doing: &mut dyn FnMut(Both)) -> Result<EncoderFacts> {
     const PERIOD: Duration = Duration::from_micros(1_000_000 / FPS as u64);
-    doing("abrir la tarjeta");
+    doing(opening_card());
     let gpu = open_card(card)?;
-    doing("abrir el codificador");
+    doing(both("abrir el codificador", "opening the encoder"));
     let from = Instant::now();
     let mut bench = Bench::new(&gpu, step, SIZE)?;
     let mut facts =
         EncoderFacts { name: bench.encoder.describe(), open_ms: ms(from.elapsed()), ..Default::default() };
-    doing("primer cuadro");
+    doing(both("primer cuadro", "encoding the first frame"));
     facts.first_ms = bench.encode(&gpu, 0, false, 1.0)?.2;
 
     let (mut next, mut times, mut extra) = (Instant::now(), Vec::new(), 0);
@@ -502,21 +570,21 @@ fn measure(card: usize, step: VideoStep, doing: &mut dyn FnMut(&'static str)) ->
         let settled = &sizes[sizes.len() / 3..];
         settled.iter().sum::<usize>() as f32 * 8.0 * FPS as f32 / settled.len() as f32 / 1e6
     };
-    doing("moverse a 20 Mbps");
+    doing(both("moverse a 20 Mbps", "moving at 20 Mbps"));
     facts.mbps.0 = mbps(&play(&mut bench, 45, &|at| at * 5, 1.0)?);
-    doing("quedarse quieto");
+    doing(both("quedarse quieto", "holding still"));
     play(&mut bench, 10, &|_| 220, 0.0)?;
-    doing("cambiar de ventana");
+    doing(both("cambiar de ventana", "switching windows"));
     facts.change_kb = play(&mut bench, 1, &|_| 900, 1.0)?.iter().sum::<usize>() as u32 / 1024;
     play(&mut bench, 10, &|_| 900, 0.0)?;
-    doing("moverse a 5 Mbps");
+    doing(both("moverse a 5 Mbps", "moving at 5 Mbps"));
     bench.encoder.set_bitrate(SLOW)?;
     facts.mbps.1 = mbps(&play(&mut bench, 45, &|at| 900 - at * 5, 1.0)?);
-    doing("volver a quedarse quieto");
+    doing(both("volver a quedarse quieto", "holding still again"));
     // Con poca tasa no le daría tiempo a afinarse del todo, y lo que interesa es lo que gasta después.
     bench.encoder.set_bitrate(FAST)?;
     facts.still_bytes = play(&mut bench, 40, &|_| 680, 0.0)?.pop().unwrap_or(0);
-    doing("dar una clave");
+    doing(both("dar una clave", "giving a keyframe"));
     bench.encode(&gpu, 680, true, 0.0)?;
     times.sort_unstable_by(f32::total_cmp);
     let at = |percent: usize| times[(times.len() - 1) * percent / 100];
@@ -524,14 +592,14 @@ fn measure(card: usize, step: VideoStep, doing: &mut dyn FnMut(&'static str)) ->
     Ok(facts)
 }
 
-/// Lo que tarda cada cuadro en 4K.
-fn big(card: usize, step: VideoStep) -> Result<String> {
+/// Los milisegundos que tarda cada cuadro en 4K.
+fn big(card: usize, step: VideoStep) -> Result<f32> {
     let gpu = open_card(card)?;
     let mut bench = Bench::new(&gpu, step, BIG)?;
     let mut times =
         (0..8).map(|at| Ok(bench.encode(&gpu, at * 5, false, 1.0)?.2)).collect::<Result<Vec<_>>>()?;
     times.sort_unstable_by(f32::total_cmp);
-    Ok(format!("{} ms", comma(times[times.len() / 2], 1)))
+    Ok(times[times.len() / 2])
 }
 
 // ---------------------------------------------------------------- Lo que se cuenta
@@ -561,8 +629,10 @@ fn verdict(notes: &[Note]) -> Option<(u32, f32)> {
     })
 }
 
-/// El archivo de los voluntarios: arriba lo que entiende cualquiera y debajo lo que se midió.
+/// El archivo de los voluntarios: arriba lo que entiende cualquiera y debajo lo que se midió. Como su ventana, solo en
+/// español.
 pub fn report(notes: &[Note]) -> String {
+    const LANGUAGE: Language = Language::Es;
     let mut text = match (verdict(notes), notes.contains(&Note::Done)) {
         (_, false) => "La prueba no llegó a terminar. Debajo dice hasta dónde llegó.".to_owned(),
         (Some((fps, _)), _) => {
@@ -575,10 +645,10 @@ pub fn report(notes: &[Note]) -> String {
         match note {
             Note::Machine(machine) => describe(&mut text, machine),
             Note::Testing(piece) if notes.last() == Some(note) => {
-                let _ = writeln!(text, "{}: se cortó aquí", title(*piece));
+                let _ = writeln!(text, "{}: se cortó aquí", title(*piece, LANGUAGE));
             }
             Note::Tested(piece, outcome) => {
-                let _ = writeln!(text, "{}: {}", title(*piece), detail(outcome));
+                let _ = writeln!(text, "{}: {}", title(*piece, LANGUAGE), detail(outcome, LANGUAGE));
             }
             _ => {}
         }
@@ -590,6 +660,7 @@ pub fn report(notes: &[Note]) -> String {
 fn describe(text: &mut String, machine: &Machine) {
     let Machine { mirror, date, windows, processor, threads, .. } = machine;
     let power = if machine.on_battery { ", con batería" } else { "" };
+    let date = format!("{} de {}", day_of(*date, Language::Es), date.year);
     let _ = writeln!(text, "Slipcast {mirror}, {date}\n{windows}\n{processor}, {threads} hilos{power}");
     for (at, card) in machine.cards.iter().enumerate() {
         let Card { name, driver, vendor, device, .. } = card;
@@ -604,81 +675,114 @@ fn describe(text: &mut String, machine: &Machine) {
     text.push('\n');
 }
 
-fn title(piece: Piece) -> String {
+fn title(piece: Piece, language: Language) -> String {
     match piece {
-        Piece::Capture(screen) => format!("Capturar la pantalla {}", screen + 1),
+        Piece::Capture(screen) => {
+            say!(language, "Capturar la pantalla {}", "Capture screen {}", screen + 1)
+        }
         Piece::Encoder(card, VideoStep { via, codec, rate }) => {
             let via = match via {
-                Via::Nvenc => format!("Tarjeta {} con NVENC", card + 1),
-                Via::Vendor => format!("Tarjeta {} por Windows", card + 1),
-                Via::Windows => "Windows en el procesador".into(),
+                Via::Nvenc => say!(language, "Tarjeta {} con NVENC", "Card {} with NVENC", card + 1),
+                Via::Vendor => say!(language, "Tarjeta {} por Windows", "Card {} through Windows", card + 1),
+                Via::Windows => language.pick("Windows en el procesador", "Windows on the processor").into(),
             };
             let codec = match codec {
                 Codec::H264 => "H.264",
                 Codec::Hevc => "HEVC",
             };
             let rate = match rate {
-                RateMode::Own => "propia",
-                RateMode::Driver => "del controlador",
+                RateMode::Own => language.pick("tasa propia", "bitrate set by Slipcast"),
+                RateMode::Driver => language.pick("tasa del controlador", "bitrate set by the driver"),
             };
-            format!("{via}, {codec}, tasa {rate}")
+            format!("{via}, {codec}, {rate}")
         }
     }
 }
 
-fn detail(outcome: &Outcome) -> String {
+fn detail(outcome: &Outcome, language: Language) -> String {
+    let number = |number, decimals| decimal(number, decimals, language);
     match outcome {
-        Outcome::Captured { first_ms, images } => {
-            format!("bien; primera imagen a los {} ms, {images} en segundo y medio", comma(*first_ms, 0))
+        Outcome::Captured { first_ms, images } => say!(
+            language,
+            "bien; primera imagen a los {} ms, {images} en segundo y medio",
+            "OK; first image after {} ms, {images} in a second and a half",
+            number(*first_ms, 0)
+        ),
+        Outcome::Failed(doing, what) => {
+            let what = what.text(language).replace(['\r', '\n'], " ");
+            say!(language, "FALLA al {}: {what}", "FAILED while {}: {what}", doing.text(language))
         }
-        Outcome::Failed(doing, what) => format!("FALLA al {doing}: {}", what.replace(['\r', '\n'], " ")),
         Outcome::Encoded(facts) => {
-            let keys = if facts.extra_keys > 0 {
-                format!(", {} claves de más", facts.extra_keys)
-            } else {
-                String::new()
+            let keys = match facts.extra_keys {
+                0 => String::new(),
+                1 => language.pick(", una clave de más", ", one extra keyframe").into(),
+                keys => say!(language, ", {keys} claves de más", ", {keys} extra keyframes"),
             };
-            let big = if facts.big.is_empty() { String::new() } else { format!(", 4K {}", facts.big) };
-            format!(
+            let big = match &facts.big {
+                Big::Untested => String::new(),
+                Big::Ms(ms) => format!(", 4K {} ms", number(*ms, 1)),
+                Big::Failed(why) => say!(language, ", en 4K falla: {}", ", 4K fails: {}", why.text(language)),
+            };
+            say!(
+                language,
                 "{}/{} ms por cuadro; abre en {} ms y da el primero en {}; de 20 y 5 Mbps salen {} y {}; \
                  cambio de ventana {} KB, quieta {} bytes{keys}{big} [{}]",
-                comma(facts.p50_ms, 2),
-                comma(facts.p95_ms, 2),
-                comma(facts.open_ms, 0),
-                comma(facts.first_ms, 1),
-                comma(facts.mbps.0, 1),
-                comma(facts.mbps.1, 1),
+                "{}/{} ms per frame; opens in {} ms and gives the first one in {}; of 20 and 5 Mbps it uses {} \
+                 and {}; window change {} KB, still image {} bytes{keys}{big} [{}]",
+                number(facts.p50_ms, 2),
+                number(facts.p95_ms, 2),
+                number(facts.open_ms, 0),
+                number(facts.first_ms, 1),
+                number(facts.mbps.0, 1),
+                number(facts.mbps.1, 1),
                 facts.change_kb,
                 facts.still_bytes,
-                facts.name,
+                facts.name.text(language),
             )
         }
     }
 }
 
-fn comma(number: f32, decimals: usize) -> String {
-    format!("{number:.decimals$}").replace('.', ",")
+/// Con coma en español y con punto en inglés.
+fn decimal(number: f32, decimals: usize, language: Language) -> String {
+    format!("{number:.decimals$}").replace('.', language.pick(",", "."))
 }
 
-/// Lo que quedó escrito, en líneas para Diagnóstico. Vale también para una prueba que se cortó.
-pub fn summary(result: &str) -> Vec<(String, String)> {
-    let notes = read::<Note>(result);
+/// Lo que dejó escrito una prueba.
+pub fn notes(result: &str) -> Vec<Note> {
+    read(result)
+}
+
+/// Cómo se llama en Diagnóstico.
+pub fn name(language: Language) -> &'static str {
+    language.pick("Prueba de video", "Video test")
+}
+
+/// Cómo fue, en líneas para Diagnóstico. Vale también para una prueba que se cortó. De la que no hay notas no hay nada
+/// que contar.
+pub fn summary(notes: &[Note], language: Language) -> Vec<(String, String)> {
     let date = notes.iter().find_map(|note| match note {
-        Note::Machine(machine) => machine.date.rsplit_once(" de ").map(|(day, _)| day.to_owned()),
+        Note::Machine(machine) => Some(day_of(machine.date, language) + ", "),
         _ => None,
     });
-    let outcome = match (verdict(&notes), notes.last()) {
-        (Some((fps, p50)), Some(Note::Done)) => format!("{fps} cuadros por segundo, {} ms", comma(p50, 1)),
-        (None, Some(Note::Done)) => "este PC no puede mostrar su pantalla".into(),
-        (_, Some(Note::Testing(piece))) => format!("se cortó en «{}»", title(*piece)),
-        _ => "no llegó a terminar".into(),
+    let outcome = match (verdict(notes), notes.last()) {
+        (_, None) => return Vec::new(),
+        (_, Some(Note::Unable(why))) => why.text(language).to_owned(),
+        (Some((fps, p50)), Some(Note::Done)) => {
+            let p50 = decimal(p50, 1, language);
+            say!(language, "{fps} cuadros por segundo, {p50} ms", "{fps} frames per second, {p50} ms")
+        }
+        (None, Some(Note::Done)) => {
+            language.pick("este PC no puede mostrar su pantalla", "this PC can't show its screen").into()
+        }
+        (_, Some(Note::Testing(piece))) => {
+            say!(language, "se cortó en «{}»", "it was cut off at “{}”", title(*piece, language))
+        }
+        _ => language.pick("no llegó a terminar", "it didn't finish").into(),
     };
-    let mut lines = vec![(
-        "Prueba de video".into(),
-        format!("{}{outcome}", date.map_or(String::new(), |date| date + ", ")),
-    )];
+    let mut lines = vec![(name(language).into(), date.unwrap_or_default() + &outcome)];
     lines.extend(notes.iter().filter_map(|note| match note {
-        Note::Tested(piece, outcome) => Some((title(*piece), detail(outcome))),
+        Note::Tested(piece, outcome) => Some((title(*piece, language), detail(outcome, language))),
         _ => None,
     }));
     lines
@@ -687,6 +791,7 @@ pub fn summary(result: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mirror_proto::Language::{En, Es};
 
     fn card(vendor: u32, device: u32) -> Card {
         Card { name: "Una tarjeta".into(), driver: "31.0.101.2111".into(), vendor, device, software: false }
@@ -696,7 +801,7 @@ mod tests {
         let software = Card { software: true, ..card(0x1414, 0x8C) };
         Machine {
             mirror: "0.4.0".into(),
-            date: "23 de diciembre de 2026".into(),
+            date: Date { year: 2026, month: 12, day: 23 },
             windows: "Windows 10.0.19045 Core".into(),
             processor: "Intel(R) Core(TM) i5-1135G7".into(),
             threads: 8,
@@ -711,7 +816,7 @@ mod tests {
     }
 
     fn encoded(p50_ms: f32, p95_ms: f32) -> Outcome {
-        Outcome::Encoded(EncoderFacts { p50_ms, p95_ms, name: "Uno".into(), ..Default::default() })
+        Outcome::Encoded(EncoderFacts { p50_ms, p95_ms, name: both("Uno", "One"), ..Default::default() })
     }
 
     const VENDOR: VideoStep = VideoStep { via: Via::Vendor, codec: Codec::H264, rate: RateMode::Own };
@@ -750,7 +855,7 @@ mod tests {
         let line = |tested| report(&finished(tested)).lines().next().unwrap().to_owned();
         let vendor = |outcome| (Piece::Encoder(0, VENDOR), outcome);
         let windows = |outcome| (Piece::Encoder(0, WINDOWS), outcome);
-        let failed = || Outcome::Failed("primer cuadro".into(), "el codificador no contesta".into());
+        let failed = || Outcome::Failed(both("primer cuadro", "x"), both("el codificador no contesta", "x"));
         let yes = |fps| format!("Este PC es compatible con Slipcast: {fps} cuadros por segundo.");
         let no = "Este PC todavía no es compatible con Slipcast.";
 
@@ -766,36 +871,112 @@ mod tests {
         assert_eq!(line(vec![captured(), (other, encoded(2.0, 3.0))]), no);
     }
 
+    fn written(notes: &[Note]) -> String {
+        notes.iter().map(|note| serde_json::to_string(note).unwrap() + "\n").collect()
+    }
+
+    fn told(notes: &[Note], language: Language) -> Vec<String> {
+        summary(notes, language).into_iter().map(|(name, value)| format!("{name}: {value}")).collect()
+    }
+
     #[test]
     fn lo_que_se_corto_dice_hasta_donde_llego() {
         let piece = Piece::Encoder(0, VENDOR);
-        let notes = [Note::Machine(laptop()), Note::Testing(piece)];
-        let written: String = notes.iter().map(|note| serde_json::to_string(note).unwrap() + "\n").collect();
+        let cut = [Note::Machine(laptop()), Note::Testing(piece)];
         // Se fue la luz a mitad de la línea siguiente.
-        let lines = summary(&(written + r#"{"tested":[{"enco"#));
-        let expected = "23 de diciembre, se cortó en «Tarjeta 1 por Windows, H.264, tasa propia»";
-        assert_eq!(lines, [("Prueba de video".to_owned(), expected.to_owned())]);
-        let text = report(&notes);
+        let left = notes(&(written(&cut) + r#"{"tested":[{"enco"#));
+        assert_eq!(left, cut);
+        assert_eq!(
+            told(&left, Es),
+            ["Prueba de video: 23 de diciembre, se cortó en «Tarjeta 1 por Windows, H.264, tasa propia»"]
+        );
+        assert_eq!(
+            told(&left, En),
+            ["Video test: December 23, it was cut off at “Card 1 through Windows, H.264, bitrate set by Slipcast”"]
+        );
+        let text = report(&cut);
         assert!(
             text.starts_with("La prueba no llegó a terminar.") && text.contains("propia: se cortó aquí"),
             "{text}"
         );
+        assert!(text.contains("Slipcast 0.4.0, 23 de diciembre de 2026"), "{text}");
+        assert_eq!(told(&cut[..1], Es), ["Prueba de video: 23 de diciembre, no llegó a terminar"]);
         for junk in ["", "\n\n", "{}", "no es JSON", "\u{0}\u{1}"] {
-            assert_eq!(summary(junk), [("Prueba de video".to_owned(), "no llegó a terminar".to_owned())]);
+            assert!(notes(junk).is_empty() && summary(&notes(junk), Es).is_empty());
         }
     }
 
     #[test]
     fn el_diagnostico_resume_la_prueba() {
         let vendor = Piece::Encoder(0, VENDOR);
-        let failed = Outcome::Failed("abrir el codificador".into(), "error\r\nraro".into());
-        let notes =
-            finished(vec![captured(), (vendor, failed), (Piece::Encoder(0, WINDOWS), encoded(3.96, 5.0))]);
-        let written: String = notes.iter().map(|note| serde_json::to_string(note).unwrap() + "\n").collect();
-        let lines = summary(&written);
-        assert_eq!(lines[0].1, "23 de diciembre, 60 cuadros por segundo, 4,0 ms");
-        assert_eq!(lines.len(), 4);
-        assert_eq!(lines[2].1, "FALLA al abrir el codificador: error  raro");
+        let failed = Outcome::Failed(
+            both("abrir el codificador", "opening the encoder"),
+            both("error\r\nraro", "odd"),
+        );
+        let tested = vec![captured(), (vendor, failed), (Piece::Encoder(0, WINDOWS), encoded(3.96, 5.0))];
+        // Como llega: escrita por otro proceso.
+        let notes = notes(&written(&finished(tested)));
+        let spanish = told(&notes, Es);
+        assert_eq!(spanish.len(), 4);
+        assert_eq!(spanish[0], "Prueba de video: 23 de diciembre, 60 cuadros por segundo, 4,0 ms");
+        assert_eq!(
+            spanish[1],
+            "Capturar la pantalla 1: bien; primera imagen a los 35 ms, 60 en segundo y medio"
+        );
+        assert!(spanish[2].ends_with(": FALLA al abrir el codificador: error  raro"), "{}", spanish[2]);
+        let english = told(&notes, En);
+        assert_eq!(
+            english[..3],
+            [
+                "Video test: December 23, 60 frames per second, 4.0 ms",
+                "Capture screen 1: OK; first image after 35 ms, 60 in a second and a half",
+                "Card 1 through Windows, H.264, bitrate set by Slipcast: FAILED while opening the encoder: odd",
+            ]
+        );
+        assert!(
+            english[3].contains("3.96/5.00 ms per frame") && english[3].ends_with("[One]"),
+            "{english:?}"
+        );
+    }
+
+    /// Cada medida en su sitio en los dos idiomas: las dos frases reciben las mismas, y en el mismo orden.
+    #[test]
+    fn las_medidas_dicen_lo_mismo_en_los_dos_idiomas() {
+        let facts = EncoderFacts {
+            name: both("Uno", "One"),
+            open_ms: 101.0,
+            first_ms: 2.5,
+            p50_ms: 3.25,
+            p95_ms: 4.75,
+            mbps: (19.5, 5.5),
+            change_kb: 77,
+            still_bytes: 88,
+            extra_keys: 2,
+            big: Big::Ms(9.5),
+        };
+        let shown = |facts: &EncoderFacts, language| detail(&Outcome::Encoded(facts.clone()), language);
+        assert_eq!(
+            shown(&facts, Es),
+            "3,25/4,75 ms por cuadro; abre en 101 ms y da el primero en 2,5; de 20 y 5 Mbps salen 19,5 y 5,5; \
+             cambio de ventana 77 KB, quieta 88 bytes, 2 claves de más, 4K 9,5 ms [Uno]"
+        );
+        assert_eq!(
+            shown(&facts, En),
+            "3.25/4.75 ms per frame; opens in 101 ms and gives the first one in 2.5; of 20 and 5 Mbps it uses \
+             19.5 and 5.5; window change 77 KB, still image 88 bytes, 2 extra keyframes, 4K 9.5 ms [One]"
+        );
+        let stuck =
+            EncoderFacts { big: Big::Failed(both("se quedó colgado", "it hung")), extra_keys: 1, ..facts };
+        assert!(shown(&stuck, Es).ends_with(", una clave de más, en 4K falla: se quedó colgado [Uno]"));
+        assert!(shown(&stuck, En).ends_with(", one extra keyframe, 4K fails: it hung [One]"));
+    }
+
+    /// Lo cuenta quien la lanza, y no hay nada más que enseñar.
+    #[test]
+    fn la_que_no_empezo_dice_por_que() {
+        let unable = [Note::Unable(both("no llegó a empezar", "it didn't start"))];
+        assert_eq!(told(&unable, Es), ["Prueba de video: no llegó a empezar"]);
+        assert_eq!(told(&unable, En), ["Video test: it didn't start"]);
     }
 
     /// Un controlador que tira el proceso no se lleva la prueba entera.
@@ -805,7 +986,7 @@ mod tests {
         let failed = |exe| {
             let stop = AtomicBool::new(false);
             match delegate(&system.join(exe), &temporary(), Piece::Capture(0), false, &stop) {
-                Some(Outcome::Failed(doing, what)) => (doing, what),
+                Some(Outcome::Failed(doing, what)) => (doing.to_string(), what.to_string()),
                 other => panic!("{other:?}"),
             }
         };
@@ -818,21 +999,21 @@ mod tests {
     /// En 4K se puede atascar una tarjeta que a 1080p va bien: lo que ya se había medido no se pierde.
     #[test]
     fn caerse_en_4k_no_borra_lo_que_ya_se_midio() {
-        let doing = |what: &str| Told::Doing(what.into());
+        let doing = |what: &'static str| Told::Doing(both(what, "x"));
         let measured = || Told::Ended(encoded(2.0, 3.0));
-        let end = || "se cayó (0xC0000005)".to_owned();
+        let end = || both("se cayó (0xC0000005)", "it crashed (0xC0000005)");
         let Outcome::Encoded(facts) = conclude(vec![doing("dar una clave"), measured(), doing("4K")], end())
         else {
             panic!("se perdió lo medido")
         };
-        assert_eq!((facts.p50_ms, facts.big), (2.0, end()));
+        assert_eq!((facts.p50_ms, facts.big), (2.0, Big::Failed(end())));
 
-        let failed = |what: &str| Outcome::Failed(what.into(), end());
+        let failed = |what: Both| Outcome::Failed(what, end());
         assert_eq!(
             conclude(vec![doing("abrir la tarjeta"), doing("primer cuadro")], end()),
-            failed("primer cuadro")
+            failed(both("primer cuadro", "x"))
         );
-        assert_eq!(conclude(Vec::new(), end()), failed("empezar"));
+        assert_eq!(conclude(Vec::new(), end()), failed(starting()));
         assert_eq!(conclude(vec![doing("dar una clave"), measured()], end()), encoded(2.0, 3.0));
     }
 

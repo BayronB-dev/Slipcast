@@ -5,7 +5,8 @@ mod video_util;
 
 use mirror_host::agent::desktop::is_secure;
 use mirror_host::agent::video::screens::Layout;
-use mirror_host::agent::video::trial::{arguments, summary};
+use mirror_host::agent::video::trial::{arguments, notes, summary};
+use mirror_proto::Language;
 use serde_json::Value;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
@@ -41,7 +42,7 @@ fn un_codificador_se_prueba_en_su_propio_proceso() {
         assert!((1.0..=150.0).contains(&number("change_kb")) && number("still_bytes") < 1000.0, "{facts}");
         let mbps = |at: usize| facts["mbps"][at].as_f64().unwrap();
         assert!(mbps(0) < 22.0 && mbps(1) < 6.75, "respeta la tasa: {facts}");
-        assert_eq!(facts["big"] != "", via == "vendor", "el de Windows no pasa de 1920: {facts}");
+        assert_eq!(facts["big"] != "untested", via == "vendor", "el de Windows no pasa de 1920: {facts}");
     }
 }
 
@@ -53,7 +54,8 @@ fn una_pantalla_se_prueba_en_su_propio_proceso() {
     }
     assert!(test(r#"{"capture":0}"#)["captured"]["images"].as_u64().unwrap() > 0);
     let failed = test(r#"{"capture":77}"#)["failed"].clone();
-    assert_eq!(failed[1], "esa pantalla ya no está", "{failed}");
+    assert_eq!(failed[1]["es"], "esa pantalla ya no está", "{failed}");
+    assert_eq!(failed[1]["en"], "that screen is no longer there", "{failed}");
 }
 
 /// Como la lanza el servicio, pero cortada a mitad: lo que llevaba hecho ya está escrito. Y no usa la carpeta
@@ -82,7 +84,7 @@ fn si_se_corta_queda_lo_que_llevaba_hecho() {
     }
     trial.kill().unwrap();
     trial.wait().unwrap();
-    let lines = summary(&written());
+    let lines = summary(&notes(&written()), Language::Es);
     let _ = std::fs::remove_dir_all(&folder);
     assert!(lines[0].1.contains("se cortó en «"), "{lines:?}");
     assert!(lines[1].0 == "Capturar la pantalla 1" && lines[1].1.starts_with("bien;"), "{lines:?}");

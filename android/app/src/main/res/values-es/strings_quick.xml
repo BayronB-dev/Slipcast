@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cómo está el PC, fuera de la app: caben dos o tres palabras -->
+    <string name="quick_conectado">Conectado</string>
+    <string name="quick_despierto">Despierto</string>
+    <string name="quick_despertando">Despertando</string>
+    <string name="quick_suspendido">Suspendido</string>
+    <string name="quick_apagado">Apagado</string>
+    <string name="quick_sin_conexion">Sin conexión</string>
+    <string name="quick_version">Falta actualizar</string>
+    <string name="quick_tocar">Toca para entrar</string>
+    <string name="quick_unir">Une tu PC</string>
+
+    <string name="quick_widget_descripcion">Cómo está tu PC. Tócalo para entrar o para despertarlo.</string>
+    <string name="quick_entrar_largo">Entrar al PC</string>
+    <string name="quick_despertar_largo">Despertar el PC</string>
+    <string name="quick_bloquear_largo">Bloquear el PC</string>
+</resources>

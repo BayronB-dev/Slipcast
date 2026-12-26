@@ -3,11 +3,13 @@
 use crate::adb::Output;
 use crate::app::{component, is_component};
 use crate::handset::{AppPermissions, AppState, Handset};
-use crate::{CableError, Check, Phone, Role, PACKAGE};
+use crate::{said, Both, CableError, Check, Phone, Role, PACKAGE};
+use mirror_proto::Language;
 use serde::Serialize;
 
 const INPUT_SERVICE: &str = "control.InputService";
 const KEYBOARD: &str = "control.RemoteIme";
+const ALERT_LISTENER: &str = "service.AlertListener";
 const SERVICES: &str = "enabled_accessibility_services";
 /// Lo que Android llama «pausar la app si no se usa»: la detiene y le quita los permisos.
 const UNUSED: &str = "AUTO_REVOKE_PERMISSIONS_IF_UNUSED";
@@ -156,6 +158,15 @@ pub(crate) fn lift_restriction(phone: &Handset) -> Result<(), CableError> {
     phone.shell(&["appops", "set", PACKAGE, "ACCESS_RESTRICTED_SETTINGS", "allow"]).map(drop)
 }
 
+/// Deja que la app lea las notificaciones, para enseñarlas en el PC. Solo si la persona ya lo encendió en el celular: lo
+/// que dicen es suyo, y preparar el cable no es pedirlo. Si no surte efecto, la app se lo pide.
+pub(crate) fn allow_alerts(phone: &Handset, app: &AppState) -> Result<(), CableError> {
+    if app.wants_alerts == Some(true) {
+        phone.shell(&["cmd", "notification", "allow_listener", &component(ALERT_LISTENER)])?;
+    }
+    Ok(())
+}
+
 /// `dumpsys package` escribe cada permiso como `nombre: granted=true, flags=[…]`.
 fn is_granted(dump: &str, permission: &str) -> bool {
     let mut states = dump.lines().filter_map(|line| line.trim().strip_prefix(permission));
@@ -229,22 +240,26 @@ impl AppState {
 
     /// La Protección avanzada de Android 17 apaga la accesibilidad de apps como esta. La encendió la persona, así
     /// que no falta nada que arreglar.
-    pub fn limit(&self) -> Option<&'static str> {
+    pub fn limit(&self) -> Option<Both> {
         let off = self.advanced_protection == Some(true) && self.permissions.accessibility != Some(true);
-        off.then_some(
+        off.then_some((
             "Este celular tiene activada la Protección avanzada de Android: podrás verlo desde el PC, pero no \
              manejarlo.",
-        )
+            "This phone has Android's Advanced Protection turned on: you can view it from the PC, but not control it.",
+        ))
     }
 }
 
 /// Qué decir si se podrá ver y manejar, pero no oír. No va con los demás problemas porque no impide usarlo.
-pub(crate) fn soundless(grants: &Grants) -> Option<&'static str> {
+pub(crate) fn soundless(grants: &Grants) -> Option<Both> {
     let missing = |(item, outcome): &(Item, Outcome)| *item == Item::Sound && *outcome != Outcome::Granted;
-    grants.iter().any(missing).then_some(
+    grants.iter().any(missing).then_some((
         "Para oírlo también en el PC falta un permiso: en el celular, abre Ajustes > Aplicaciones > Slipcast > \
          Permisos > Micrófono y permítelo. Slipcast no usa el micrófono, pero Android lo pide para enviar el sonido.",
-    )
+        "To hear it on the PC too, a permission is missing: on the phone, open Settings > Apps > Slipcast > \
+         Permissions > Microphone and allow it. Slipcast doesn't use the microphone, but Android asks for it to send \
+         the sound.",
+    ))
 }
 
 /// El resultado de cada permiso. La última palabra es de la app, que es quien lo usa; lo leído
@@ -256,11 +271,14 @@ pub(crate) fn checks(grants: &Grants, app: &AppState, about: &Phone, role: Role)
     let phone = |item| {
         let refused = !fine(item) && outcome(item) == Some(Outcome::Refused);
         // Con guía, lo de volver a intentarlo se dice una sola vez y para todos: ver `Report::blocked`.
-        let again = refused && about.brand.grant().is_empty();
+        let again = refused && about.brand.grant(Language::current()).is_empty();
         Check { item, problem: (!fine(item)).then(|| advice(item, again)), refused }
     };
-    let television =
-        |item| Check { item, problem: (!fine(item)).then(|| television_advice(item).into()), refused: false };
+    let television = |item| Check {
+        item,
+        problem: (!fine(item)).then(|| said(television_advice(item)).into()),
+        refused: false,
+    };
     match role {
         // Lo que no se le dio porque no existe en su sistema no le falta.
         Role::Phone => PERMISSIONS
@@ -272,58 +290,72 @@ pub(crate) fn checks(grants: &Grants, app: &AppState, about: &Phone, role: Role)
     }
 }
 
-/// Con los nombres que usa Google TV en español.
-fn television_advice(item: Item) -> &'static str {
+/// Con los nombres que usa Google TV.
+fn television_advice(item: Item) -> Both {
     match item {
-        Item::Standby => {
-            "El televisor se queda sin red al apagarse, y así no puede encender el PC. En él, abre Configuración > Sistema > Encendido y energía y permite la conexión de red en modo en espera."
-        }
-        Item::Unused => {
-            "El televisor puede detener Slipcast si pasa un mes sin que nadie lo abra. Ábrelo allí de vez en cuando."
-        }
-        Item::Helper => {
-            "Slipcast está en el televisor como un celular más. Ábrelo allí, elige usarlo como ayudante y repite."
-        }
-        _ => {
-            "El televisor puede cerrar Slipcast para ahorrar energía. En él, abre Configuración > Aplicaciones > Acceso especial de apps > Optimización de energía y elige que Slipcast no se optimice."
-        }
+        Item::Standby => (
+            "El televisor se queda sin red al apagarse, y así no puede encender el PC. En él, abre Configuración > Sistema > Encendido y energía y permite la conexión de red en modo en espera.",
+            "The TV loses its network connection when it turns off, so it can't turn on the PC. On it, open Settings > System > Power & Energy and allow the network connection in standby.",
+        ),
+        Item::Unused => (
+            "El televisor puede detener Slipcast si pasa un mes sin que nadie lo abra. Ábrelo allí de vez en cuando.",
+            "The TV may stop Slipcast if nobody opens it for a month. Open it there now and then.",
+        ),
+        Item::Helper => (
+            "Slipcast está en el televisor como un celular más. Ábrelo allí, elige usarlo como ayudante y repite.",
+            "Slipcast is on the TV as if it were another phone. Open it there, choose to use it as a helper, and try again.",
+        ),
+        _ => (
+            "El televisor puede cerrar Slipcast para ahorrar energía. En él, abre Configuración > Aplicaciones > Acceso especial de apps > Optimización de energía y elige que Slipcast no se optimice.",
+            "The TV may close Slipcast to save energy. On it, open Settings > Apps > Special app access, look for the energy or battery option, and choose not to optimize Slipcast.",
+        ),
     }
 }
 
 /// `again`: explicar también cómo volver a intentarlo por cable.
 fn advice(item: Item, again: bool) -> String {
-    let by_hand = match item {
-        Item::Accessibility => {
-            "Falta el permiso para manejar el celular. En el celular, abre Ajustes > Accesibilidad > Slipcast y actívalo; si ya lo está, apágalo y enciéndelo otra vez."
-        }
-        Item::Capture => {
-            "Falta el permiso para mostrar la pantalla sin preguntar: el celular pedirá aceptarlo cuando quieras verlo desde el PC."
-        }
-        Item::Windows => {
-            "Falta un permiso para ver el celular sin tocarlo. En él, abre Slipcast > Ajustes > Permisos y toca «Verlo sin tocar el celular»."
-        }
-        Item::Keyboard => {
-            "Falta el teclado con el que se escribe desde el PC. En el celular, abre Ajustes > Sistema > Idiomas y entrada > Teclado en pantalla y activa «Teclado del PC»."
-        }
-        Item::Notifications => {
-            "Las notificaciones de Slipcast están apagadas. En el celular, abre Ajustes > Aplicaciones > Slipcast > Notificaciones y actívalas."
-        }
-        Item::Battery => {
-            "El ahorro de batería puede cerrar Slipcast. En el celular, abre Ajustes > Aplicaciones > Slipcast > Batería y elige «Sin restricciones»."
-        }
-        Item::SecureSettings => {
-            "Falta el permiso para que Slipcast se repare solo: si el celular apaga la accesibilidad, habrá que volver a activarla a mano."
-        }
+    let by_hand = said(match item {
+        Item::Accessibility => (
+            "Falta el permiso para manejar el celular. En el celular, abre Ajustes > Accesibilidad > Slipcast y actívalo; si ya lo está, apágalo y enciéndelo otra vez.",
+            "The permission to control the phone is missing. On the phone, open Settings > Accessibility > Slipcast and turn it on; if it's already on, turn it off and on again.",
+        ),
+        Item::Capture => (
+            "Falta el permiso para mostrar la pantalla sin preguntar: el celular pedirá aceptarlo cuando quieras verlo desde el PC.",
+            "The permission to show the screen without asking is missing: the phone will ask you to accept when you want to view it from the PC.",
+        ),
+        Item::Windows => (
+            "Falta un permiso para ver el celular sin tocarlo. En él, abre Slipcast > Ajustes > Permisos y toca «Verlo sin tocar el celular».",
+            "A permission to view the phone without touching it is missing. On it, open Slipcast > Settings > Permissions and tap “View it without touching the phone”.",
+        ),
+        Item::Keyboard => (
+            "Falta el teclado con el que se escribe desde el PC. En el celular, abre Ajustes > Sistema > Idiomas y entrada > Teclado en pantalla y activa «Teclado del PC».",
+            "The keyboard used to type from the PC is missing. On the phone, open Settings > System > Languages & input > On-screen keyboard and turn on “PC keyboard”.",
+        ),
+        Item::Notifications => (
+            "Las notificaciones de Slipcast están apagadas. En el celular, abre Ajustes > Aplicaciones > Slipcast > Notificaciones y actívalas.",
+            "Slipcast's notifications are off. On the phone, open Settings > Apps > Slipcast > Notifications and turn them on.",
+        ),
+        Item::Battery => (
+            "El ahorro de batería puede cerrar Slipcast. En el celular, abre Ajustes > Aplicaciones > Slipcast > Batería y elige «Sin restricciones».",
+            "Battery saving may close Slipcast. On the phone, open Settings > Apps > Slipcast > Battery and choose “Unrestricted”.",
+        ),
+        Item::SecureSettings => (
+            "Falta el permiso para que Slipcast se repare solo: si el celular apaga la accesibilidad, habrá que volver a activarla a mano.",
+            "The permission for Slipcast to repair itself is missing: if the phone turns off accessibility, you'll have to turn it on again by hand.",
+        ),
         // Los demás no son permisos de un celular.
-        _ => "Falta unir el celular con este PC.",
-    };
+        _ => ("Falta unir el celular con este PC.", "The phone still has to be paired with this PC."),
+    });
     if !again {
         return by_hand.into();
     }
-    format!(
-        "{by_hand} Este celular no dejó concederlo por cable; para intentarlo otra vez, en Opciones para \
-         desarrolladores activa «Depuración USB (ajustes de seguridad)» o desactiva «Supervisión de permisos»."
-    )
+    let retry = said((
+        "Este celular no dejó concederlo por cable; para intentarlo otra vez, en Opciones para desarrolladores activa \
+         «Depuración USB (ajustes de seguridad)» o desactiva «Supervisión de permisos».",
+        "This phone didn't allow it over the cable; to try again, open Developer options and turn on “USB debugging \
+         (Security settings)” or turn off “Permission monitoring”.",
+    ));
+    format!("{by_hand} {retry}")
 }
 
 #[cfg(test)]

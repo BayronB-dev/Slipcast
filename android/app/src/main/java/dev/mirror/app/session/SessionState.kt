@@ -27,7 +27,9 @@ enum class Phase {
 }
 
 enum class Ending {
-    NO_ANSWER, LOST, CLOSED, REJECTED, FORGOTTEN, TAKEN, NO_VIDEO,
+    /** Alguien la cortó a propósito, aquí o en el PC: no hay nada que explicar, y se vuelve al inicio. */
+    CLOSED,
+    NO_ANSWER, LOST, REJECTED, FORGOTTEN, TAKEN, NO_VIDEO,
     /** El PC no tiene ninguna pantalla encendida. */
     SCREEN_OFF,
     /** Al PC le falta algo para poder mostrar su pantalla, y desde aquí no se arregla. */
@@ -76,7 +78,10 @@ data class SessionState(
         else copy(phase = Phase.LIVE, ending = null, picture = true, returning = false, why = null)
         is CoreEvent.Interrupted -> if (phase == Phase.ENDED) this else copy(phase = Phase.INTERRUPTED)
         is CoreEvent.Farewell -> copy(farewell = event.reason)
-        is CoreEvent.Disconnected -> ended(endingFor(event.reason))
+        // El PC dice lo mismo al dársela a otro celular que cuando la cortan en él. Pero solo entonces cuelga.
+        is CoreEvent.Disconnected ->
+            if (ending == Ending.TAKEN && event.reason == DisconnectReason.REMOTE && farewell == null) copy(ending = Ending.CLOSED)
+            else ended(endingFor(event.reason))
         is CoreEvent.PeerGone -> ended(Ending.FORGOTTEN)
         is CoreEvent.VideoProblem -> if (event.fatal) ended(Ending.NO_VIDEO) else this
         is CoreEvent.StreamEnded -> when {

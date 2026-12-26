@@ -4,6 +4,7 @@
   import { prefersReducedMotion as still } from "svelte/motion";
   import type { AppRequest, PairingProblem } from "../lib/contract";
   import { HELPERS } from "../lib/features";
+  import { say } from "../lib/language.svelte";
   import type { Joining, Model } from "../lib/model";
   import { pairingText, wrongNumberText, type Notice } from "../lib/texts";
   import ClayIcon from "../parts/ClayIcon.svelte";
@@ -80,21 +81,36 @@
     switch (moment.step) {
       case "number":
         return {
-          title: `“${moment.name}” quiere unirse`,
-          help: slow ? "Comprobando el número." : wrong ? wrongNumberText(moment.left) : "Escribe el número que ves en él.",
+          title: say(`“${moment.name}” quiere unirse`, `“${moment.name}” wants to pair`),
+          help: slow ? say("Comprobando el número.", "Checking the number.") : wrong ? wrongNumberText(moment.left) : say("Escribe el número que ves en él.", "Type the number you see on it."),
         };
       case "accept":
-        return { title: "Acepta el aviso de Windows", help: `“${moment.name}” espera tu respuesta. Comprueba que en él diga que falta aceptar.` };
+        return {
+          title: say("Acepta el aviso de Windows", "Accept the Windows message"),
+          help: say(
+            `“${moment.name}” espera tu respuesta. Comprueba que en él diga que falta aceptar.`,
+            `“${moment.name}” is waiting for your answer. Check that it says it's waiting for you to accept.`,
+          ),
+        };
       case "over":
         return pairingText(moment.why, closed);
       case "code":
         return {
-          title: "Une tu celular",
+          title: say("Une tu celular", "Pair your phone"),
           help: model.plugged
-            ? "Hay un celular enchufado: prepáralo por cable o escanea el código con la cámara para descargar Slipcast."
+            ? say(
+              "Hay un celular enchufado: prepáralo por cable o escanea el código con la cámara para descargar Slipcast.",
+              "There's a phone plugged in: set it up with the cable, or scan the code with its camera to download Slipcast.",
+            )
             : code?.startsWith("https:")
-              ? "Escanea este código con la cámara del celular y descarga Slipcast. Si ya la tiene, ábrela y escanéalo desde ella."
-              : "Abre Slipcast en el celular y escanea este código. Si no puedes, elige este PC en el celular.",
+              ? say(
+                "Escanea este código con la cámara del celular y descarga Slipcast. Si ya la tiene, ábrela y escanéalo desde ella.",
+                "Scan this code with your phone's camera and download Slipcast. If it's already installed, open it and scan the code from there.",
+              )
+              : say(
+                "Abre Slipcast en el celular y escanea este código. Si no puedes, elige este PC en el celular.",
+                "Open Slipcast on the phone and scan this code. If you can't, choose this PC on the phone.",
+              ),
         };
     }
   });
@@ -177,7 +193,7 @@
       <div class="step" in:arrive out:leave>
         {#if number}
           <!-- El nombre lo escribe el otro equipo: va en su propia línea, y por largo que sea no se lleva lo demás. -->
-          <h1 id="quien">“<bdi>{number.name}</bdi>”<br />quiere unirse</h1>
+          <h1 id="quien">“<bdi>{number.name}</bdi>”<br />{say("quiere unirse", "wants to pair")}</h1>
           <p class="nota large" id="que">{words.help}</p>
           <Digits label="quien" help="que" {asked} left={number.left} checking={number.checking} bind:slot
             done={(digits) => request({ t: "pairing_number", digits })} />
@@ -187,12 +203,12 @@
           {#if moment.step !== "accept" && !denied}
             <div class="actions">
               {#if closed}
-                <button class="boton arcilla" onclick={begin}>Otro código</button>
+                <button class="boton arcilla" onclick={begin}>{say("Otro código", "New code")}</button>
               {:else}
                 <button class={["cable", model.plugged ? "boton arcilla calido" : "accion"]} onclick={() => go("cable")}>
-                  <ClayIcon name="cable" size={32} />Preparar por cable</button>
+                  <ClayIcon name="cable" size={32} />{say("Preparar por cable", "Set up with a cable")}</button>
                 {#if HELPERS}
-                  <button class="accion" onclick={() => go("television")}><Icon name="tv" />Preparar un televisor</button>
+                  <button class="accion" onclick={() => go("television")}><Icon name="tv" />{say("Preparar un televisor", "Set up a TV")}</button>
                 {/if}
               {/if}
             </div>
@@ -205,8 +221,8 @@
 </div>
 
 <footer>
-  <button class="accion" onclick={() => go("home")}><Icon name="back" />Volver</button>
-  {#if model.state}<p class="nota">Este PC se llama {model.state.name}</p>{/if}
+  <button class="accion" onclick={() => go("home")}><Icon name="back" />{say("Volver", "Back")}</button>
+  {#if model.state}<p class="nota">{say(`Este PC se llama ${model.state.name}`, `This PC is called ${model.state.name}`)}</p>{/if}
 </footer>
 
 <style>

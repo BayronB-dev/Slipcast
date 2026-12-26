@@ -4,6 +4,9 @@
 //!   impide ([`obstacle`]).
 //! - [`worker`]: con `--instalar` o `--desinstalar`, hace el trabajo sin ventana. La ventana lo abre
 //!   como administrador, y este le cuenta cómo va por una tubería ([`channel`]).
+//!
+//! La ventana elige el idioma y se lo dice a quien hace el trabajo: con permisos puede correr con otra cuenta, y ahí
+//! no se sabe cuál es el de la persona.
 #![cfg(windows)]
 
 pub mod channel;

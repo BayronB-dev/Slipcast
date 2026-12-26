@@ -2,13 +2,15 @@ package dev.mirror.app.service
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrandTest {
-    private val all = Brand.read(File("src/main/res/raw/marcas.json").readText())
+    private val all = Brand.read(File("src/main/res/raw-es/marcas.json").readText())
+    private val english = Brand.read(File("src/main/res/raw/marcas.json").readText())
 
     @Test
     fun cada_celular_se_reconoce_por_lo_que_dice_de_si_mismo() {
@@ -35,11 +37,23 @@ class BrandTest {
 
     /** Los bloquea Android en cualquier marca, también en las que no tienen guía. */
     @Test
-    fun a_todos_se_les_dice_como_desbloquear_la_accesibilidad() {
+    fun a_todos_se_les_dan_los_pasos_para_desbloquear_un_permiso() {
         val general = all.getValue(Brand.OTHER).restricted
-        assertNotNull(general)
+        assertEquals("intentarlo, permitirlo y volver a intentarlo", 3, general.size)
+        assertTrue(general[1], general[1].contains("toca ⋮"))
         for (name in all.keys - "xiaomi") assertEquals(name, general, Brand.pick(all, name, "").restricted)
-        assertTrue("sus menús son otros", Brand.pick(all, "Xiaomi", "POCO").restricted!!.contains("baja hasta el final"))
+        val xiaomi = Brand.pick(all, "Xiaomi", "POCO").restricted
+        assertEquals("cambia dónde está, no lo que se hace", listOf(3, general[2]), listOf(xiaomi.size, xiaomi[2]))
+        assertTrue(xiaomi[1], xiaomi[1].contains("baja hasta el final"))
+        assertNotEquals(general[1], xiaomi[1])
+        assertTrue("en muchos celulares no está en la primera lista", general[0].contains("«Aplicaciones instaladas» o «descargadas»"))
+        assertTrue(xiaomi[0], xiaomi[0].contains("«Aplicaciones descargadas»"))
+        assertTrue("en un Samsung puede no estar en ese menú", general[1].contains("o baja hasta el final"))
+        for (step in listOf(general[1], xiaomi[1])) {
+            assertTrue(step, step.contains("«Permitir configuración restringida»"))
+            // Android solo enseña esa opción después de haberlo intentado.
+            assertTrue(step, step.contains("intenta activarlo primero"))
+        }
     }
 
     @Test
@@ -50,6 +64,21 @@ class BrandTest {
         }
         assertEquals(listOf("xiaomi"), all.filterValues { it.windows != null }.keys.toList())
         assertTrue(all.getValue("samsung").update!!.contains("toca Actualizar"))
+    }
+
+    /** Lo mismo en los dos idiomas: las mismas marcas, las mismas pantallas y tantos pasos en uno como en otro. */
+    @Test
+    fun en_ingles_dice_lo_mismo() {
+        fun shape(brands: Map<String, Brand>) = brands.mapValues { (_, it) ->
+            listOf(it.makers, it.debugging.size, it.restricted.size, it.stay?.doors, it.windows?.doors, it.update != null)
+        }
+        assertEquals(shape(all), shape(english))
+        val general = Brand.pick(english, "samsung", "").restricted
+        val xiaomi = Brand.pick(english, "Xiaomi", "").restricted
+        for (step in listOf(general[1], xiaomi[1])) assertTrue(step, step.contains("“Allow restricted settings”"))
+        // El lector de pantalla dice «los tres puntos» en lugar de ese signo.
+        assertTrue(general[1], general[1].contains("tap ⋮"))
+        assertTrue(english.getValue("samsung").update!!.contains("tap Update"))
     }
 
     @Test

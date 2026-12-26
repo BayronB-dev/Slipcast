@@ -9,6 +9,7 @@
 //!   lo reinicie el servicio no cuenta: quizá solo está apagado el monitor.
 
 use mirror_proto::ipc::{UpdateOrder, UpdateProblem, UpdateState, UpdateStep};
+use mirror_proto::{say, Language};
 use mirror_setup::life::Life;
 use mirror_setup::notice::{Key, Notice, Refused, Release};
 use mirror_setup::prepare::Errand;
@@ -584,16 +585,20 @@ impl Updates {
             }
             _ => None,
         };
-        let releases = self.notice.iter().flat_map(|notice| &notice.releases);
-        let news = releases.filter(|release| version.as_ref() == Some(&release.version));
+        let mut releases = self.notice.iter().flat_map(|notice| &notice.releases);
+        let (news, news_en) = releases
+            .find(|release| version.as_ref() == Some(&release.version))
+            .map(|release| (release.news.clone(), release.news_en.clone()))
+            .unwrap_or_default();
         UpdateState {
-            news: news.flat_map(|release| release.news.clone()).collect(),
+            news,
             checked_at_ms: self.state.asked_ms,
             problem,
             told,
             later: step == UpdateStep::Available && is(&self.state.later),
             version,
             step,
+            news_en,
         }
     }
 
@@ -630,26 +635,40 @@ impl Updates {
     }
 
     /// Para Diagnóstico y el informe.
-    pub fn lines(&self) -> Vec<(String, String)> {
+    pub fn lines(&self, language: Language) -> Vec<(String, String)> {
         let mut lines = Vec::new();
+        let mut tell = |name: &str, text: String| lines.push((name.to_owned(), text));
         if self.base().is_none() {
-            lines.push(("Versiones nuevas".into(), "esta copia no sabe dónde buscarlas".into()));
+            let nowhere = language
+                .pick("esta copia no sabe dónde buscarlas", "this copy doesn't know where to look for them");
+            tell(language.pick("Versiones nuevas", "New versions"), nowhere.into());
         }
         if let Some(Change { minutes, from, .. }) = self.on_trial() {
-            let text = format!("lleva {minutes} de {TRIAL_MINUTES} minutos; si falla, vuelve la {from}");
-            lines.push(("Versión a prueba".into(), text));
+            let text = say!(
+                language,
+                "lleva {minutes} de {TRIAL_MINUTES} minutos; si falla, vuelve la {from}",
+                "{minutes} of {TRIAL_MINUTES} minutes so far; if it fails, {from} comes back"
+            );
+            tell(language.pick("Versión a prueba", "Version on trial"), text);
         }
-        if let Some(Outcome { version, how, detail, .. }) = &self.state.outcome {
+        if let Some(Outcome { version, how, detail, detail_en, .. }) = &self.state.outcome {
             let how = match how {
-                How::Installed => "se puso",
-                How::NotStarted => "no se llegó a tocar nada",
-                How::Undone => "se quitó y volvió la de antes",
+                How::Installed => language.pick("se puso", "installed"),
+                How::NotStarted => language.pick("no se llegó a tocar nada", "nothing was changed"),
+                How::Undone => {
+                    language.pick("se quitó y volvió la de antes", "removed, and the previous one came back")
+                }
             };
-            let detail = detail.as_ref().map(|detail| format!(": {detail}")).unwrap_or_default();
-            lines.push(("Último cambio de versión".into(), format!("{version}, {how}{detail}")));
+            // Lo que anotó una versión anterior a la 0.5.0 solo está en español: en inglés se calla, y sigue en el
+            // registro.
+            let detail = language.pick(detail, detail_en).as_ref();
+            let detail = detail.map(|detail| format!(": {detail}")).unwrap_or_default();
+            let name = language.pick("Último cambio de versión", "Last version change");
+            tell(name, format!("{version}, {how}{detail}"));
         }
         if !self.state.rejected.is_empty() {
-            lines.push(("Versiones descartadas".into(), self.state.rejected.join(", ")));
+            let name = language.pick("Versiones descartadas", "Rejected versions");
+            tell(name, self.state.rejected.join(", "));
         }
         lines
     }

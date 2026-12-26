@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- En qué idioma están los textos de esta carpeta. No se ve: con él se eligen las fechas. -->
+    <string name="idioma_de_los_textos">en</string>
+
+    <string name="idioma">Language</string>
+    <string name="idioma_detalle">Automatic follows the phone.</string>
+    <string name="idioma_automatico">Automatic</string>
+    <!-- Cada uno en el suyo: quien no entiende lo que hay en pantalla busca el que conoce. -->
+    <string name="idioma_espanol" translatable="false">Español</string>
+    <string name="idioma_ingles" translatable="false">English</string>
+</resources>

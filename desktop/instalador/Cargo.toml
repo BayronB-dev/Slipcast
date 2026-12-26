@@ -24,6 +24,7 @@ tauri-build = "2.8.1"
 
 [dependencies]
 mirror-setup = { path = "../../crates/mirror-setup" }
+mirror-proto.workspace = true
 getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true

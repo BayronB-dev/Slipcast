@@ -11,22 +11,28 @@
 //!   le dé a Windows. La ventana no puede darlo por ella.
 //! - Con alguien usando Slipcast no se cambia de versión.
 
+use super::arrivals::{is_from_phone, Arrivals};
 use super::cloud;
 use super::consent::{self, shown_name, Newcomer};
 use super::files::Transfers;
+use super::notices::Notices;
 use super::orders::{Input, Orders, Output, UiId};
 use super::power::{farewell, Countdown, Tick, FAREWELL};
 use super::quality::{anyone, Change, Director};
 use super::store::Saved;
+use super::untold::{Arrived, Untold};
 use super::updates::{Scene, Updates};
+use crate::agent::video::trial::Note;
 use mirror_core::clock::unix_ms;
+use mirror_core::files::Effect;
 use mirror_core::{Command, DisconnectReason, Event, LinkStats, PairingError, PeerRecord, Reachability};
 use mirror_proto::cloud::Why;
 use mirror_proto::ipc::*;
+use mirror_proto::language::Both;
 use mirror_proto::pairing::invite_link;
 use mirror_proto::session::*;
 use mirror_proto::signal::*;
-use mirror_proto::{DeviceId, DeviceKind};
+use mirror_proto::{say, DeviceId, DeviceKind, Language};
 use mirror_setup::life::Life;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -39,6 +45,9 @@ const PHONE_PATIENCE: Duration = Duration::from_secs(20);
 /// Con Windows bloqueado nadie ve los celulares abiertos en este PC. Pasado este rato se dejan de ver, y así pueden
 /// apagar la pantalla: toda la noche encendida los dejaría sin batería.
 const UNSEEN_PATIENCE: Duration = Duration::from_secs(30);
+/// Quien deja de ver el PC sin colgar, porque está enviando algo, puede volver enseguida. Pasado este rato es que ya
+/// terminó: lo mismo que tarda la app en despedirse cuando nadie vuelve a ella.
+const LEFT_PATIENCE: Duration = Duration::from_secs(60);
 /// La interfaz no necesita más de diez estados por segundo.
 const STATE_EVERY: Duration = Duration::from_millis(100);
 /// Lo que se espera antes de repetir algo a un celular que no hace caso.
@@ -119,6 +128,8 @@ struct Peer {
     called: bool,
     /// Vio el PC en algún momento de esta conexión.
     was_viewer: bool,
+    /// Cuándo dejó de verlo, si la conexión sigue y no ha vuelto.
+    left_at: Option<Instant>,
     /// Última vez que se le pidió dejar de mandar una imagen que nadie ve.
     hushed_at: Option<Instant>,
     phone: Option<PhoneState>,
@@ -147,6 +158,7 @@ impl Peer {
             dismissed: false,
             called: false,
             was_viewer: false,
+            left_at: None,
             hushed_at: None,
             phone: None,
             stats: None,
@@ -244,7 +256,7 @@ struct Agent {
     /// Por qué no da imagen, según él mismo, y de qué pantalla. Con dos gráficas, la de una puede no dejarse
     /// capturar y la de la otra sí.
     no_picture: Option<(NoPicture, u8)>,
-    failure: Option<String>,
+    failure: Option<Both>,
     failing_since: Option<Instant>,
     /// Última señal del video, y último latido enviado y contestado.
     video_at: Instant,
@@ -261,8 +273,17 @@ struct Trial {
     running: bool,
     /// Las ventanas que esperan el resultado.
     askers: Vec<UiId>,
-    /// Cómo fue la última, para Diagnóstico.
-    lines: Vec<(String, String)>,
+    /// Lo que dejó escrito la última. Se redacta al enseñarlo, en el idioma de cada ventana.
+    notes: Vec<Note>,
+}
+
+/// Una interfaz conectada.
+#[derive(Default)]
+struct Ui {
+    /// Pidió estar al tanto.
+    subscribed: bool,
+    /// En el que lee quien la tiene delante.
+    language: Language,
 }
 
 pub struct Hub {
@@ -277,6 +298,8 @@ pub struct Hub {
     dark: Option<NoPicture>,
     watches: BTreeMap<DeviceId, Watch>,
     transfers: Transfers,
+    /// Lo que envían los celulares.
+    arrivals: Arrivals,
     countdown: Option<Countdown>,
     /// Acción ya decidida que espera a que salga la despedida.
     leaving: Option<(Instant, PowerAction, bool)>,
@@ -290,8 +313,7 @@ pub struct Hub {
     locked_at: Option<Instant>,
     wake: WakeStatus,
 
-    /// Interfaces conectadas; `true` si pidieron estar al tanto.
-    uis: BTreeMap<UiId, bool>,
+    uis: BTreeMap<UiId, Ui>,
     pairing: Option<Pairing>,
     cloud_online: bool,
     cloud_refused: Option<CloudRefusal>,
@@ -303,6 +325,10 @@ pub struct Hub {
     port_problem: Option<PortProblem>,
     trial: Trial,
     updates: Option<Updates>,
+    /// Las notificaciones de los celulares.
+    notices: Notices,
+    /// Lo que enviaron y no se le ha podido contar a quien lo recibió.
+    untold: Untold,
 
     /// Cambió algo que la interfaz o los demás equipos deben saber.
     dirty: bool,
@@ -328,6 +354,7 @@ impl Hub {
             dark: None,
             watches: BTreeMap::new(),
             transfers: Transfers::default(),
+            arrivals: Arrivals::default(),
             countdown: None,
             leaving: None,
             decided: None,
@@ -371,6 +398,8 @@ impl Hub {
             port_problem: None,
             trial: Trial::default(),
             updates: None,
+            notices: Notices::default(),
+            untold: Untold::default(),
             dirty: true,
             told_state: None,
             told_update: None,
@@ -414,6 +443,11 @@ impl Hub {
                     self.reach_or_leave(id);
                 }
             }
+            Input::Arriving(Effect::Send(peer, msg)) => self.out.core(Command::Bulk { peer, msg }),
+            Input::Arriving(Effect::Event(event)) => {
+                self.arrivals.happened(event, || self.transfers.number(), now, &mut self.out);
+            }
+            Input::Landed { peer, id, place } => self.arrivals.landed(peer, id, place, now, &mut self.out),
             Input::Desktop { user_session, locked } => self.set_session(user_session, locked),
             Input::Wake(wake) => {
                 self.dirty |= self.wake != wake;
@@ -445,8 +479,8 @@ impl Hub {
             }
             Input::Answered { token, answer } => self.answered(token, answer),
             Input::NotAdmin(ui) => self.refuse_pairing(ui),
-            Input::VideoTested(lines) => {
-                (self.trial.running, self.trial.lines) = (false, lines);
+            Input::VideoTested(notes) => {
+                (self.trial.running, self.trial.notes) = (false, notes);
                 for ui in std::mem::take(&mut self.trial.askers) {
                     self.tell_diagnostics(ui);
                 }
@@ -455,6 +489,13 @@ impl Hub {
             Input::Update(news) => {
                 if let Some(updates) = &mut self.updates {
                     updates.news(news, now, unix_ms());
+                }
+            }
+            Input::Unseen(missed) => missed.into_iter().for_each(|(id, key)| self.notices.unseen(id, key)),
+            Input::Untold(arrived) => {
+                // Pudo olvidarse ese celular mientras se intentaba.
+                if arrived.sender().is_some_and(|id| self.peers.contains_key(&id)) {
+                    self.untold.wait(*arrived, now);
                 }
             }
         }
@@ -486,8 +527,10 @@ impl Hub {
         self.set_clock(now);
         self.review_power();
         self.review_viewer();
+        self.review_left();
         self.review_watches();
         self.transfers.review(now, &mut self.out);
+        self.review_arrivals();
         self.review_agent();
         self.review_stay();
         self.review_updates();
@@ -505,9 +548,11 @@ impl Hub {
             self.countdown.map(|countdown| countdown.deadline()),
             self.leaving.map(|(at, ..)| at),
             viewer,
+            self.peers.values().filter_map(|peer| peer.left_at).min().map(|at| at + LEFT_PATIENCE),
             self.watches.values().filter_map(|watch| watch.until).min(),
             self.locked_at.filter(|_| !self.watches.is_empty()).map(|at| at + UNSEEN_PATIENCE),
             self.transfers.deadline(),
+            self.arrivals.deadline(),
             self.agent.up.then(|| self.agent_deadline()),
             self.updates.as_ref().and_then(Updates::deadline),
             state,
@@ -548,7 +593,8 @@ impl Hub {
                 self.tell_pairing(UiEvent::Invite { text, ttl_secs, ended });
             }
             Event::PairingAsk { name, left } => {
-                self.tell_pairing(UiEvent::PairingAsk { name: shown_name(&name), left });
+                let name = shown_name(&name, self.pairing_language());
+                self.tell_pairing(UiEvent::PairingAsk { name, left });
             }
             Event::PairingApproval { token, name, kind } => self.ask_windows(token, &name, kind),
             Event::PairingEnded { paired, reason } => self.pairing_ended(paired, reason),
@@ -627,6 +673,7 @@ impl Hub {
                 log::info!("«{}» quiere la app de este PC", self.name_of(peer));
                 self.transfers.want_app(peer, &self.setup.version, self.now, &mut self.out);
             }
+            Event::Bulk { peer, msg } if is_from_phone(&msg) => self.receive(peer, msg),
             Event::Bulk { peer, msg } => {
                 self.transfers.message(peer, msg, self.now, &mut self.out);
                 self.reach_or_leave(peer);
@@ -700,7 +747,8 @@ impl Hub {
             // La recupera sola tras un corte, pero mientras tanto se la quedó otro.
             Some(_) if dismissed => self.end_for(id, StreamEndReason::StoppedLocally),
             Some(view) => self.show_to(id, view, false),
-            None if self.shows(id) => self.stop_showing(),
+            // Salió de la sesión durante un corte: quizá no llegue a decirlo.
+            None if self.shows(id) => self.left(id),
             None => {}
         }
         if let Some(watch) = self.watches.get_mut(&id) {
@@ -765,10 +813,18 @@ impl Hub {
             peer.near &= !matches!(reason, DisconnectReason::Lost | DisconnectReason::Unreachable);
         });
         if self.transfers.sending(id) && reason != DisconnectReason::Local {
-            let text = format!("No se pudo enviar: «{}» no responde.", self.name_of(id));
-            self.broadcast(UiEvent::Error { text });
+            let name = self.name_of(id);
+            for (ui, Ui { language, .. }) in self.uis.iter().filter(|(_, ui)| ui.subscribed) {
+                let text = say!(
+                    language,
+                    "No se pudo enviar: «{name}» no responde.",
+                    "Couldn't send it: “{name}” isn't responding."
+                );
+                self.out.ui(*ui, UiEvent::Error { text });
+            }
         }
         self.transfers.disconnected(id, self.now, &mut self.out);
+        self.out.push(Output::DropFiles(id));
         // Perder la conexión no es querer irse: se le vuelve a llamar una vez.
         let retry = reason == DisconnectReason::Lost;
         if let Some(watch) = self.watches.get_mut(&id).filter(|watch| retry && watch.until.is_none()) {
@@ -801,9 +857,19 @@ impl Hub {
             // El PC no hace de ayudante para encender a otros.
             SignalBody::Wake { .. } => SignalBody::WakeAck { request: msg_id, sent: false },
             SignalBody::Farewell { .. } => return self.with(id, |peer| peer.near = false),
+            // De confirmarlas ya se encargó el núcleo.
+            SignalBody::Alert(alert) => return self.phone_alert(id, alert),
+            SignalBody::AlertGone { key } => return self.phone_alert_gone(id, key),
             _ => return,
         };
         self.out.core(Command::Signal { peer: id, body: answer });
+    }
+
+    /// Quien veía este PC dejó de verlo, y sigue conectado. Si no vuelve a tiempo, es que terminó: ver [`LEFT_PATIENCE`].
+    fn left(&mut self, id: DeviceId) {
+        self.stop_showing();
+        let now = self.now;
+        self.with(id, |peer| peer.left_at = Some(now));
     }
 
     fn message(&mut self, id: DeviceId, msg: CtlMsg) {
@@ -819,7 +885,7 @@ impl Hub {
             CtlMsg::StopView { stream: StreamKind::PcScreen } => {
                 self.with(id, |peer| peer.view = None);
                 if self.shows(id) {
-                    self.stop_showing();
+                    self.left(id);
                 }
                 self.end_for(id, StreamEndReason::Requested);
             }
@@ -831,8 +897,7 @@ impl Hub {
             }
             CtlMsg::StreamEnded { stream: StreamKind::PhoneScreen, reason } => self.stop_watching(id, reason),
             CtlMsg::Clipboard { text } if self.settings.share_clipboard => {
-                self.with_quietly(id, |peer| peer.copied = Some(digest(&text)));
-                self.out.agent(ToAgent::Clipboard(text));
+                self.paste(id, text);
             }
             CtlMsg::TypeText { text } if self.controls(id) => self.out.agent(ToAgent::TypeText(text)),
             CtlMsg::SetAudio { enabled } if self.shows(id) => {
@@ -855,6 +920,85 @@ impl Hub {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Pone en el portapapeles de este PC algo que viene de ese celular.
+    fn paste(&mut self, id: DeviceId, text: String) {
+        self.with_quietly(id, |peer| peer.copied = Some(digest(&text)));
+        self.agent.session.into_iter().for_each(|session| self.untold.copied(session));
+        self.out.agent(ToAgent::Clipboard(text));
+    }
+
+    // ------------------------------------------------------------ Lo que envía el celular
+
+    /// Se acepta sin preguntar, y también si no se le deja manejar este PC: recibir no es manejar. De un ayudante, no:
+    /// unirlo solo le dio permiso para encenderlo.
+    fn receive(&mut self, id: DeviceId, msg: BulkMsg) {
+        let phone = self.peers.get(&id).is_some_and(|peer| peer.record.kind == DeviceKind::Phone);
+        match msg {
+            BulkMsg::Offer { id: number, .. } | BulkMsg::Text { id: number, .. } if !phone => {
+                self.out.core(Command::Bulk { peer: id, msg: BulkMsg::Refuse { id: number } });
+            }
+            BulkMsg::Text { id: number, text } => {
+                let msg = self.receive_text(id, number, text);
+                self.out.core(Command::Bulk { peer: id, msg });
+            }
+            msg => {
+                if let BulkMsg::Offer { .. } = msg {
+                    self.arrivals.expect(id, self.now);
+                }
+                self.out.push(Output::Receive(id, msg));
+            }
+        }
+    }
+
+    /// La persona lo envió a propósito: no depende de que se comparta el portapapeles.
+    fn receive_text(&mut self, peer: DeviceId, id: u32, text: String) -> BulkMsg {
+        if text.is_empty() || text.len() > MAX_SHARED_TEXT {
+            return BulkMsg::Refuse { id };
+        }
+        if !self.session.0 {
+            return BulkMsg::Declined { id, why: Declined::NobodyThere };
+        }
+        // El portapapeles lo pone el agente. Si justo se está relevando, el texto se perdería sin que nadie lo supiera.
+        if !self.agent.up {
+            return BulkMsg::Declined { id, why: Declined::CannotWrite };
+        }
+        self.paste(peer, text);
+        // Con agente en marcha siempre se sabe en qué sesión está: ese portapapeles es el que lo tiene.
+        let session = self.agent.session.unwrap_or_default();
+        self.tell_arrived(Arrived { session, event: UiEvent::TextReceived { id: peer } });
+        BulkMsg::Accept { id }
+    }
+
+    /// Solo a la ventana de quien lo recibió, junto con lo que ya le faltara por saber.
+    fn tell_arrived(&mut self, arrived: Arrived) {
+        self.untold.wait(arrived, self.now);
+        self.tell_untold();
+    }
+
+    /// También al volver alguien o abrirse una ventana: quizá sea la que faltaba.
+    fn tell_untold(&mut self) {
+        let uis = self.subscribed();
+        if uis.is_empty() {
+            return;
+        }
+        for arrived in self.untold.take(self.now) {
+            self.out.push(Output::Arrived { uis: uis.clone(), arrived });
+        }
+    }
+
+    fn review_arrivals(&mut self) {
+        for id in self.arrivals.review(self.now, &mut self.out) {
+            self.reach_or_leave(id);
+        }
+        for (session, event) in self.arrivals.take_news() {
+            let uis = self.subscribed();
+            self.out.push(Output::InSession { session, uis, event });
+        }
+        for arrived in self.arrivals.take_arrived() {
+            self.tell_arrived(arrived);
         }
     }
 
@@ -886,6 +1030,7 @@ impl Hub {
         }
         let Some(peer) = self.peers.get_mut(&id) else { return };
         peer.was_viewer |= !early;
+        peer.left_at = None;
         let path = peer.path.unwrap_or(peer.last_path);
         let known = peer.known_bps[path as usize];
         let source = self.source_size(view.monitor);
@@ -932,9 +1077,26 @@ impl Hub {
     /// Terminó la sesión de alguien que estuvo viendo el PC. Dejar de mirar un momento
     /// no cuenta, ni que otro siga mirando.
     fn lock_after(&mut self, id: DeviceId) {
-        let was_viewer = self.peers.get_mut(&id).is_some_and(|peer| std::mem::take(&mut peer.was_viewer));
+        let Some(peer) = self.peers.get_mut(&id) else { return };
+        peer.left_at = None;
+        let was_viewer = std::mem::take(&mut peer.was_viewer);
         if was_viewer && self.settings.lock_after_session && self.viewer.is_none() {
             self.out.agent(ToAgent::Lock);
+        }
+    }
+
+    /// Quien dejó de ver el PC y no volvió terminó su sesión, aunque la conexión siga porque está enviando algo.
+    fn review_left(&mut self) {
+        let over = |peer: &Peer| peer.left_at.is_some_and(|at| at + LEFT_PATIENCE <= self.now);
+        let left: Vec<DeviceId> =
+            self.peers.iter().filter(|(_, peer)| over(peer)).map(|(id, _)| *id).collect();
+        for id in left {
+            if self.watches.contains_key(&id) {
+                // Lo está viendo alguien sentado a este PC: se bloqueará al colgar.
+                self.with_quietly(id, |peer| peer.left_at = None);
+            } else {
+                self.lock_after(id);
+            }
         }
     }
 
@@ -1121,6 +1283,8 @@ impl Hub {
     fn reach_or_leave(&mut self, id: DeviceId) {
         let Some(peer) = self.peers.get(&id) else { return };
         let needed = self.watches.contains_key(&id) || self.transfers.busy(id);
+        // Lo que envía él no es motivo para llamarlo, pero sí para no colgarle.
+        let coming = self.arrivals.busy(id);
         match peer.link {
             Link::Down if needed && !peer.called => self.call(id),
             Link::Down if !needed && peer.called => {
@@ -1129,7 +1293,7 @@ impl Hub {
                 self.out.core(Command::Disconnect { peer: id });
             }
             Link::Up | Link::Interrupted | Link::Connecting
-                if !needed && peer.called && peer.view.is_none() =>
+                if !needed && !coming && peer.called && peer.view.is_none() =>
             {
                 self.out.core(Command::Disconnect { peer: id });
             }
@@ -1189,6 +1353,59 @@ impl Hub {
             (watch.needs_key, watch.asked_key_at) = (true, self.now);
             self.out.core(Command::RequestKeyframe { peer: *id, stream: StreamKind::PhoneScreen });
         }
+    }
+
+    // ------------------------------------------------------------ Las notificaciones de los celulares
+
+    fn phone_alert(&mut self, id: DeviceId, alert: Alert) {
+        let phone = self.peers.get(&id).is_some_and(|peer| peer.record.kind == DeviceKind::Phone);
+        if !phone || !self.settings.phone_alerts {
+            return;
+        }
+        let attended = self.attended();
+        self.notices.arrived(id, alert.clone(), !attended, self.now);
+        if attended {
+            // Con alguien viendo este PC, el cartel saldría en su imagen: quizá en el mismo celular del que viene.
+            let quiet = self.viewer.is_some();
+            self.tell_attended(vec![UiEvent::PhoneAlert { id, alert, quiet }]);
+        }
+    }
+
+    fn phone_alert_gone(&mut self, id: DeviceId, key: u64) {
+        self.notices.gone(id, key);
+        // Aunque aquí no conste: puede seguir a la vista desde antes de que el servicio se reiniciara.
+        self.tell_attended(vec![UiEvent::PhoneAlertGone { id, key }]);
+    }
+
+    /// Las que llegaron cuando no había quien las viera. Sin cartel: ya pasaron, y saldrían una detrás de otra.
+    fn show_waiting(&mut self) {
+        if !self.attended() {
+            return;
+        }
+        let waiting = self.notices.take_waiting(self.now).into_iter();
+        let events: Vec<_> =
+            waiting.map(|(id, alert)| UiEvent::PhoneAlert { id, alert, quiet: true }).collect();
+        if !events.is_empty() {
+            self.tell_attended(events);
+        }
+    }
+
+    /// Hay alguien con Windows sin bloquear, y una ventana a la que contárselo. Si es la suya, y si puede verlo, se mira
+    /// al enviarlo.
+    fn attended(&self) -> bool {
+        self.session == (true, false) && self.uis.values().any(|ui| ui.subscribed)
+    }
+
+    fn tell_attended(&mut self, events: Vec<UiEvent>) {
+        let uis = self.subscribed();
+        if !uis.is_empty() {
+            self.out.push(Output::Attended { uis, events });
+        }
+    }
+
+    /// Las ventanas que pidieron estar al tanto.
+    fn subscribed(&self) -> Vec<UiId> {
+        self.uis.iter().filter(|(_, ui)| ui.subscribed).map(|(id, _)| *id).collect()
     }
 
     // ------------------------------------------------------------ El agente
@@ -1341,6 +1558,9 @@ impl Hub {
         if self.capturing() {
             self.start_capture();
         }
+        if moved {
+            self.tell_untold();
+        }
     }
 
     fn agent_gone(&mut self) {
@@ -1353,9 +1573,13 @@ impl Hub {
     }
 
     fn set_session(&mut self, user_session: bool, locked: bool) {
-        self.dirty |= self.session != (user_session, locked);
-        self.session = (user_session, locked);
+        let before = std::mem::replace(&mut self.session, (user_session, locked));
+        self.dirty |= self.session != before;
         self.locked_at = locked.then(|| self.locked_at.unwrap_or(self.now));
+        if self.session != before {
+            self.show_waiting();
+            self.tell_untold();
+        }
     }
 
     fn set_desktop(&mut self, state: DesktopState) {
@@ -1421,6 +1645,7 @@ impl Hub {
 
     /// El usuario copió algo en el PC: va a los celulares con los que hay algo abierto.
     fn copied_here(&mut self, text: String) {
+        self.agent.session.into_iter().for_each(|session| self.untold.copied(session));
         if !self.settings.share_clipboard {
             return;
         }
@@ -1442,16 +1667,21 @@ impl Hub {
     // ------------------------------------------------------------ La interfaz
 
     fn broadcast(&mut self, event: UiEvent) {
-        for (ui, _) in self.uis.iter().filter(|(_, subscribed)| **subscribed) {
+        for (ui, _) in self.uis.iter().filter(|(_, ui)| ui.subscribed) {
             self.out.ui(*ui, event.clone());
         }
     }
 
+    fn language(&self, ui: UiId) -> Language {
+        self.uis.get(&ui).map(|ui| ui.language).unwrap_or_default()
+    }
+
     fn ui_request(&mut self, ui: UiId, request: UiRequest) {
-        self.uis.entry(ui).or_insert(false);
+        let asker = self.uis.entry(ui).or_default();
         match request {
+            UiRequest::Language(language) => asker.language = language,
             UiRequest::Subscribe => {
-                self.uis.insert(ui, true);
+                asker.subscribed = true;
                 // A todas, para que quede anotado: si el estado vuelve enseguida a lo último que se contó, nadie le
                 // diría a esta que lo que vio ya no es así.
                 self.told_state = None;
@@ -1461,6 +1691,8 @@ impl Hub {
                 if let Some(countdown) = &self.countdown {
                     self.out.ui(ui, left(countdown, countdown.seconds(self.now)));
                 }
+                self.show_waiting();
+                self.tell_untold();
                 self.probe_away();
             }
             UiRequest::BeginPairing { cable } => {
@@ -1507,10 +1739,14 @@ impl Hub {
                 self.want_phone_sound(id, enabled);
             }
             UiRequest::SendFile { id, path } if self.peers.contains_key(&id) => {
-                self.transfers.request(ui, id, path, self.now, &mut self.out);
+                let asker = (ui, self.language(ui));
+                self.transfers.request(asker, id, path, self.now, &mut self.out);
                 self.reach_or_leave(id);
             }
             UiRequest::CancelFile { transfer } => {
+                if self.arrivals.cancel(transfer, self.now, &mut self.out) {
+                    return;
+                }
                 let peer = self.transfers.peer(transfer);
                 self.transfers.cancel(transfer, self.now, &mut self.out);
                 peer.into_iter().for_each(|id| self.reach_or_leave(id));
@@ -1528,16 +1764,17 @@ impl Hub {
                 }
             }
             UiRequest::Report { window } => {
-                let (lines, names) = (self.diagnostics(), self.known_names());
-                self.out.push(Output::Report { ui, lines, names, window });
+                let language = self.language(ui);
+                let (lines, names) = (self.diagnostics(language), self.known_names(language));
+                self.out.push(Output::Report { ui, language, lines, names, window });
             }
             _ => log::debug!("petición de la interfaz que ya no tiene sentido"),
         }
     }
 
     fn tell_diagnostics(&mut self, ui: UiId) {
-        let lines = self.diagnostics();
-        self.out.ui(ui, UiEvent::Diagnostics(Diagnostics { lines }));
+        let lines = self.diagnostics(self.language(ui));
+        self.out.ui(ui, UiEvent::Diagnostics(Diagnostics { lines, testing: self.trial.running }));
     }
 
     /// Contesta ya, y otra vez al terminar. Si hay una en marcha, vale para quien la pida ahora.
@@ -1580,8 +1817,11 @@ impl Hub {
 
     fn set_settings(&mut self, ui: UiId, asked: Settings) {
         let Some(mut settings) = cloud::accepted(asked) else {
-            let text = "Escribe la dirección del punto de encuentro así: https://servidor".into();
-            return self.out.ui(ui, UiEvent::Error { text });
+            let text = self.language(ui).pick(
+                "Escribe la dirección del punto de encuentro así: https://servidor",
+                "Enter the meeting point's address like this: https://server",
+            );
+            return self.out.ui(ui, UiEvent::Error { text: text.into() });
         };
         settings.max_fps = settings.max_fps.clamp(10, 240);
         let old = std::mem::replace(&mut self.settings, settings);
@@ -1599,6 +1839,10 @@ impl Hub {
         if old.lan_only != self.settings.lan_only {
             (self.port_open, self.port_problem, self.cloud_refused) = (None, None, None);
             self.out.core(Command::SetLanOnly(self.settings.lan_only));
+        }
+        if !self.settings.phone_alerts {
+            // Las que ya se ven las retira cada ventana al enterarse.
+            self.notices.clear();
         }
         if old.allow_control && !self.settings.allow_control && self.viewer.is_some() {
             self.out.agent(ToAgent::ReleaseInput);
@@ -1625,8 +1869,8 @@ impl Hub {
         }
         self.lock_after(id);
         self.with(id, |peer| (peer.view, peer.dismissed) = (None, true));
-        if self.watches.contains_key(&id) || self.transfers.busy(id) {
-            // Ahora la conexión la necesita el PC.
+        if self.watches.contains_key(&id) || self.transfers.busy(id) || self.arrivals.busy(id) {
+            // Ahora la conexión la necesita el PC. Cuando termine lo que haya en camino, cuelga él.
             self.with(id, |peer| peer.called = true);
         } else if self.link(id) != Link::Down {
             self.out.core(Command::Disconnect { peer: id });
@@ -1653,8 +1897,12 @@ impl Hub {
         }
         self.lock_after(id);
         self.transfers.disconnected(id, self.now, &mut self.out);
+        self.arrivals.forget(id);
+        self.out.push(Output::DropFiles(id));
         self.peers.remove(&id);
         self.names.remove(&id);
+        self.notices.forget(id);
+        self.untold.forget(id);
         self.stop_watching(id, StreamEndReason::Failed);
         self.dirty = true;
         self.save();
@@ -1674,6 +1922,11 @@ impl Hub {
     fn close_pairing(&mut self) {
         self.pairing = None;
         self.out.core(Command::CancelPairing);
+    }
+
+    /// El de la ventana que abrió la puerta: también es el de quien contesta en Windows.
+    fn pairing_language(&self) -> Language {
+        self.pairing.as_ref().map(|pairing| self.language(pairing.ui)).unwrap_or_default()
     }
 
     /// Se dice antes de enseñar un código que no va a servir. A otra ventana que esté uniendo uno no se le quita.
@@ -1697,12 +1950,13 @@ impl Hub {
     /// Un celular demostró que sabe el secreto. Decide la persona, y se lo pregunta Windows: la ventana
     /// de Slipcast la puede manejar cualquier programa suyo.
     fn ask_windows(&mut self, token: u32, name: &str, kind: DeviceKind) {
-        let name = shown_name(name);
+        let language = self.pairing_language();
+        let name = shown_name(name, language);
         self.tell_pairing(UiEvent::PairingConfirm { name: name.clone() });
         if let Some(pairing) = &mut self.pairing {
             log::info!("«{name}» quiere unirse: se le pregunta a la persona");
             pairing.asking = Some(token);
-            let newcomer = Newcomer { name, kind, by_cable: pairing.cable };
+            let newcomer = Newcomer { name, kind, by_cable: pairing.cable, language };
             self.out.push(Output::AskWindows { token, newcomer });
         }
     }
@@ -1823,9 +2077,10 @@ impl Hub {
         }
     }
 
-    /// Que Windows no lo suspenda solo, si la persona lo pidió y no se gasta la batería.
+    /// Que Windows no lo suspenda solo, si la persona lo pidió y no se gasta la batería, o mientras llega algo de un
+    /// celular: quien lo envía ya no está delante de este PC.
     fn review_stay(&mut self) {
-        let wanted = self.settings.keep_available && self.mains;
+        let wanted = self.settings.keep_available && self.mains || self.arrivals.any();
         if self.staying != wanted {
             self.staying = wanted;
             self.out.push(Output::StayAwake(wanted));

@@ -3,8 +3,9 @@
 
 use mirror_instalador::channel::{Aftermath, Listener, Message};
 use mirror_instalador::launch::{hidden, NoPermission, Process};
-use mirror_instalador::window::{delegate, Start};
+use mirror_instalador::window::{delegate, language_in, Start};
 use mirror_instalador::worker::Order;
+use mirror_proto::Language;
 use mirror_setup::system::System;
 use mirror_setup::windows::{is_elevated, system_dir, Windows};
 use std::fs;
@@ -29,10 +30,11 @@ fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
 }
 
 /// Lo que cuenta quien no tiene permisos. Nada cambia: si Slipcast está instalado en este PC, sigue ahí.
-fn no_permission() -> Message {
+fn no_permission(language: Language) -> Message {
     let installed = Windows::new().unwrap().paths().host().exists();
     let aftermath = if installed { Aftermath::Kept } else { Aftermath::Untouched };
-    Message::failed("Hace falta permiso de administrador.", None, aftermath)
+    let text = language.pick("Hace falta permiso de administrador.", "Administrator permission is needed.");
+    Message::failed(text, None, aftermath)
 }
 
 #[test]
@@ -40,19 +42,42 @@ fn cuenta_a_la_ventana_que_le_faltan_permisos() {
     if is_elevated().unwrap() {
         return;
     }
-    let (seen, code) = in_time(|| {
-        let listener = Listener::new().unwrap();
-        let mut child = Command::new(EXE)
-            .args(["--desinstalar", listener.name()])
-            .creation_flags(CREATE_NO_WINDOW.0)
-            .spawn()
-            .unwrap();
-        let mut seen = Vec::new();
-        listener.listen(|message| seen.push(message));
-        (seen, child.wait().unwrap().code())
-    });
-    assert_eq!(seen, [no_permission()]);
-    assert_eq!(code, Some(1));
+    let tell = |language: &'static str| {
+        in_time(move || {
+            let listener = Listener::new().unwrap();
+            let mut child = Command::new(EXE)
+                .args(["--desinstalar", listener.name(), language])
+                .creation_flags(CREATE_NO_WINDOW.0)
+                .spawn()
+                .unwrap();
+            let mut seen = Vec::new();
+            listener.listen(|message| seen.push(message));
+            (seen, child.wait().unwrap().code())
+        })
+    };
+    // En el idioma que le dice la ventana, que no tiene por qué ser el de su cuenta.
+    for language in Language::ALL {
+        assert_eq!(tell(language.code()), (vec![no_permission(language)], Some(1)));
+    }
+    // Un argumento que no conoce no lo confunde.
+    let (seen, _) = tell("fr");
+    assert_eq!(seen, [no_permission(Language::of_user())]);
+}
+
+#[test]
+fn habla_el_idioma_que_se_eligio_en_slipcast() {
+    let settings = std::env::temp_dir().join(format!("mirror-idioma-{}", std::process::id()));
+    fs::create_dir_all(&settings).unwrap();
+    let written = |text: &str| {
+        fs::write(settings.join("idioma"), text).unwrap();
+        language_in(Some(&settings))
+    };
+    assert_eq!((written("en"), written("es\r\n")), (Language::En, Language::Es));
+    // Automático, o algo que no se entiende: el de Windows.
+    assert_eq!(written("fr"), Language::of_user());
+    fs::remove_dir_all(&settings).unwrap();
+    assert_eq!(language_in(Some(&settings)), Language::of_user());
+    assert_eq!(language_in(None), Language::of_user());
 }
 
 fn open(exe: &str) -> impl FnOnce(&str) -> Result<Process, NoPermission> + '_ {
@@ -67,7 +92,7 @@ fn la_ventana_recibe_lo_que_cuenta_el_otro_proceso() {
     }
     let ask = || delegate(Order::Uninstall { keep: true }, &|message| panic!("{message:?}"), open(EXE));
     let last = in_time(ask);
-    assert_eq!(last, no_permission());
+    assert_eq!(last, no_permission(Language::current()));
 }
 
 #[test]

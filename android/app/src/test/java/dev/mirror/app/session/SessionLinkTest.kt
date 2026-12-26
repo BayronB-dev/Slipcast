@@ -24,8 +24,8 @@ class SessionLinkTest {
     private var monitor = 0
     private val decoders = listOf(DecoderLimits(Codec.HEVC, 4096, 2176, 234))
     private var watched = false
-    private var updating = false
-    private fun link() = SessionLink(core, "pc", { watched }, { updating }) { maxFps ->
+    private var carrying = false
+    private fun link() = SessionLink(core, "pc", { watched }, { carrying }) { maxFps ->
         viewRequest(decoders, Screen(1080, 2460, 120f), settings, monitor, maxFps)
     }
 
@@ -248,10 +248,10 @@ class SessionLinkTest {
     @Test
     fun salir_no_corta_la_version_nueva_que_esta_llegando() {
         val link = link().live()
-        updating = true
+        carrying = true
         link.leave()
         assertEquals(listOf<CoreCommand>(CoreCommand.StopView("pc", StreamKind.PC_SCREEN)), commands())
-        updating = false
+        carrying = false
         link.leave()
         assertEquals(listOf<CoreCommand>(CoreCommand.Disconnect("pc")), commands())
     }

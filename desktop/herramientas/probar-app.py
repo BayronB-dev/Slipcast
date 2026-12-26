@@ -13,6 +13,7 @@ Tarda unos tres minutos. Con el procesador lleno WebView2 se retrasa mucho: conv
 import base64
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -62,14 +63,16 @@ def stream(width, height):
 
 def update(step, **more):
     """Cómo va la versión nueva. Ya avisada: si no, saldría un aviso de Windows en la pantalla de quien usa el PC."""
-    return {"Update": dict(dict(step=step, version="0.5.0", news=["Conecta más rápido."], checked_at_ms=1, problem=None, told=True, later=False), **more)}
+    return {"Update": dict(dict(step=step, version="0.5.0", news=["Conecta más rápido."], checked_at_ms=1, problem=None, told=True, later=False,
+                                news_en=["Connects faster."]), **more)}
 
 
 @contextmanager
 def opened(*arguments, keep=False, phones=("moto g60",), **options):
-    """Una app recién instalada, con su servicio y un celular."""
+    """Una app recién instalada, en español, con su servicio y un celular."""
     if not keep:
         oculto.forget()
+        oculto.speak("es")
     service = Service()
     app = App(desktop, *arguments, **options)
     try:
@@ -428,9 +431,8 @@ def monitor_que_ya_no_esta():
         ("más grande que la pantalla", place(100, 100, 3400, 1900), place(100, 20, 1100, 3100)),
     ]:
         oculto.forget()
-        folder = oculto.folders()[1]
-        os.makedirs(folder)
-        with open(folder + "/.window-state.json", "w") as file:
+        oculto.speak("es")
+        with open(oculto.folders()[1] + "/.window-state.json", "w") as file:
             json.dump({"main": home, "viewer-": phone}, file)
         with opened(keep=True) as (service, app):
             width, height = (oculto.user32.GetSystemMetrics(which) for which in (0, 1))
@@ -471,6 +473,38 @@ def servicio():
         service.tell(state("moto g60"))
         page.wait("Disponible", 10)
         check("y en cuanto contesta, la ventana vuelve", True)
+
+
+@case
+def idioma():
+    """Se elige en Ajustes. Lo notan la página, el servicio, que redacta parte de lo que se lee, y la próxima vez que se abra."""
+    with open(os.path.join(os.path.dirname(__file__), "../../Cargo.toml"), encoding="utf-8") as file:
+        version = re.search(r'^version = "(.+)"', file.read(), re.M)[1]
+    with opened() as (service, app):
+        page = app.page()
+        told = state("moto g60")
+        told["State"]["version"] = version
+        service.tell(told)
+        service.wait("Language")
+        page.click("Ajustes")
+        page.click("Este PC")
+        before = len(service.asked)
+        page.click("English")
+        page.wait("Allow controlling this PC", 10)
+        check("cambia en el acto, sin que quede nada en español", page.js("document.documentElement.lang") == "en" and not page.shows("Permitir"))
+        service.wait("Language", before)
+        languages = [what for name, what in service.asked if name == "Language"]
+        check("el servicio sabe en cuál redactar", languages == ["es", "en"], languages)
+        check("y queda guardado donde lo lee el instalador", oculto.spoken() == "en", oculto.spoken())
+    with opened(keep=True) as (_, app):
+        page = app.page()
+        page.wait("View phone", 20)
+        check("al abrirla otra vez ya habla así", page.shows("Add device") and not page.shows("Ajustes"))
+        page.click("Settings")
+        page.click("This PC")
+        page.click("Automatic")
+        wait(lambda: oculto.spoken() is None, "sigue elegido", 10)
+        check("y «Automático» vuelve al de Windows", page.js("document.querySelector('.languages [aria-pressed=true]').innerText") in ("Automático", "Automatic"))
 
 
 @case

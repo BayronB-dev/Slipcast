@@ -19,7 +19,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const PHONE: DeviceId = DeviceId([7; 16]);
-const ORIGINS: &[&str] = &["http://127.0.0.1:4174", "http://127.0.0.1:4175"];
+/// De donde sale la página con `npm run dev`.
+const DEV: &str = "http://127.0.0.1:4174";
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -44,7 +45,10 @@ fn main() -> anyhow::Result<()> {
     let server = Arc::new(server.join().expect("servicio de prueba")?);
 
     let id = PHONE;
-    let opened = ViewerChannel::open(ORIGINS, move |event| {
+    // El mismo puerto que `herramientas/paginas.mjs`: se pueden probar a la vez dos copias del proyecto.
+    let port = std::env::var("PUERTO").unwrap_or_else(|_| "4175".into());
+    let origins = vec![DEV, format!("http://127.0.0.1:{port}").leak()].leak();
+    let opened = ViewerChannel::open(origins, move |event| {
         link.send(match event {
             ChannelEvent::Said(FromViewer::Input { events }) => UiRequest::PhoneInput { id, events },
             ChannelEvent::Said(FromViewer::Move { touches }) => UiRequest::PhoneTouchMove { id, touches },

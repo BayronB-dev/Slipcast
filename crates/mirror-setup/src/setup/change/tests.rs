@@ -83,7 +83,7 @@ fn healthy(fake: &Fake, context: &str) -> String {
     assert_eq!(world.service.unwrap().command, paths.service_command(), "{context}: el servicio");
     assert_eq!(text(fake, entry("DisplayVersion")), version, "{context}: lo que dice Windows");
     assert_eq!(world.rules, [Rule::ours(paths)], "{context}: el firewall");
-    assert!(world.shortcuts.contains(&paths.shortcut), "{context}");
+    assert!(world.shortcuts.contains_key(&paths.shortcut), "{context}");
     assert_eq!(world.files[&devices(fake)], b"moto g60", "{context}: los dispositivos");
     assert_eq!(world.files[&paths.data.join("identidad")], b"clave nueva", "{context}: la identidad");
 
@@ -221,6 +221,11 @@ fn si_falla_cualquier_paso_sigue_la_de_antes_y_queda_dicho() {
             let version = healthy(&fake, &context);
             assert_eq!(version, if result.is_ok() { NEW } else { OLD }, "{context}");
             assert_eq!(outcome(&fake).1 == How::Installed, result.is_ok(), "{context}");
+            // Diagnóstico lo lee después, en el idioma de cada ventana.
+            let told = fake.recall().outcome.unwrap();
+            assert_eq!(told.detail.is_some(), result.is_err(), "{context}");
+            assert_eq!(told.detail_en.is_some(), result.is_err(), "{context}");
+            assert!(result.is_ok() || told.detail != told.detail_en, "{context}: {:?}", told.detail_en);
             // Un tropiezo antes de probarla no la descarta.
             let tried = outcome(&fake).1 == How::Undone;
             assert_eq!(fake.recall().rejected.is_empty(), !tried, "{context}");
@@ -504,8 +509,9 @@ fn si_su_agente_falla_lo_dice_el_servicio_y_vuelve_la_anterior() {
     write_state(&fake, &state);
     fake.settle_in();
     assert_eq!(healthy(&fake, ""), OLD);
-    let detail = fake.recall().outcome.unwrap().detail.unwrap();
-    assert!(detail.contains("agente"), "{detail}");
+    let outcome = fake.recall().outcome.unwrap();
+    let told = (outcome.detail.as_deref(), outcome.detail_en.as_deref());
+    assert_eq!(told, (Some("su agente se cerraba una y otra vez"), Some("its agent kept closing")));
 }
 
 /// Un PC con la nueva a prueba, justo antes de que alguien llame a la anterior: Windows, porque se cayó tres

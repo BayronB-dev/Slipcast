@@ -8,8 +8,9 @@
 //! en microsegundos), común a todos los procesos.
 
 use crate::ids::{DeviceId, DeviceKind};
+use crate::language::{Both, Language};
 use crate::session::*;
-use crate::signal::PowerAction;
+use crate::signal::{Alert, PowerAction};
 use serde::de::{value, IntoDeserializer};
 use serde::{Deserialize, Serialize};
 
@@ -79,7 +80,7 @@ pub enum FromAgent {
     /// No hay imagen, y por qué. `text` es para el registro y el diagnóstico.
     NoPicture {
         why: NoPicture,
-        text: String,
+        text: Both,
     },
     Pong(u64),
     /// Tras [`Self::Ready`] y cada vez que cambie.
@@ -272,6 +273,8 @@ pub enum UiRequest {
         id: DeviceId,
         enabled: bool,
     },
+    /// En qué idioma hablarle a la persona de esa ventana. Hasta que lo diga, en español.
+    Language(Language),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -313,6 +316,8 @@ pub enum UiEvent {
         sent: u64,
         size: u64,
         failed: bool,
+        /// Viene del celular. Los que envía él se cuentan a todas las ventanas.
+        incoming: bool,
     },
     /// `firmware`: al volver se abrirá el BIOS. Solo se puede pedir desde este PC.
     PowerCountdown {
@@ -357,6 +362,28 @@ pub enum UiEvent {
         id: DeviceId,
         state: PhoneSound,
     },
+    /// Una notificación de ese celular. Solo se cuenta en la sesión de Windows que está delante y sin bloquear.
+    /// `quiet`: dejarla en el centro de notificaciones, sin cartel.
+    PhoneAlert {
+        id: DeviceId,
+        alert: Alert,
+        quiet: bool,
+    },
+    /// Esa ya no está en el celular.
+    PhoneAlertGone {
+        id: DeviceId,
+        key: u64,
+    },
+    /// Llegó una tanda de archivos de ese celular, `count` en total. `path`: dónde quedó el último.
+    FilesReceived {
+        id: DeviceId,
+        count: u32,
+        path: String,
+    },
+    /// Ese celular dejó un texto en el portapapeles de este PC.
+    TextReceived {
+        id: DeviceId,
+    },
 }
 
 /// Lo que la persona decide sobre la versión nueva. Nunca una dirección ni un archivo: de eso se encarga el
@@ -392,6 +419,8 @@ pub struct UpdateState {
     pub told: bool,
     /// La persona dijo «Ahora no»: solo se ofrece en Ajustes.
     pub later: bool,
+    /// Lo de `news` en inglés. Vacío si esa versión solo lo trae en español.
+    pub news_en: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -441,26 +470,71 @@ pub enum UpdateProblem {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
 pub enum PairingProblem {
-    #[error("Se acabó el tiempo sin que nadie lo aceptara.")]
     Expired,
-    #[error("Hubo demasiados intentos fallidos.")]
     TooManyAttempts,
-    #[error("El celular dejó de responder.")]
     NoAnswer,
-    #[error("En el aviso de Windows se contestó que no.")]
     Declined,
-    #[error("El número no coincidió ninguna de las tres veces.")]
     WrongDigits,
     /// No se llegó a preguntar, y sin preguntar no entra nadie.
-    #[error("Windows no pudo preguntar si lo aceptas: la sesión estaba bloqueada o no había nadie en ella.")]
     Unattended,
     /// Alguien más lo leyó. Como no se sabe cuál es el de la persona, no entra ninguno y el código cambia.
-    #[error("Dos celulares usaron el mismo código, así que no entró ninguno.")]
     Reused,
     /// Un celular unido maneja también los avisos de administrador: una cuenta corriente no puede dar lo que no
     /// tiene.
-    #[error("Para unir un celular, entra en Windows con una cuenta de administrador.")]
     NotAdmin,
+}
+
+impl PairingProblem {
+    /// Qué pasó, para la persona. `who`: lo que se estaba uniendo, un celular o un ayudante.
+    pub fn text(self, language: Language, who: DeviceKind) -> &'static str {
+        let television = who == DeviceKind::Watcher;
+        match self {
+            Self::Expired => language
+                .pick("Se acabó el tiempo sin que nadie lo aceptara.", "Time ran out before anyone accepted it."),
+            Self::TooManyAttempts => {
+                language.pick("Hubo demasiados intentos fallidos.", "There were too many failed attempts.")
+            }
+            Self::NoAnswer if television => {
+                language.pick("El televisor dejó de responder.", "The TV stopped responding.")
+            }
+            Self::NoAnswer => language.pick("El celular dejó de responder.", "The phone stopped responding."),
+            Self::Declined => language.pick(
+                "En el aviso de Windows se contestó que no.",
+                "The answer to the message from Windows was no.",
+            ),
+            Self::WrongDigits => language.pick(
+                "El número no coincidió ninguna de las tres veces.",
+                "The number didn't match in any of the three tries.",
+            ),
+            Self::Unattended => language.pick(
+                "Windows no pudo preguntar si lo aceptas: la sesión estaba bloqueada o no había nadie en ella.",
+                "Windows couldn't ask if you accept it: the session was locked or nobody was signed in.",
+            ),
+            Self::Reused if television => language.pick(
+                "Dos televisores usaron el mismo código, así que no entró ninguno.",
+                "Two TVs used the same code, so neither one was paired.",
+            ),
+            Self::Reused => language.pick(
+                "Dos celulares usaron el mismo código, así que no entró ninguno.",
+                "Two phones used the same code, so neither one was paired.",
+            ),
+            Self::NotAdmin if television => language.pick(
+                "Para unir un televisor, entra en Windows con una cuenta de administrador.",
+                "To pair a TV, sign in to Windows with an administrator account.",
+            ),
+            Self::NotAdmin => language.pick(
+                "Para unir un celular, entra en Windows con una cuenta de administrador.",
+                "To pair a phone, sign in to Windows with an administrator account.",
+            ),
+        }
+    }
+}
+
+/// En el idioma de este proceso, para quien une un celular.
+impl std::fmt::Display for PairingProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.text(Language::current(), DeviceKind::Phone))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -575,6 +649,8 @@ pub struct Settings {
     pub keep_available: bool,
     /// Ya se contó que este PC se duerme solo.
     pub sleep_told: bool,
+    /// Enseñar en este PC las notificaciones que manden sus celulares. Qué mandar se decide en cada celular.
+    pub phone_alerts: bool,
 }
 
 impl Default for Settings {
@@ -592,6 +668,7 @@ impl Default for Settings {
             notify_updates: true,
             keep_available: false,
             sleep_told: false,
+            phone_alerts: true,
         }
     }
 }
@@ -666,11 +743,29 @@ pub struct SleepPlan {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Diagnostics {
     pub lines: Vec<(String, String)>,
+    /// La prueba de video está en marcha.
+    pub testing: bool,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un televisor no es un celular, tampoco cuando algo falla.
+    #[test]
+    fn por_que_no_se_unio_se_dice_en_los_dos_idiomas_y_de_quien_es() {
+        use PairingProblem::*;
+        for why in [Expired, TooManyAttempts, NoAnswer, Declined, WrongDigits, Unattended, Reused, NotAdmin] {
+            for who in [DeviceKind::Phone, DeviceKind::Watcher] {
+                let [spanish, english] = Language::ALL.map(|language| why.text(language, who));
+                assert!(spanish != english && spanish.ends_with('.') && english.ends_with('.'), "{why:?}");
+                let named = spanish.contains("celular") || english.contains("phone");
+                assert!(!named || who == DeviceKind::Phone, "{spanish} / {english}");
+            }
+        }
+        assert_eq!(NoAnswer.to_string(), "El celular dejó de responder.");
+        assert_eq!(NoAnswer.text(Language::En, DeviceKind::Watcher), "The TV stopped responding.");
+    }
 
     #[test]
     fn cuadro_grande_ida_y_vuelta() {
@@ -706,15 +801,20 @@ mod tests {
         assert_eq!(number(crate::encode(&UiEvent::Update(UpdateState::default()))), 13);
         assert_eq!(number(crate::encode(&UiEvent::Report { text: String::new() })), 14);
         assert_eq!(crate::encode(&UiEvent::Account { admin: true }), [15, 1]);
+        assert_eq!(crate::encode(&UiRequest::Language(Language::En)), [23, 1]);
+        let id = DeviceId([0; 16]);
+        assert_eq!(number(crate::encode(&UiEvent::PhoneAlertGone { id, key: 1 })), 19);
+        assert_eq!(number(crate::encode(&UiEvent::TextReceived { id })), 21);
         assert_eq!(crate::encode(&PairingProblem::Reused), [6]);
         assert_eq!(crate::encode(&PairingProblem::NotAdmin), [7]);
     }
 
     #[test]
     fn lo_nuevo_ida_y_vuelta() {
+        use crate::language::both;
         let step = VideoStep { via: Via::Vendor, codec: Codec::H264, rate: RateMode::Own };
         for message in [
-            FromAgent::NoPicture { why: NoPicture::OtherGpu, text: "0x887A0004".into() },
+            FromAgent::NoPicture { why: NoPicture::OtherGpu, text: both("no se deja", "it won't") },
             FromAgent::Ability(VideoAbility {
                 codecs: vec![Codec::H264],
                 max_fps: 60,
@@ -734,6 +834,7 @@ mod tests {
             problem,
             told: true,
             later: false,
+            news_en: vec!["Connects faster away from home.".into()],
         };
         for state in [
             UpdateState::default(),

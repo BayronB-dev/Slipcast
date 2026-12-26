@@ -87,6 +87,12 @@ interface MirrorCore {
 
     /** El núcleo escribe en [file] y lo cierra. */
     fun acceptFile(peer: String, id: Long, file: ParcelFileDescriptor)
+
+    /**
+     * Envía [size] bytes de [file], que se tiene que poder leer desde cualquier posición. El núcleo lo cierra. [id] lo elige
+     * la app, y no se repite. Hace falta conexión: con ella o sin ella, termina con un [CoreEvent.SendEnded].
+     */
+    fun sendFile(peer: String, id: Long, name: String, size: Long, file: ParcelFileDescriptor) = Unit
 }
 
 private val NOBODY = MutableStateFlow<String?>(null)
@@ -146,6 +152,15 @@ interface AppGraph {
     /** Null: la app no se actualiza sola. */
     val updater: Updater? get() = null
 
+    /** Null: este equipo no manda sus notificaciones a ningún PC. */
+    val alerts: Alerts? get() = null
+
+    /** Null: desde aquí no se envía nada a un PC. */
+    val sender: FileSender? get() = null
+
     /** Ese PC está viendo este celular, o a punto de verlo: dejar de verlo a él no debe cortarle la conexión. */
     fun isWatching(peer: String): Boolean = false
+
+    /** Va o viene algo de ese PC, y tampoco debe cortarse. */
+    fun isCarrying(peer: String): Boolean = updater?.source?.value == peer || sender?.isSending(peer) == true
 }

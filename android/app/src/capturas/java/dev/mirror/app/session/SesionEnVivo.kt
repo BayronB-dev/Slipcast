@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import dev.mirror.app.Language
 import dev.mirror.app.core.AppGraph
 import dev.mirror.app.core.AppSettings
 import dev.mirror.app.core.Codec
@@ -106,6 +107,14 @@ class QuickSessionActivity : FakeSessionActivity() {
 
 open class FakeSessionActivity : SessionActivity() {
     override val graph: AppGraph get() = FakeGraph
+
+    /** Cuántas veces pidió volver a nacer. Con los cuadros a mano, Robolectric no puede hacerlo: cada prueba sigue por su cuenta. */
+    var reborn = 0
+        private set
+
+    override fun recreate() {
+        reborn++
+    }
 
     /** Robolectric no asocia la actividad a una pantalla. */
     override fun getDisplay(): Display? = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
@@ -282,6 +291,52 @@ class SesionEnVivo {
     private fun keyboard(info: EditorInfo = EditorInfo()): InputConnection = screen.onCreateInputConnection(info)!!
 
     // --- Ver y manejar ---
+
+    /** Como lo hace Android: cambia los textos y se lo dice a la pantalla y a lo que lleva dentro. */
+    private fun speak(tag: String) {
+        RuntimeEnvironment.setQualifiers("+$tag")
+        val now = RuntimeEnvironment.getApplication().resources.configuration
+        @Suppress("DEPRECATION") activity.resources.updateConfiguration(now, activity.resources.displayMetrics)
+        activity.onConfigurationChanged(now)
+        activity.window.decorView.dispatchConfigurationChanged(now)
+        idle(200)
+    }
+
+    /** Desde Android 13 el idioma se puede cambiar en sus ajustes con la sesión abierta. */
+    @Test
+    @Config(sdk = [31, 36])
+    fun al_cambiar_de_idioma_la_sesion_sigue_y_el_menu_cambia() {
+        live()
+        tap("Abrir el menú de la sesión")
+        idle(500)
+        assertTrue(spot("Datos de rendimiento") != null)
+        assertEquals("Pantalla del PC", screen.contentDescription)
+        core.sent.clear()
+        speak("en")
+        assertTrue("el menú sigue abierto", spot("Performance stats") != null)
+        assertEquals("PC screen", screen.contentDescription)
+        assertEquals("ni se despide ni pide nada", emptyList<CoreCommand>(), commands)
+        speak("es")
+        assertTrue(spot("Datos de rendimiento") != null)
+    }
+
+    /** En Android 12 lo cambia Slipcast, y la sesión que estaba detrás vuelve a nacer: sin despedirse del PC. */
+    @Test
+    fun si_se_eligio_otro_con_la_sesion_detras_vuelve_a_nacer_hablandolo() {
+        live()
+        controller.pause().stop()
+        core.sent.clear()
+        Language.choose(Robolectric.buildActivity(FakeSessionActivity::class.java).get(), Language.ENGLISH)
+        controller.resume()
+        assertEquals(1, activity.reborn)
+        assertTrue("$commands", commands.none { it is CoreCommand.Disconnect })
+        controller.pause().stop().destroy()
+        open()
+        idle(900)
+        assertTrue(spot("Looking for your PC") != null)
+        assertEquals("PC screen", screen.contentDescription)
+        assertEquals("ya habla el elegido", 0, activity.reborn)
+    }
 
     /** Visto en el celular: al volver a entrar, a veces se quedaba en «Buscando tu PC» sin pedirlo. */
     @Test
@@ -882,6 +937,26 @@ class SesionEnVivo {
         waitForCommands()
         idle(300)
         assertTrue(spot("Buscando tu PC") != null)
+    }
+
+    /** Desde el aviso del celular o desde el PC, alguien quiso terminar: no hace falta una pantalla que lo diga. */
+    @Test
+    fun si_la_sesion_se_corta_a_proposito_se_vuelve_al_inicio() {
+        live()
+        emit(CoreEvent.Disconnected("pc", DisconnectReason.LOCAL))
+        idle(100)
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test
+    fun si_la_cortan_desde_el_pc_tambien() {
+        live()
+        // El PC dice primero que su pantalla ya no va, igual que cuando la toma otro celular.
+        emit(CoreEvent.StreamEnded("pc", StreamKind.PC_SCREEN, StreamEndReason.STOPPED_LOCALLY))
+        assertFalse(activity.isFinishing)
+        emit(CoreEvent.Disconnected("pc", DisconnectReason.REMOTE))
+        idle(100)
+        assertTrue(activity.isFinishing)
     }
 
     @Test

@@ -129,7 +129,19 @@ impl<W: World> Common<W> {
         msg_id: u64,
         body: &SignalBody,
     ) {
-        let routes = self.routes(to, at, Reach { cloud: true, every_port: false });
+        self.send_by(to, at, Reach { cloud: true, every_port: false }, msg_id, body);
+    }
+
+    /// Lo mismo, solo por donde diga `reach`.
+    pub fn send_by(
+        &mut self,
+        to: &PeerRecord,
+        at: impl IntoIterator<Item = SocketAddr>,
+        reach: Reach,
+        msg_id: u64,
+        body: &SignalBody,
+    ) {
+        let routes = self.routes(to, at, reach);
         routes.into_iter().for_each(|route| self.send(to, route, msg_id, body));
     }
 

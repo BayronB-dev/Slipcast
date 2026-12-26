@@ -72,10 +72,12 @@
     alone?: boolean;
     /** Algo viaja ahora mismo del PC al celular: un bulto recorre el cable cada poco. */
     sending?: boolean;
+    /** Lo mismo, del celular al PC. */
+    receiving?: boolean;
     /** Adónde miran: a eso, o de frente con `null`. Si no se dice, al ratón. */
     gaze?: HTMLElement | null;
   }
-  let { pc, phone = null, link, instead, alone = false, sending = false, gaze }: Props = $props();
+  let { pc, phone = null, link, instead, alone = false, sending = false, receiving = false, gaze }: Props = $props();
 
   /** Píxeles por unidad: más grande, las figuras se comerían la ventana. */
   const MAX_UNIT = 130;
@@ -386,16 +388,17 @@
 
   // --- Lo que viaja y adónde miran
 
-  const carry = () => tell((engine) => { if (engine.plugged) engine.send(1, 0); });
-  let carrying = false;
+  type Way = "out" | "in" | null;
+  const carry = (way: Way) => tell((engine) => { if (engine.plugged && way) engine.send(...(way === "out" ? [1, 0] : [0, 1])); });
+  let carrying: Way = null;
   $effect(() => {
-    const now = sending, happy = pc === "feliz";
+    const now: Way = sending ? "out" : receiving ? "in" : null, happy = pc === "feliz";
     if (still.current || calm.on) return;
     // El último llega con los dos contentos.
-    if (now || (carrying && happy)) carry();
+    carry(now ?? (happy ? carrying : null));
     carrying = now;
     if (!now) return;
-    const timer = setInterval(carry, CARRY_MS);
+    const timer = setInterval(() => carry(now), CARRY_MS);
     return () => clearInterval(timer);
   });
 

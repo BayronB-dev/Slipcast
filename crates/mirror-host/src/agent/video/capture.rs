@@ -10,6 +10,7 @@ use super::SurfaceRect;
 use crate::agent::desktop::{follow_input_desktop, is_secure};
 use anyhow::{anyhow, Context};
 use mirror_core::clock::qpc_to_us;
+use mirror_proto::language::{both, Both};
 use mirror_proto::session::{CursorShape, DesktopState, MonitorInfo};
 use std::time::Duration;
 use windows::core::{Interface, PWSTR};
@@ -48,21 +49,25 @@ struct Capture {
 impl Source for Desktop {
     fn place(&mut self, monitor: u8) -> anyhow::Result<Place> {
         let layout = self.layout.insert(Layout::read()?);
-        layout.place(monitor).context("no hay ninguna tarjeta gráfica")
+        layout.place(monitor).context(both("no hay ninguna tarjeta gráfica", "there's no graphics card"))
     }
 
     fn open(&mut self, gpu: &Gpu, monitor: u8) -> Result<Surface, Trouble> {
         self.close();
         follow_input_desktop().map_err(|error| match error.kind() {
             std::io::ErrorKind::PermissionDenied => Trouble::Denied,
-            _ => Trouble::Failed(anyhow!("no se pudo seguir al escritorio: {error}")),
+            _ => Trouble::Failed(
+                anyhow!(error)
+                    .context(both("no se pudo seguir al escritorio", "couldn't follow the desktop")),
+            ),
         })?;
 
         let layout = self.layout.as_ref().ok_or(Trouble::Lost)?;
         let screen = layout.screen(monitor).ok_or(Trouble::NoScreen)?;
 
-        let duplication =
-            duplicate(gpu, screen).map_err(|error| trouble(error, "no se pudo capturar la pantalla"))?;
+        let duplication = duplicate(gpu, screen).map_err(|error| {
+            trouble(error, both("no se pudo capturar la pantalla", "couldn't capture the screen"))
+        })?;
         let desc = unsafe { duplication.GetDesc() };
         let surface = Surface {
             rect: screen.rect,
@@ -120,7 +125,7 @@ impl Capture {
         match unsafe { self.duplication.AcquireNextFrame(timeout, &mut info, &mut resource) } {
             Ok(()) => self.holding = true,
             Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(Update::default()),
-            Err(error) => return Err(trouble(error, "la captura falló")),
+            Err(error) => return Err(trouble(error, both("la captura falló", "the capture failed"))),
         }
 
         let mut update = Update::default();
@@ -148,8 +153,10 @@ impl Capture {
             if update.pointer.is_none() {
                 update.pointer = self.find_pointer().filter(|found| self.pointer != Some(*found));
             }
-            let resource = resource.context("Windows no entregó la imagen")?;
-            let texture: ID3D11Texture2D = resource.cast().context("la imagen no es una textura")?;
+            let resource =
+                resource.context(both("Windows no entregó la imagen", "Windows didn't deliver the image"))?;
+            let texture: ID3D11Texture2D =
+                resource.cast().context(both("la imagen no es una textura", "the image isn't a texture"))?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             unsafe { texture.GetDesc(&mut desc) };
             if (desc.Width, desc.Height) != self.texture_size {
@@ -197,7 +204,8 @@ impl Capture {
         if !std::mem::take(&mut self.holding) {
             return Ok(());
         }
-        unsafe { self.duplication.ReleaseFrame() }.map_err(|error| trouble(error, "la captura falló"))
+        unsafe { self.duplication.ReleaseFrame() }
+            .map_err(|error| trouble(error, both("la captura falló", "the capture failed")))
     }
 
     fn read_shape(&mut self, size: u32) -> Option<CursorShape> {
@@ -261,7 +269,7 @@ pub(super) fn duplicate(gpu: &Gpu, screen: &Screen) -> windows::core::Result<IDX
     unsafe { screen.output.DuplicateOutput1(&gpu.device, 0, &[DXGI_FORMAT_B8G8R8A8_UNORM]) }
 }
 
-fn trouble(error: windows::core::Error, what: &'static str) -> Trouble {
+fn trouble(error: windows::core::Error, what: Both) -> Trouble {
     match error.code() {
         DXGI_ERROR_ACCESS_LOST
         | DXGI_ERROR_INVALID_CALL
@@ -272,7 +280,8 @@ fn trouble(error: windows::core::Error, what: &'static str) -> Trouble {
         DXGI_ERROR_SESSION_DISCONNECTED => Trouble::NoScreen,
         DXGI_ERROR_UNSUPPORTED => Trouble::OtherGpu(anyhow!(error).context(what)),
         DXGI_ERROR_NOT_CURRENTLY_AVAILABLE => {
-            Trouble::Failed(anyhow!("{what}: ya hay cuatro programas capturándola"))
+            let full = both("ya hay cuatro programas capturándola", "four programs are already capturing it");
+            Trouble::Failed(anyhow!(full).context(what))
         }
         _ => Trouble::Failed(anyhow!(error).context(what)),
     }

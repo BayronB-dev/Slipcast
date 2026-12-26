@@ -10,6 +10,8 @@ use crate::package::Package;
 use crate::state::{How, State};
 use crate::system::{Data, OnFailure, Rule, System, Value};
 use crate::version::is_newer;
+use mirror_proto::language::{both, Both};
+use mirror_proto::{say, Language};
 use std::any::Any;
 use std::cell::RefCell;
 use std::io::{self, Read};
@@ -47,16 +49,21 @@ pub enum Step {
 
 impl Step {
     pub fn text(self) -> &'static str {
-        match self {
-            Self::Copying => "Copiando archivos",
-            Self::Closing => "Cerrando Slipcast",
-            Self::Replacing => "Poniendo la versión nueva",
-            Self::Configuring => "Preparando Windows",
-            Self::Starting => "Poniendo Slipcast en marcha",
-            Self::Removing => "Quitando Slipcast de Windows",
-        }
+        let (es, en) = match self {
+            Self::Copying => ("Copiando archivos", "Copying files"),
+            Self::Closing => ("Cerrando Slipcast", "Closing Slipcast"),
+            Self::Replacing => ("Poniendo la versión nueva", "Putting the new version in place"),
+            Self::Configuring => ("Preparando Windows", "Getting Windows ready"),
+            Self::Starting => ("Poniendo Slipcast en marcha", "Starting Slipcast"),
+            Self::Removing => ("Quitando Slipcast de Windows", "Removing Slipcast from Windows"),
+        };
+        Language::current().pick(es, en)
     }
 }
+
+/// Lo mismo en español y en inglés. Van juntos hasta el final porque quien cambia la versión sin nadie delante no sabe
+/// en qué idioma se leerá lo que anota.
+pub(crate) type Said = (&'static str, &'static str);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Progress {
@@ -68,29 +75,80 @@ pub type Report<'a> = &'a mut dyn FnMut(Progress);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SetupError {
-    #[error("Hace falta permiso de administrador.")]
     NeedsAdmin,
-    #[error("Ya hay otra instalación de Slipcast en marcha.")]
     Busy,
-    #[error("Este PC ya tiene Slipcast {0}, más nueva que la de este instalador.")]
+    /// La que ya tiene este PC.
     Newer(String),
-    #[error("Faltan {0} MB libres en el disco de Windows.")]
+    /// Los MB que faltan en el disco de Windows.
     NoSpace(u64),
-    #[error("Otro programa usa ya la carpeta {}.", .0.display())]
     FolderTaken(PathBuf),
-    #[error("Falta {}. Usa el instalador de Slipcast.", .0.display())]
     Incomplete(PathBuf),
-    #[error("{what}.")]
-    Windows { what: &'static str, source: io::Error },
+    /// `what`: qué no se pudo, sin el punto final.
+    Windows {
+        what: Both,
+        source: io::Error,
+    },
+}
+
+impl std::fmt::Display for SetupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.text(Language::current()))
+    }
+}
+
+impl SetupError {
+    fn text(&self, language: Language) -> String {
+        match self {
+            Self::NeedsAdmin => {
+                say!(language, "Hace falta permiso de administrador.", "Administrator permission is needed.")
+            }
+            Self::Busy => say!(
+                language,
+                "Ya hay otra instalación de Slipcast en marcha.",
+                "Another Slipcast installation is already running."
+            ),
+            Self::Newer(installed) => say!(
+                language,
+                "Este PC ya tiene Slipcast {installed}, más nueva que la de este instalador.",
+                "This PC already has Slipcast {installed}, which is newer than the one in this installer."
+            ),
+            Self::NoSpace(missing) => say!(
+                language,
+                "Faltan {missing} MB libres en el disco de Windows.",
+                "The Windows drive needs {missing} MB more of free space."
+            ),
+            Self::FolderTaken(folder) => say!(
+                language,
+                "Otro programa usa ya la carpeta {}.",
+                "Another program already uses the folder {}.",
+                folder.display()
+            ),
+            Self::Incomplete(file) => say!(
+                language,
+                "Falta {}. Usa el instalador de Slipcast.",
+                "{} is missing. Use the Slipcast installer.",
+                file.display()
+            ),
+            Self::Windows { what, .. } => format!("{}.", what.text(language)),
+        }
+    }
+
+    /// Qué falló y la causa que dio Windows, para quien lo guarde y se lea después.
+    fn account(&self) -> Both {
+        let cause = std::error::Error::source(self);
+        let es = cause.map(|cause| format!(" ({cause})")).unwrap_or_default();
+        let en = cause.map(|cause| format!(" ({cause:+})")).unwrap_or_default();
+        both(self.text(Language::Es) + &es, self.text(Language::En) + &en)
+    }
 }
 
 pub(crate) trait During<T> {
-    fn during(self, what: &'static str) -> Result<T, SetupError>;
+    fn during(self, what: Said) -> Result<T, SetupError>;
 }
 
 impl<T> During<T> for io::Result<T> {
-    fn during(self, what: &'static str) -> Result<T, SetupError> {
-        self.map_err(|source| SetupError::Windows { what, source })
+    fn during(self, (es, en): Said) -> Result<T, SetupError> {
+        self.map_err(|source| SetupError::Windows { what: both(es, en), source })
     }
 }
 
@@ -112,9 +170,10 @@ pub struct Failure {
 }
 
 impl Failure {
-    /// La causa que dio Windows, para quien tenga que ayudar.
+    /// La causa que dio Windows, para quien tenga que ayudar. Si es nuestra, en el idioma de este proceso.
     pub fn detail(&self) -> Option<String> {
-        std::error::Error::source(&self.error).map(ToString::to_string)
+        let cause = std::error::Error::source(&self.error)?;
+        Some(Language::current().pick(format!("{cause}"), format!("{cause:+}")))
     }
 }
 
@@ -144,7 +203,7 @@ struct Undo<'a> {
     sys: &'a dyn System,
     steps: Vec<(&'static str, UndoStep<'a>)>,
     /// Por qué se deshace, para quien lo anote.
-    why: Rc<RefCell<String>>,
+    why: Rc<RefCell<Both>>,
 }
 
 impl<'a> Undo<'a> {
@@ -183,13 +242,13 @@ fn attempt<'a>(
 ) -> Result<Turn, Failure> {
     // Antes que `undo`, para que un pánico deshaga lo hecho sin haber soltado el turno.
     let mut turn: Turn = None;
-    let why = Rc::new(RefCell::new("se cerró de golpe".to_owned()));
+    let why = Rc::new(RefCell::new(both("se cerró de golpe", "it closed unexpectedly")));
     let mut undo = Undo { sys, steps: Vec::new(), why: why.clone() };
     let run = || {
         if !sys.elevated() {
             return Err(SetupError::NeedsAdmin);
         }
-        turn = sys.lock().during("No se pudo empezar la instalación")?;
+        turn = sys.lock().during(("No se pudo empezar la instalación", "The installation couldn't start"))?;
         match turn {
             Some(_) => work(&mut undo),
             None => Err(SetupError::Busy),
@@ -199,8 +258,7 @@ fn attempt<'a>(
         undo.steps.clear();
         return Ok(turn);
     };
-    let cause = std::error::Error::source(&error).map(|cause| format!(" ({cause})")).unwrap_or_default();
-    *why.borrow_mut() = format!("{error}{cause}");
+    *why.borrow_mut() = error.account();
     let damaged = undo.roll_back();
     let aftermath = if !damaged.is_empty() {
         Aftermath::Damaged(damaged)
@@ -218,7 +276,10 @@ pub fn install(sys: &dyn System, package: &Package, report: Report) -> Result<()
     let _turn = attempt(sys, |undo| {
         put(sys, undo, package, report, |state, _| (state.change, state.outcome) = (None, None))?;
         start(sys, undo, report)?;
-        protect(sys).during("No se pudo terminar de registrar el servicio de Slipcast")?;
+        protect(sys).during((
+            "No se pudo terminar de registrar el servicio de Slipcast",
+            "The Slipcast service couldn't be fully registered",
+        ))?;
         sign(sys, undo, package.version(), Some(package.build()))
     })?;
     // Lo que no se pueda borrar ahora lo borrará el servicio, o la próxima instalación.
@@ -246,10 +307,8 @@ pub fn uninstall(sys: &dyn System, keep_data: bool, report: Report) -> Result<Le
         unregister(sys, undo)?;
         // Al final: si se fuera la luz antes, el desinstalador tiene que seguir donde Windows lo busca.
         if sys.exists(&paths.program) {
-            const WHAT: &str =
-                "Algo está usando la carpeta de Slipcast. Cierra las ventanas que la tengan abierta";
-            sys.remove(&paths.doomed()).during(WHAT)?;
-            shift(sys, undo, &paths.program, &paths.doomed(), "recuperar Slipcast").during(WHAT)?;
+            sys.remove(&paths.doomed()).during(folder_in_use())?;
+            shift(sys, undo, &paths.program, &paths.doomed(), "recuperar Slipcast").during(folder_in_use())?;
         }
         Ok(())
     })?;
@@ -294,12 +353,15 @@ fn put(
     copy(sys, undo, package, report)?;
     let trays = shut_down(sys, undo, report, 56)?;
     if sys.exists(&paths.program) {
-        sys.prepare_data_dir().during("No se pudo proteger la carpeta de datos")?;
+        sys.prepare_data_dir().during(data_not_protected())?;
         let before = sys.recall();
         let mut state = before.clone();
         note(&mut state, trays);
         if state != before {
-            sys.remember(&state).during("No se pudo anotar el cambio de versión")?;
+            sys.remember(&state).during((
+                "No se pudo anotar el cambio de versión",
+                "The version change couldn't be recorded",
+            ))?;
         }
         stand_by(sys, undo, &paths.staging().join(HOST_EXE))?;
         // Al deshacer, qué pasó queda anotado antes de que la versión de antes pueda volver a arrancar.
@@ -312,12 +374,25 @@ fn put(
             s.remember(&state)
         });
         shift(sys, undo, &paths.program, &paths.previous(), "recuperar la versión anterior")
-            .during("Algo está usando la carpeta de Slipcast. Cierra las ventanas que la tengan abierta")?;
+            .during(folder_in_use())?;
     }
     report(Progress { step: Step::Replacing, percent: 64 });
-    shift(sys, undo, &paths.staging(), &paths.program, "apartar la versión nueva")
-        .during("No se pudo poner la versión nueva en su sitio")?;
+    shift(sys, undo, &paths.staging(), &paths.program, "apartar la versión nueva").during((
+        "No se pudo poner la versión nueva en su sitio",
+        "The new version couldn't be put in place",
+    ))?;
     configure(sys, undo, report)
+}
+
+fn folder_in_use() -> Said {
+    (
+        "Algo está usando la carpeta de Slipcast. Cierra las ventanas que la tengan abierta",
+        "Something is using the Slipcast folder. Close any windows that have it open",
+    )
+}
+
+fn data_not_protected() -> Said {
+    ("No se pudo proteger la carpeta de datos", "The data folder couldn't be protected")
 }
 
 fn check(sys: &dyn System, package: &Package) -> Result<(), SetupError> {
@@ -332,8 +407,10 @@ fn check(sys: &dyn System, package: &Package) -> Result<(), SetupError> {
     if sys.exists(&paths.program) && !ours && !sys.is_empty(&paths.program) {
         return Err(SetupError::FolderTaken(paths.program.clone()));
     }
-    let missing = (package.size() + SPARE_BYTES)
-        .saturating_sub(sys.free_space().during("No se pudo consultar el espacio libre")?);
+    let missing = (package.size() + SPARE_BYTES).saturating_sub(
+        sys.free_space()
+            .during(("No se pudo consultar el espacio libre", "The free space couldn't be checked"))?,
+    );
     if missing > 0 {
         return Err(SetupError::NoSpace(missing.div_ceil(1 << 20)));
     }
@@ -343,23 +420,26 @@ fn check(sys: &dyn System, package: &Package) -> Result<(), SetupError> {
 /// Recoge lo que dejó a medias otro cambio. Después, en la carpeta de programa está la última versión que
 /// funcionaba, y al lado no hay nada.
 fn recover(sys: &dyn System) -> Result<(), SetupError> {
-    const WHAT: &str = "No se pudieron recoger los restos de otra instalación";
+    let what = (
+        "No se pudieron recoger los restos de otra instalación",
+        "What another installation left behind couldn't be cleaned up",
+    );
     let paths = sys.paths();
-    let service = sys.service().during(WHAT)?;
+    let service = sys.service().during(what)?;
     // También si el rescate está en marcha: espera el turno, o a que algo suelte una carpeta.
     let halfway = service.as_ref().is_some_and(|service| service.command == paths.rescue_command());
-    restore(sys, halfway).during(WHAT)?;
+    restore(sys, halfway).during(what)?;
     if halfway {
-        sys.put_service(&paths.service_command()).during(WHAT)?;
+        sys.put_service(&paths.service_command()).during(what)?;
     }
     if sys.exists(&paths.previous()) {
         // Había una versión a prueba. Antes de borrar la anterior, que Windows deje de contar con ella.
         if service.is_some() {
-            sys.on_failure(OnFailure::Restart).during(WHAT)?;
+            sys.on_failure(OnFailure::Restart).during(what)?;
         }
-        discard(sys, &paths.previous()).during(WHAT)?;
+        discard(sys, &paths.previous()).during(what)?;
     }
-    sys.remove(&paths.staging()).during(WHAT)
+    sys.remove(&paths.staging()).during(what)
 }
 
 /// Deja en su sitio la última versión que se sabe que funciona. `halfway`: un cambio se cortó, y la que hay
@@ -409,13 +489,13 @@ fn clear(sys: &dyn System, trial: bool) -> io::Result<()> {
 }
 
 fn copy(sys: &dyn System, undo: &mut Undo, package: &Package, report: Report) -> Result<(), SetupError> {
-    const WHAT: &str = "No se pudieron copiar los archivos";
+    let what = ("No se pudieron copiar los archivos", "The files couldn't be copied");
     let staging = sys.paths().staging();
     undo.push("borrar los archivos nuevos", {
         let staging = staging.clone();
         move |s| s.remove(&staging)
     });
-    sys.create_program_dir(&staging).during(WHAT)?;
+    sys.create_program_dir(&staging).during(what)?;
     let (mut done, mut last) = (0, None);
     for (entry, content) in package.files() {
         let mut source = Watched {
@@ -428,7 +508,7 @@ fn copy(sys: &dyn System, undo: &mut Undo, package: &Package, report: Report) ->
                 }
             },
         };
-        sys.write_file(&staging.join(&entry.name), &mut source).during(WHAT)?;
+        sys.write_file(&staging.join(&entry.name), &mut source).during(what)?;
     }
     Ok(())
 }
@@ -449,24 +529,30 @@ impl<R: Read, F: FnMut(usize)> Read for Watched<R, F> {
 /// Detiene el servicio y cierra lo que esté abierto desde la carpeta de Slipcast. Devuelve las sesiones donde
 /// estaba la app.
 fn shut_down(sys: &dyn System, undo: &mut Undo, report: Report, percent: u8) -> Result<Vec<u32>, SetupError> {
-    if sys.service().during("No se pudo consultar el servicio de Slipcast")?.is_some_and(|s| s.running) {
+    let unknown =
+        ("No se pudo consultar el servicio de Slipcast", "The Slipcast service couldn't be checked");
+    if sys.service().during(unknown)?.is_some_and(|s| s.running) {
         report(Progress { step: Step::Closing, percent });
         undo.push("volver a arrancar el servicio", resume);
-        sys.stop_service().during("No se pudo detener el servicio de Slipcast")?;
+        sys.stop_service().during((
+            "No se pudo detener el servicio de Slipcast",
+            "The Slipcast service couldn't be stopped",
+        ))?;
     }
     if !sys.exists(&sys.paths().program) {
         return Ok(Vec::new());
     }
     report(Progress { step: Step::Closing, percent: percent + 5 });
-    sys.close_processes(&sys.paths().program).during("No se pudo cerrar Slipcast")
+    sys.close_processes(&sys.paths().program)
+        .during(("No se pudo cerrar Slipcast", "Slipcast couldn't be closed"))
 }
 
 /// Entre apartar una versión y poner la otra hay un instante sin ninguna en su sitio. Si se va la luz justo
 /// ahí, Windows arrancaría un servicio que no está: mientras dura el cambio, el que tiene apuntado es el
 /// rescate, que es una copia de `host` fuera de esa carpeta.
 fn stand_by(sys: &dyn System, undo: &mut Undo, host: &Path) -> Result<(), SetupError> {
-    const WHAT: &str = "No se pudo preparar el cambio de versión";
-    let Some(service) = sys.service().during(WHAT)? else { return Ok(()) };
+    let what = ("No se pudo preparar el cambio de versión", "The version change couldn't be prepared");
+    let Some(service) = sys.service().during(what)? else { return Ok(()) };
     undo.push("borrar el rescate", |s| {
         // Mientras Windows cuente con él, no. Y si es quien está trabajando, no se puede borrar a sí mismo. En los
         // dos casos lo hará el servicio.
@@ -475,7 +561,7 @@ fn stand_by(sys: &dyn System, undo: &mut Undo, host: &Path) -> Result<(), SetupE
         }
         Ok(())
     });
-    sys.put_helper(host).during(WHAT)?;
+    sys.put_helper(host).during(what)?;
     let places = |s: &dyn System| (s.exists(&s.paths().host()), s.exists(&s.paths().previous_host()));
     let before = places(sys);
     undo.push("restaurar el servicio", move |s| {
@@ -483,7 +569,7 @@ fn stand_by(sys: &dyn System, undo: &mut Undo, host: &Path) -> Result<(), SetupE
         let done = places(s) == before;
         s.put_service(&if done { service.command } else { s.paths().rescue_command() })
     });
-    sys.put_service(&sys.paths().rescue_command()).during(WHAT)
+    sys.put_service(&sys.paths().rescue_command()).during(what)
 }
 
 /// Mueve una carpeta y anota cómo devolverla. Es todo o nada, así que nunca queda a medias.
@@ -509,7 +595,7 @@ fn configure(sys: &dyn System, undo: &mut Undo, report: Report) -> Result<(), Se
     if !sys.exists(&data) {
         undo.push("quitar la carpeta de datos", move |s| s.remove(&data));
     }
-    sys.prepare_data_dir().during("No se pudo proteger la carpeta de datos")?;
+    sys.prepare_data_dir().during(data_not_protected())?;
 
     if read(sys, NAME)?.is_none() {
         undo.push("quitar la entrada de Aplicaciones instaladas", |s| s.remove_key(ENTRY));
@@ -519,16 +605,27 @@ fn configure(sys: &dyn System, undo: &mut Undo, report: Report) -> Result<(), Se
         write(sys, undo, SAS_CHANGED, Some(Data::Number(1)))?;
         write(sys, undo, SAS, Some(Data::Number(sas | SAS_SERVICES)))?;
     }
+    // Antes que el registro, para deshacerse después: el acceso directo dice quién atiende los avisos solo si está ahí.
+    let answered = read(sys, ACTIVATOR)?.is_some();
+    if !sys.exists(&paths.shortcut) {
+        undo.push("quitar el acceso directo", |s| s.remove_shortcut(&s.paths().shortcut));
+    } else if !answered {
+        undo.push("volver a poner el acceso directo", |s| s.put_shortcut(&s.paths().shortcut));
+    }
+    if !answered {
+        undo.push("restaurar el registro", |s| s.remove_key(ACTIVATOR_KEY));
+    }
     for (value, data) in fixed_values(paths) {
         write(sys, undo, value, Some(data))?;
     }
 
-    if !sys.exists(&paths.shortcut) {
-        undo.push("quitar el acceso directo", |s| s.remove_shortcut(&s.paths().shortcut));
-    }
-    sys.put_shortcut(&paths.shortcut).during("No se pudo crear el acceso directo del menú Inicio")?;
+    sys.put_shortcut(&paths.shortcut).during((
+        "No se pudo crear el acceso directo del menú Inicio",
+        "The Start menu shortcut couldn't be created",
+    ))?;
     put_on_desktop(sys, undo)?;
-    allow(sys, undo, vec![Rule::ours(paths)]).during("No se pudo abrir el paso en el firewall")
+    allow(sys, undo, vec![Rule::ours(paths)])
+        .during(("No se pudo abrir el paso en el firewall", "The firewall couldn't be opened for Slipcast"))
 }
 
 /// Pone el acceso directo del escritorio una sola vez: a quien lo borre no le vuelve a salir con cada versión nueva.
@@ -563,9 +660,10 @@ fn set_on_desktop(sys: &dyn System, wanted: bool) -> io::Result<()> {
 
 /// Registra el servicio y lo pone en marcha.
 fn start(sys: &dyn System, undo: &mut Undo, report: Report) -> Result<(), SetupError> {
-    const SERVICE: &str = "No se pudo registrar el servicio de Slipcast";
+    let what =
+        ("No se pudo registrar el servicio de Slipcast", "The Slipcast service couldn't be registered");
     let paths = sys.paths();
-    match sys.service().during(SERVICE)? {
+    match sys.service().during(what)? {
         None => undo.push("quitar el servicio", |s| {
             s.stop_service()?;
             s.delete_service()
@@ -578,9 +676,9 @@ fn start(sys: &dyn System, undo: &mut Undo, report: Report) -> Result<(), SetupE
             undo.push("restaurar el servicio", move |s| s.put_service(&old.command));
         }
     }
-    sys.put_service(&paths.service_command()).during(SERVICE)?;
+    sys.put_service(&paths.service_command()).during(what)?;
     report(Progress { step: Step::Starting, percent: 78 });
-    sys.start_service().during("El servicio de Slipcast no arrancó")
+    sys.start_service().during(change::NOT_STARTED)
 }
 
 /// Le dice a Windows qué hacer si el servicio se cae.
@@ -610,12 +708,12 @@ fn sign(sys: &dyn System, undo: &mut Undo, version: &str, build: Option<&str>) -
 
 /// La entrada de Aplicaciones instaladas se quita la última: mientras siga, se puede terminar de quitar.
 fn unregister(sys: &dyn System, undo: &mut Undo) -> Result<(), SetupError> {
-    const WHAT: &str = "No se pudo quitar Slipcast de Windows";
-    if let Some(service) = sys.service().during(WHAT)? {
+    let what = ("No se pudo quitar Slipcast de Windows", "Slipcast couldn't be removed from Windows");
+    if let Some(service) = sys.service().during(what)? {
         undo.push("volver a registrar el servicio", move |s| s.put_service(&service.command));
-        sys.delete_service().during(WHAT)?;
+        sys.delete_service().during(what)?;
     }
-    allow(sys, undo, Vec::new()).during(WHAT)?;
+    allow(sys, undo, Vec::new()).during(what)?;
     write(sys, undo, RUN, None)?;
     write(sys, undo, RUN_APPROVED, None)?;
     if read(sys, SAS_CHANGED)?.is_some() {
@@ -624,7 +722,7 @@ fn unregister(sys: &dyn System, undo: &mut Undo) -> Result<(), SetupError> {
     }
     if sys.exists(&sys.paths().shortcut) {
         undo.push("volver a poner el acceso directo", |s| s.put_shortcut(&s.paths().shortcut));
-        sys.remove_shortcut(&sys.paths().shortcut).during(WHAT)?;
+        sys.remove_shortcut(&sys.paths().shortcut).during(what)?;
     }
     // Antes que el acceso: si se corta aquí y se vuelve a instalar, se pone otra vez.
     write(sys, undo, ON_DESKTOP, None)?;
@@ -635,12 +733,15 @@ fn unregister(sys: &dyn System, undo: &mut Undo) -> Result<(), SetupError> {
             log::warn!("no se pudo quitar el acceso directo del escritorio: {error}");
         }
     }
+    // Detrás de los accesos directos: si hay que volver a ponerlos, esto ya estará otra vez.
+    write(sys, undo, ACTIVATOR, None)?;
+    sys.remove_key(ACTIVATOR_KEY).during(what)?;
     let own = [VERSION, SIZE_KB, BUILD, SAS_CHANGED];
     let fixed = fixed_values(sys.paths()).into_iter().map(|(value, _)| value).filter(|v| v.key == ENTRY);
     for value in fixed.chain(own) {
         write(sys, undo, value, None)?;
     }
-    sys.remove_key(ENTRY).during(WHAT)
+    sys.remove_key(ENTRY).during(what)
 }
 
 /// Deja estas reglas en el grupo de Slipcast, y ninguna más. Quita también las que Windows o el usuario pusieran
@@ -673,6 +774,8 @@ fn fixed_values(paths: &Paths) -> Vec<(Value, Data)> {
     let text = |text: String| Data::Text(text);
     vec![
         (RUN, text(format!("\"{}\" {TRAY_ARG}", paths.app().display()))),
+        // Sin ventana: qué abrir lo dice el clic.
+        (ACTIVATOR, text(format!("\"{}\" {TRAY_ARG}", paths.app().display()))),
         (NAME, text("Slipcast".into())),
         (entry("Publisher"), text("Slipcast".into())),
         (entry("DisplayIcon"), text(paths.app().display().to_string())),
@@ -684,7 +787,7 @@ fn fixed_values(paths: &Paths) -> Vec<(Value, Data)> {
 }
 
 fn read(sys: &dyn System, value: Value) -> Result<Option<Data>, SetupError> {
-    sys.read_value(value).during("No se pudo leer el registro")
+    sys.read_value(value).during(("No se pudo leer el registro", "The registry couldn't be read"))
 }
 
 fn write(sys: &dyn System, undo: &mut Undo, value: Value, data: Option<Data>) -> Result<(), SetupError> {
@@ -693,7 +796,8 @@ fn write(sys: &dyn System, undo: &mut Undo, value: Value, data: Option<Data>) ->
         return Ok(());
     }
     undo.push("restaurar el registro", move |s| s.write_value(value, before.as_ref()));
-    sys.write_value(value, data.as_ref()).during("No se pudo escribir en el registro")
+    sys.write_value(value, data.as_ref())
+        .during(("No se pudo escribir en el registro", "The registry couldn't be written"))
 }
 
 fn sas_mode(sys: &dyn System) -> Result<u32, SetupError> {

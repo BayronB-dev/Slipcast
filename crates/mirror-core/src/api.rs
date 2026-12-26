@@ -337,6 +337,13 @@ pub enum Event {
         msg_id: u64,
         body: SignalBody,
     },
+    /// Qué fue de una notificación, o de su retirada: `ok` si el PC la recibió. Si otra de la misma `key` la sustituye
+    /// antes, solo se cuenta la última.
+    Alerted {
+        peer: DeviceId,
+        key: u64,
+        ok: bool,
+    },
     Cloud {
         online: bool,
         members: Vec<MemberPresence>,

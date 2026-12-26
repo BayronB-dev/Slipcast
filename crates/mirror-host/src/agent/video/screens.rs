@@ -5,6 +5,7 @@
 
 use super::SurfaceRect;
 use anyhow::{Context, Result};
+use mirror_proto::language::both;
 use mirror_proto::session::MonitorInfo;
 use serde::{Deserialize, Serialize};
 use windows::core::{Interface, PCWSTR};
@@ -40,7 +41,10 @@ pub struct Card {
 
 impl Card {
     pub fn of(adapter: &IDXGIAdapter1) -> Result<Self> {
-        let desc = unsafe { adapter.GetDesc1() }.context("la tarjeta gráfica no se describe")?;
+        let desc = unsafe { adapter.GetDesc1() }.context(both(
+            "la tarjeta gráfica no se describe",
+            "the graphics card doesn't describe itself",
+        ))?;
         let name = String::from_utf16_lossy(&desc.Description).trim_end_matches('\0').trim().to_owned();
         let version = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) };
         let driver = version.map_or(String::new(), |version| {
@@ -60,15 +64,24 @@ impl Place {
     }
 
     pub fn adapter(self) -> Result<IDXGIAdapter1> {
-        let factory: IDXGIFactory4 = unsafe { CreateDXGIFactory1() }.context("DXGI no responde")?;
-        unsafe { factory.EnumAdapterByLuid(self.luid) }.context("la tarjeta gráfica ya no está")
+        let factory: IDXGIFactory4 =
+            unsafe { CreateDXGIFactory1() }.context(both("DXGI no responde", "DXGI isn't responding"))?;
+        unsafe { factory.EnumAdapterByLuid(self.luid) }
+            .context(both("la tarjeta gráfica ya no está", "the graphics card is no longer there"))
     }
 
     /// El Direct3D por software que trae Windows, haya la tarjeta que haya.
     pub fn warp() -> Result<Self> {
-        let factory: IDXGIFactory4 = unsafe { CreateDXGIFactory1() }.context("DXGI no responde")?;
-        let adapter = unsafe { factory.EnumWarpAdapter() }.context("Windows no puede dibujar sin tarjeta")?;
-        Self::of(&adapter).context("Windows no describe su tarjeta por software")
+        let factory: IDXGIFactory4 =
+            unsafe { CreateDXGIFactory1() }.context(both("DXGI no responde", "DXGI isn't responding"))?;
+        let adapter = unsafe { factory.EnumWarpAdapter() }.context(both(
+            "Windows no puede dibujar sin tarjeta",
+            "Windows can't draw without a graphics card",
+        ))?;
+        Self::of(&adapter).context(both(
+            "Windows no describe su tarjeta por software",
+            "Windows doesn't describe its software graphics card",
+        ))
     }
 }
 
@@ -92,7 +105,8 @@ pub struct Layout {
 impl Layout {
     /// Se parte de una fábrica nueva: las anteriores no ven los cambios.
     pub fn read() -> Result<Self> {
-        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.context("DXGI no responde")?;
+        let factory: IDXGIFactory1 =
+            unsafe { CreateDXGIFactory1() }.context(both("DXGI no responde", "DXGI isn't responding"))?;
         let (mut places, mut screens) = (Vec::new(), Vec::new());
         for adapter in (0..).map_while(|index| unsafe { factory.EnumAdapters1(index) }.ok()) {
             let Some(place) = Place::of(&adapter) else { continue };

@@ -14,6 +14,7 @@ import dev.mirror.app.core.Glance
 import dev.mirror.app.core.Mood
 import dev.mirror.app.core.Tap
 import dev.mirror.app.graph
+import dev.mirror.app.spoken
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -76,7 +77,7 @@ class QuickTile : TileService() {
     private fun show(glance: Glance?) {
         // Android puede haberlo soltado justo ahora.
         val tile = qsTile ?: return
-        val state = getString(glance?.mood.text)
+        val state = spoken().getString(glance?.mood.text)
         tile.icon = Icon.createWithResource(this, R.drawable.ic_aviso_mirror)
         tile.label = glance?.name ?: getString(R.string.app_name)
         tile.subtitle = state

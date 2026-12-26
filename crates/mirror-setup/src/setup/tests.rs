@@ -107,9 +107,11 @@ fn instala_desde_cero() {
     assert_eq!(state.on_failure, OnFailure::Restart);
     assert_eq!(text(&fake, RUN), r#""C:\Program Files\Slipcast\Slipcast.exe" --bandeja"#);
     assert_eq!(state.rules, [Rule::ours(fake.paths())]);
-    let shortcuts = [fake.paths().shortcut.clone(), fake.paths().desktop.clone()];
+    let shortcuts = [(fake.paths().shortcut.clone(), true), (fake.paths().desktop.clone(), true)];
     assert_eq!(state.shortcuts, shortcuts.into(), "en el menú Inicio y en el escritorio");
     assert_eq!(number(&fake, POLICY), Some(1));
+    // Al pulsar un aviso con la app cerrada, Windows la abre así y le dice qué se pulsó.
+    assert_eq!(text(&fake, ACTIVATOR), r#""C:\Program Files\Slipcast\Slipcast.exe" --bandeja"#);
 
     assert_eq!(text(&fake, entry("DisplayName")), "Slipcast");
     assert_eq!(text(&fake, entry("DisplayVersion")), "0.1.0");
@@ -214,6 +216,36 @@ fn si_la_version_nueva_no_arranca_vuelve_la_anterior() {
     assert_eq!(failure.aftermath, Aftermath::Kept);
     assert_same(&snapshot(&fake), &before, "");
     assert_eq!(fake.running_version().unwrap(), b"host 0.1.0");
+}
+
+/// La 0.4.4 no sabe atender los avisos por ese camino: con el acceso directo de la nueva, sus clics se perderían.
+#[test]
+fn al_volver_a_una_version_que_no_atendia_los_avisos_no_queda_rastro() {
+    let old = || {
+        let fake = installed("0.4.4");
+        let mut state = fake.state.borrow_mut();
+        state.registry.retain(|(key, _), _| !key.starts_with(ACTIVATOR_KEY));
+        state.shortcuts.values_mut().for_each(|activator| *activator = false);
+        drop(state);
+        fake
+    };
+    let before = snapshot(&old());
+    for trap in [Trap::Before, Trap::After] {
+        for n in each_operation() {
+            let fake = old();
+            fake.set_trap(trap(n));
+            let result = run_install(&fake, "0.5.0", b"host 0.5.0");
+            if fake.operations() <= n {
+                break;
+            }
+            fake.set_trap(Trap::None);
+            fake.settle_in();
+            match result {
+                Err(_) => assert_same(&snapshot(&fake), &before, &format!("{:?}", trap(n))),
+                Ok(()) => assert!(snapshot(&fake).shortcuts[&fake.paths().shortcut]),
+            }
+        }
+    }
 }
 
 #[test]
@@ -343,7 +375,8 @@ fn si_tampoco_se_puede_deshacer_lo_dice() {
 #[test]
 fn repara_lo_que_falte() {
     let whole = snapshot(&installed("0.1.0"));
-    let damages: [fn(&mut State); 11] = [
+    let damages: [fn(&mut State); 12] = [
+        |s| s.registry.retain(|(key, _), _| !key.starts_with(ACTIVATOR_KEY)),
         |s| {
             let blocked = Rule { group: String::new(), allow: false, ..s.rules[0].clone() };
             s.rules.push(blocked);
@@ -702,4 +735,25 @@ fn el_progreso_avanza_hasta_el_final() {
     uninstall(&fake, false, &mut |p| seen.push(p)).unwrap();
     assert!(seen.windows(2).all(|w| w[0].percent <= w[1].percent), "{seen:?}");
     assert_eq!(seen.last().unwrap().percent, 100);
+}
+
+/// Lo que enseña el instalador. En cada idioma, una frase entera con su dato.
+#[test]
+fn cada_fallo_se_dice_en_los_dos_idiomas() {
+    let folder = || PathBuf::from(r"C:\Program Files\Slipcast");
+    for (error, data) in [
+        (SetupError::NeedsAdmin, ""),
+        (SetupError::Busy, ""),
+        (SetupError::Newer("0.6.0".into()), "0.6.0"),
+        (SetupError::NoSpace(120), "120"),
+        (SetupError::FolderTaken(folder()), r"C:\Program Files\Slipcast"),
+        (SetupError::Incomplete(folder()), r"C:\Program Files\Slipcast"),
+    ] {
+        let [spanish, english] = Language::ALL.map(|language| error.text(language));
+        assert_ne!(spanish, english);
+        for text in [&spanish, &english] {
+            assert!(text.ends_with('.') && text.contains(data), "{text}");
+        }
+        assert_eq!(error.to_string(), spanish, "nadie dijo otra cosa: el servicio sigue anotando en español");
+    }
 }

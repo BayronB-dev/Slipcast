@@ -16,7 +16,7 @@ Al final, Windows pregunta si ese celular puede unirse: pulsa **Sí** solo si lo
 
 Si el PC tiene varias cuentas de Windows, solo se puede unir un celular desde una de administrador, porque ese celular maneja también los avisos de administrador. En las demás se siguen usando los que ya están unidos.
 
-Un celular nuevo puede manejar el PC. Para que el PC maneje el celular, acéptalo en el celular cuando lo pida, o en sus Ajustes, **Desde el PC**. Si falta algo para manejarlo o escribir en él, está en los Ajustes del celular, **Permisos**. Con el cable queda todo dado. Sin él, Android vuelve a preguntar si se puede ver la pantalla, como mínimo después de cada reinicio.
+Un celular nuevo puede manejar el PC. Para que el PC maneje el celular, acéptalo en el celular cuando lo pida, o en sus Ajustes, **Desde el PC**. Si falta algo para manejarlo o escribir en él, está en los Ajustes del celular, **Permisos**. Con el cable queda todo dado.
 
 **Con el cable USB**
 
@@ -27,6 +27,16 @@ Un celular nuevo puede manejar el PC. Para que el PC maneje el celular, acéptal
 Los nombres de los menús son los de Motorola. En otras marcas, el PC enseña los suyos y lo que hace falta de más.
 
 Después ya no hace falta el cable, y puedes apagar la depuración por USB.
+
+**Manejar el celular si lo uniste sin cable**
+
+Al unirlo, el celular ofrece manejarlo también desde el PC: toca **Prepararlo**. Desde Android 13 hay que quitar antes, una sola vez, un bloqueo que Android pone a las apps que no vienen de Google Play. En los Ajustes del celular, **Permisos**, Slipcast señala el paso que toca:
+
+1. Toca el botón e intenta activar Slipcast. Si no lo ves, mira en **Aplicaciones instaladas** o **descargadas**. Si Android dice que está restringido, cierra ese aviso y vuelve.
+2. En la información de Slipcast, toca ⋮ o baja hasta el final, y elige **Permitir configuración restringida**. Si no sale esa opción, vuelve e intenta activarlo primero.
+3. Vuelve a intentarlo: ahora ya deja activarlo.
+
+Sin el cable, Android vuelve a preguntar si se puede ver la pantalla, como mínimo después de cada reinicio.
 
 ## Entrar con un toque
 
@@ -73,7 +83,25 @@ El sonido del celular se oye en el PC mientras lo ves, y el celular se calla par
 
 **Captura de pantalla** guarda lo que se ve del celular en Imágenes, en la carpeta Slipcast.
 
+**Grabar video** guarda lo que se ve y se oye en Videos, en la carpeta Slipcast. Se pulsa otra vez para parar, y mientras tanto la ventana se puede minimizar. Si el celular gira, sigue en otro archivo. También se guarda si cierras la ventana, dejas de ver el celular o se corta la conexión más de un minuto. Si bloqueas el PC, graba medio minuto más y ahí termina, porque el celular deja de verse; si el PC se duerme, termina en ese momento.
+
 Lo que copias en un equipo se puede pegar en el otro mientras están conectados. Lo del PC pasa solo. Para llevar al PC lo que copiaste en el celular, abre **Atajos** en la barra de teclas y toca **Pegar del celular**. Si estás viendo el celular desde el PC, cópialo con Ctrl+C. Se apaga en Ajustes.
+
+## Enviar al PC lo que tienes en el celular
+
+En cualquier app del celular, toca **Compartir** y elige **Slipcast**. Los archivos quedan en el PC, en Descargas, carpeta Slipcast; un texto o un enlace queda copiado, listo para pegar. No hace falta abrir Slipcast ni aceptar nada en el PC. Puedes cerrar la hoja con **Ocultar**: lo que falte sigue en un aviso, y desde ahí se puede cancelar. La primera vez, Android pregunta si Slipcast puede enviarte avisos; sin ellos, la hoja se queda abierta hasta que termine.
+
+El PC tiene que estar encendido y con la sesión iniciada en Windows, aunque esté bloqueada. Si tiene varias cuentas, llega a la que esté abierta en ese momento. **Cancelar**, en la ventana del PC, detiene también lo que falte.
+
+Windows trata esos archivos como los que se descargan de internet: puede avisar antes de abrir un programa, y Office abre los documentos en Vista protegida.
+
+## Ver en el PC las notificaciones del celular
+
+Vienen apagadas. En los Ajustes del celular, **Desde el PC**, enciende **Notificaciones en el PC** y deja que Slipcast las lea. Si lo uniste sin cable, Android puede pedir los mismos tres pasos de arriba.
+
+Salen como cualquier aviso de Windows, con un botón para **Ver celular**. Avisan todas las apps menos las que apagues en **Qué apps avisan**. Si descartas una notificación en el celular, desaparece también del PC. Con Windows bloqueado no se ve ninguna: salen al desbloquearlo. Las que lleguen con el PC apagado se quedan solo en el celular.
+
+Lo que dicen viaja cifrado de un equipo al otro. Si el PC tiene varias cuentas, solo las ve la de administrador que esté delante. En el PC se apagan en Ajustes, **Este PC**.
 
 ## Encender el PC desde el celular
 
@@ -82,6 +110,10 @@ En casa, con el celular en tu Wi-Fi, abre Slipcast y toca **Despertar**. Desde f
 Antes hay que preparar el PC una sola vez. Debe estar conectado al router con un cable de red. En el PC, abre Slipcast, **Ajustes**, **Encendido**: dice si falta algo en Windows y los pasos del BIOS de tu marca, con un botón para reiniciar y abrirlo.
 
 Slipcast no necesita que el PC se encienda solo cuando vuelve la luz. A cambio, después de un corte puede que tengas que encenderlo una vez con su botón.
+
+## Cambiar el idioma
+
+Slipcast habla español e inglés. Usa el de cada equipo, y si no es ninguno de los dos, sale en inglés. Se cambia en Ajustes, **Idioma**, en cada uno por separado; en el PC, dentro de **Este PC**.
 
 ## Actualizar y quitar
 
@@ -101,6 +133,10 @@ Para quitarlo del PC, usa Configuración, Aplicaciones, Slipcast.
 | El PC no despierta | Que tenga corriente y el cable de red puesto, que el celular esté en el Wi-Fi de tu casa, y los pasos del BIOS de Ajustes, Encendido. Si hubo un corte de luz, enciéndelo una vez con su botón. |
 | Va lento en casa | Usa el Wi-Fi de 5 GHz y conecta el PC al router con cable. |
 | El PC no puede ver el celular | Abre Slipcast en el celular: dice qué permiso falta y cómo darlo. |
+| Android dice que un ajuste está restringido | En los Ajustes del celular, **Permisos**, sigue los tres pasos. O conéctalo al PC y elige **Preparar por cable**: así se hace solo. |
+| Las notificaciones no llegan al PC | En el celular: Ajustes, Desde el PC. **Notificaciones en el PC** tiene que estar encendido y no pedir nada más. Pon también en hora los dos equipos. En el PC, que Windows no esté en No molestar ni tenga apagados los avisos de Slipcast. |
+| El celular no puede enviar algo al PC | El celular dice por qué. Hace falta la 0.5.0 en los dos, espacio en el disco y que alguien haya iniciado sesión en Windows. |
+| El video se graba sin sonido | A un Windows «N» le falta una pieza: en Configuración, busca «Características opcionales», agrega **Media Feature Pack** y reinicia el PC. |
 | Se desconecta al rato | Añade Slipcast a las excepciones de la app que ahorre batería o cierre otras apps. |
 | Fuera de casa no conecta | En el PC, Ajustes, Conexión: dice qué pasa con tu router y qué hacer. |
 | El PC se duerme solo | En el PC: Ajustes, Encendido, **Mantener este PC disponible**. |

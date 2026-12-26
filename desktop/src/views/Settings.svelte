@@ -1,19 +1,13 @@
 <script lang="ts" module>
-  export const sections = [
-    ["devices", "Dispositivos"],
-    ["pc", "Este PC"],
-    ["network", "Conexión"],
-    ["wake", "Encendido"],
-    ["version", "Versión"],
-    ["diagnostics", "Diagnóstico"],
-  ] as const;
-  export type Section = (typeof sections)[number][0];
+  const SECTIONS = ["devices", "pc", "network", "wake", "version", "diagnostics"] as const;
+  export type Section = (typeof SECTIONS)[number];
 </script>
 
 <script lang="ts">
-  import { BIOS, pieces } from "../lib/bios";
+  import { biosGuides, pieces } from "../lib/bios";
   import type { AppRequest, Settings, UiState } from "../lib/contract";
   import { HELPERS } from "../lib/features";
+  import { say, type Language } from "../lib/language.svelte";
   import { helpers, isTesting, type Model } from "../lib/model";
   import { availableText, cloudText, helpersText, macText, portText, reachableOutside, wakeMissing, wakeSummary } from "../lib/texts";
   import ClayIcon from "../parts/ClayIcon.svelte";
@@ -30,21 +24,60 @@
   interface Props {
     model: Model;
     ui: UiState;
+    /** El idioma que eligió la persona; `null`, el de Windows. */
+    chosen: Language | null;
     now: number;
     request: (request: AppRequest) => void;
     go: (view: "home" | "pair" | "television") => void;
     section?: Section;
   }
-  let { model, ui, now, request, go, section = $bindable("devices") }: Props = $props();
+  let { model, ui, chosen, now, request, go, section = $bindable("devices") }: Props = $props();
 
   type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
-  const FLAGS: { key: Flag; icon: string; title: string; help: string }[] = [
-    { key: "allow_control", icon: "puntero", title: "Permitir que manejen este PC", help: "Si lo apagas, solo podrán mirarlo." },
-    { key: "allow_power", icon: "apagar", title: "Permitir apagarlo y reiniciarlo", help: "Siempre con un aviso que puedes cancelar aquí." },
-    { key: "lock_after_session", icon: "bloquear", title: "Bloquear Windows al terminar", help: "Cuando un dispositivo deje de usarlo." },
-    { key: "share_audio", icon: "sonido", title: "Enviar el sonido", help: "Lo que suene en este PC se oye en el celular." },
-    { key: "share_clipboard", icon: "hoja", title: "Compartir el portapapeles", help: "Lo que copies en uno se puede pegar en el otro." },
-  ];
+  // Se está aquí justo cuando se cambia de idioma: nada de lo que se lee puede ser una constante.
+  const titles: Record<Section, string> = $derived({
+    devices: say("Dispositivos", "Devices"),
+    pc: say("Este PC", "This PC"),
+    network: say("Conexión", "Connection"),
+    wake: say("Encendido", "Power"),
+    version: say("Versión", "Version"),
+    diagnostics: say("Diagnóstico", "Diagnostics"),
+  });
+  const flags: { key: Flag; icon: string; title: string; help: string }[] = $derived([
+    {
+      key: "allow_control", icon: "puntero",
+      title: say("Permitir que manejen este PC", "Allow controlling this PC"),
+      help: say("Si lo apagas, solo podrán mirarlo.", "If you turn this off, they can only view it."),
+    },
+    {
+      key: "allow_power", icon: "apagar",
+      title: say("Permitir apagarlo y reiniciarlo", "Allow shutting down and restarting"),
+      help: say("Siempre con un aviso que puedes cancelar aquí.", "Always with a warning you can cancel here."),
+    },
+    {
+      key: "lock_after_session", icon: "bloquear",
+      title: say("Bloquear Windows al terminar", "Lock Windows when done"),
+      help: say("Cuando un dispositivo deje de usarlo.", "When a device stops using it."),
+    },
+    {
+      key: "share_audio", icon: "sonido",
+      title: say("Enviar el sonido", "Send sound"),
+      help: say("Lo que suene en este PC se oye en el celular.", "What plays on this PC is heard on the phone."),
+    },
+    {
+      key: "share_clipboard", icon: "hoja",
+      title: say("Compartir el portapapeles", "Share the clipboard"),
+      help: say("Lo que copies en uno se puede pegar en el otro.", "What you copy on one can be pasted on the other."),
+    },
+    {
+      key: "phone_alerts", icon: "campana",
+      title: say("Mostrar las notificaciones del celular", "Show phone notifications"),
+      help: say("Se encienden en el celular: Ajustes, Desde el PC. Con este PC bloqueado no se ven.",
+        "Turn them on from the phone: Settings, From the PC. Nothing shows while this PC is locked."),
+    },
+  ]);
+  /** Cada idioma se llama como en él: quien no entienda lo que hay a su alrededor reconoce el suyo. */
+  const languages: [Language | null, string][] = $derived([[null, say("Automático", "Automatic")], ["es", "Español"], ["en", "English"]]);
   const RATES = [30, 60, 120];
   const PICTURES: Partial<Record<Section, string>> = { network: "wifi", wake: "despertar", version: "reiniciar", diagnostics: "datos" };
 
@@ -52,8 +85,9 @@
   const missing = $derived(wakeMissing(ui.wake));
   const summary = $derived(wakeSummary(ui.wake));
   const bios = $derived.by(() => {
-    const { enter, steps } = BIOS[ui.wake.board];
-    return ui.wake.can_open_firmware ? steps : [`Reinicia el PC y pulsa ${enter} varias veces en cuanto se encienda.`, ...steps];
+    const { enter, steps } = biosGuides()[ui.wake.board];
+    return ui.wake.can_open_firmware ? steps
+      : [say(`Reinicia el PC y pulsa ${enter} varias veces en cuanto se encienda.`, `Restart the PC and press ${enter} repeatedly as soon as it turns on.`), ...steps];
   });
   const watchers = $derived(helpers(ui));
   /** Se está preguntando si reiniciar de verdad. */
@@ -104,17 +138,17 @@
 </script>
 
 <div class="settings">
-  <nav aria-label="Ajustes">
-    <button class="accion back" title="Volver" onclick={() => go("home")}><Icon name="back" /><span class="label">Volver</span></button>
-    <div class="sections" style:--elegida={sections.findIndex(([id]) => id === section)}>
+  <nav aria-label={say("Ajustes", "Settings")}>
+    <button class="accion back" title={say("Volver", "Back")} onclick={() => go("home")}><Icon name="back" /><span class="label">{say("Volver", "Back")}</span></button>
+    <div class="sections" style:--elegida={SECTIONS.indexOf(section)}>
       <span class="here arcilla"></span>
-      {#each sections as [id, title] (id)}
-        <button class="accion" {title} aria-current={section === id ? "page" : undefined} onclick={() => (section = id)}>
+      {#each SECTIONS as id (id)}
+        <button class="accion" title={titles[id]} aria-current={section === id ? "page" : undefined} onclick={() => (section = id)}>
           <span class="picture">
             {#if id === "devices"}<Portrait who="celular" face="despierto" size={36} />
             {:else if id === "pc"}<Portrait who="pc" face="despierto" size={36} />
             {:else}<ClayIcon name={PICTURES[id]!} size={32} />{/if}
-          </span><span class="label">{title}</span></button>
+          </span><span class="label">{titles[id]}</span></button>
       {/each}
     </div>
   </nav>
@@ -122,57 +156,68 @@
   <main>
     {#key section}
       <div class="content">
-        <h1>{sections.find(([id]) => id === section)?.[1]}</h1>
+        <h1>{titles[section]}</h1>
 
         {#if section === "devices"}
           {#each ui.devices as device (device.id)}
             <DeviceRow {device} {now} {request} />
           {:else}
-            <p class="nota large">Todavía no hay ninguno.</p>
+            <p class="nota large">{say("Todavía no hay ninguno.", "There are none yet.")}</p>
           {/each}
-          <button class="accion add" onclick={() => go("pair")}><ClayIcon name="mas" size={28} />Añadir dispositivo</button>
+          <button class="accion add" onclick={() => go("pair")}><ClayIcon name="mas" size={28} />{say("Añadir dispositivo", "Add device")}</button>
 
         {:else if section === "pc"}
-          {#each FLAGS as { key, icon, title, help } (key)}
+          {#each flags as { key, icon, title, help } (key)}
             <Row {icon} {title} {help}>
               <Switch label={title} checked={settings[key]} onchange={(on) => change({ [key]: on })} />
             </Row>
           {/each}
-          <Row icon="calidad" title="Fluidez máxima" help="Cuadros por segundo que se envían al celular.">
-            <div class="fichas" role="group" aria-label="Fluidez máxima" style:--total={RATES.length} style:--elegida={RATES.indexOf(rate)}>
+          <Row icon="calidad" title={say("Fluidez máxima", "Maximum smoothness")} help={say("Cuadros por segundo que se envían al celular.", "Frames per second sent to the phone.")}>
+            <div class="fichas" role="group" aria-label={say("Fluidez máxima", "Maximum smoothness")} style:--total={RATES.length} style:--elegida={RATES.indexOf(rate)}>
               <span class="arcilla"></span>
               {#each RATES as value (value)}
                 <button type="button" aria-pressed={rate === value} onclick={() => change({ max_fps: value })}>{value}</button>
               {/each}
             </div>
           </Row>
+          <Row icon="internet" title={say("Idioma", "Language")} help={say("Automático es el de Windows.", "Automatic follows Windows.")}>
+            <div class="fichas languages" role="group" aria-label={say("Idioma", "Language")} style:--total={languages.length} style:--elegida={languages.findIndex(([id]) => id === chosen)}>
+              <span class="arcilla"></span>
+              {#each languages as [id, name] (id)}
+                <button type="button" lang={id} aria-pressed={chosen === id} onclick={() => request({ t: "set_language", language: id })}>{name}</button>
+              {/each}
+            </div>
+          </Row>
 
         {:else if section === "network"}
-          <Row icon="wifi" title="Usar solo la red de casa" help="Sin internet de por medio. No podrás entrar desde fuera.">
-            <Switch label="Usar solo la red de casa" checked={settings.lan_only} onchange={(on) => change({ lan_only: on })} />
+          <Row icon="wifi" title={say("Usar solo la red de casa", "Use only the home network")}
+            help={say("Sin internet de por medio. No podrás entrar desde fuera.", "Nothing goes through the internet. You won't be able to enter from away.")}>
+            <Switch label={say("Usar solo la red de casa", "Use only the home network")} checked={settings.lan_only} onchange={(on) => change({ lan_only: on })} />
           </Row>
           {#if !settings.lan_only}
-            <Row icon="cable" title="Puerto en el router" {...portText(ui)} />
-            <Row icon="internet" title="Punto de encuentro" {...cloudText(ui)}>
-              <button class="accion" bind:this={changer} onclick={() => (cloudUrl = cloudUrl === null ? "" : null)}>{cloudUrl === null ? "Cambiar" : "Cancelar"}</button>
+            <Row icon="cable" title={say("Puerto en el router", "Router port")} {...portText(ui)} />
+            <Row icon="internet" title={say("Punto de encuentro", "Meeting point")} {...cloudText(ui)}>
+              <button class="accion" bind:this={changer} onclick={() => (cloudUrl = cloudUrl === null ? "" : null)}>{cloudUrl === null ? say("Cambiar", "Change") : say("Cancelar", "Cancel")}</button>
             </Row>
             {#if cloudUrl !== null}
               <form onsubmit={saveCloud} {@attach onEscape(closeCloud)}>
                 <input class="campo" type="text" {@attach focus} bind:value={cloudUrl} placeholder="https://" spellcheck="false"
-                  aria-label="Dirección del punto de encuentro" aria-invalid={cloudBad} />
-                <button class="accion" disabled={cloudBad}>Guardar</button>
+                  aria-label={say("Dirección del punto de encuentro", "Meeting point address")} aria-invalid={cloudBad} />
+                <button class="accion" disabled={cloudBad}>{say("Guardar", "Save")}</button>
               </form>
-              <p class="nota">{cloudBad ? "La dirección debe empezar por https:// y ser la que dio Cloudflare." : "Escribe la dirección del tuyo, o déjalo vacío para usar el de Slipcast."}</p>
+              <p class="nota">{cloudBad
+                ? say("La dirección debe empezar por https:// y ser la que dio Cloudflare.", "The address must start with https:// and be the one Cloudflare gave you.")
+                : say("Escribe la dirección del tuyo, o déjalo vacío para usar el de Slipcast.", "Enter the address of your own, or leave it empty to use Slipcast's.")}</p>
             {/if}
           {/if}
           {#if !reachableOutside(ui) && !settings.lan_only}
-            <p class="nota">Por ahora este PC solo se encuentra desde la red de casa.</p>
+            <p class="nota">{say("Por ahora este PC solo se encuentra desde la red de casa.", "For now, this PC can only be found from the home network.")}</p>
           {/if}
 
         {:else if section === "wake"}
-          <Row icon="despertar" title="Mantener este PC disponible" help={availableText(ui.wake.sleep)}>
+          <Row icon="despertar" title={say("Mantener este PC disponible", "Keep this PC available")} help={availableText(ui.wake.sleep)}>
             <!-- Encendido, siempre se puede apagar. -->
-            <Switch label="Mantener este PC disponible" checked={settings.keep_available} disabled={!settings.keep_available && ui.wake.sleep.after_s === null}
+            <Switch label={say("Mantener este PC disponible", "Keep this PC available")} checked={settings.keep_available} disabled={!settings.keep_available && ui.wake.sleep.after_s === null}
               onchange={(on) => change({ keep_available: on, sleep_told: true })} />
           </Row>
           <Notice who="pc" face={missing.length ? "preocupado" : [ui.wake.armed, ui.wake.from_shutdown].includes("unknown") ? "despierto" : "feliz"} title={summary.title} help={summary.help} />
@@ -180,31 +225,36 @@
             <Row icon="alerta" {title} {help} />
           {/each}
           <div class="bios panel">
-            <div class="head"><ClayIcon name="ajustes" size={36} /><p>En el BIOS, una sola vez</p></div>
-            <p class="nota">Son los ajustes propios del PC, que se abren antes que Windows. {ui.wake.model && `El tuyo es ${ui.wake.model}. `}Los nombres pueden cambiar un poco.</p>
+            <div class="head"><ClayIcon name="ajustes" size={36} /><p>{say("En el BIOS, una sola vez", "In the BIOS, just once")}</p></div>
+            <p class="nota">{say("Son los ajustes propios del PC, que se abren antes que Windows.", "These are the PC's own settings, which open before Windows.")}
+              {ui.wake.model && say(`El tuyo es ${ui.wake.model}.`, `Yours is ${ui.wake.model}.`)}
+              {say("Los nombres pueden cambiar un poco.", "Names may vary a little.")}</p>
             <ol>
               {#each bios as step (step)}
                 <li>{#each pieces(step) as { text, label }, i (i)}{#if label}<b>{text}</b>{:else}{text}{/if}{/each}</li>
               {/each}
             </ol>
-            <p class="nota">Deja apagada la opción de encenderse al volver la luz, que suele llamarse <b>Restore AC Power Loss</b> o <b>AC BACK</b>: así este PC no se enciende solo. Después de un corte, puede que tengas que encenderlo una vez con su botón.</p>
+            <p class="nota">{#each pieces(say(
+              "Deja apagada la opción de encenderse al volver la luz, que suele llamarse *Restore AC Power Loss* o *AC BACK*: así este PC no se enciende solo. Después de un corte, puede que tengas que encenderlo una vez con su botón.",
+              "Leave off the option to turn on when power returns, usually called *Restore AC Power Loss* or *AC BACK*: that way this PC won't turn on by itself. After an outage, you may need to turn it on once with its button.",
+            )) as { text, label }, i (i)}{#if label}<b>{text}</b>{:else}{text}{/if}{/each}</p>
             {#if restarting}
-              <p>¿Reiniciar este PC ahora? El BIOS solo se ve estando delante de él, no desde el celular.</p>
+              <p>{say("¿Reiniciar este PC ahora? El BIOS solo se ve estando delante de él, no desde el celular.", "Restart this PC now? You can only see the BIOS in front of the PC, not from the phone.")}</p>
               <div class="choice" {@attach onEscape(stay)}>
-                <button class="boton arcilla chico peligro" onclick={() => { restarting = false; request({ t: "restart_to_firmware" }); }}>Reiniciar</button>
-                <button class="accion" {@attach focus} onclick={stay}>Ahora no</button>
+                <button class="boton arcilla chico peligro" onclick={() => { restarting = false; request({ t: "restart_to_firmware" }); }}>{say("Reiniciar", "Restart")}</button>
+                <button class="accion" {@attach focus} onclick={stay}>{say("Ahora no", "Not now")}</button>
               </div>
             {:else if ui.wake.can_open_firmware}
               <div class="choice">
-                <button class="accion" {@attach stayed && focus} onclick={() => (restarting = true)}><ClayIcon name="reiniciar" size={28} />Reiniciar y abrir el BIOS</button>
+                <button class="accion" {@attach stayed && focus} onclick={() => (restarting = true)}><ClayIcon name="reiniciar" size={28} />{say("Reiniciar y abrir el BIOS", "Restart and open the BIOS")}</button>
               </div>
             {/if}
           </div>
           {#if HELPERS}
             <Row icon="despertar" state={watchers.length ? (watchers.some((d) => d.online) ? "done" : "failed") : undefined}
-              title="Desde fuera de casa" help={helpersText(watchers, now)}>
+              title={say("Desde fuera de casa", "When you're away from home")} help={helpersText(watchers, now)}>
               {#if !watchers.length}
-                <button class="accion" onclick={() => go("television")}><Icon name="tv" />Preparar un televisor</button>
+                <button class="accion" onclick={() => go("television")}><Icon name="tv" />{say("Preparar un televisor", "Set up a TV")}</button>
               {/if}
             </Row>
           {/if}
@@ -214,19 +264,23 @@
 
         {:else if section === "version"}
           <Update {model} {ui} {now} {request} whole />
-          <Row icon="campana" title="Avisarme cuando haya una versión nueva" help={settings.lan_only
-            ? "Usas solo la red de casa, así que no se busca por internet. Puedes buscar ahora si quieres." : "Una vez al día pregunta si la hay. No instala nada."}>
-            <Switch label="Avisarme cuando haya una versión nueva" checked={settings.notify_updates} onchange={(on) => change({ notify_updates: on })} />
+          <Row icon="campana" title={say("Avisarme cuando haya una versión nueva", "Tell me when there's a new version")} help={settings.lan_only
+            ? say("Usas solo la red de casa, así que no se busca por internet. Puedes buscar ahora si quieres.", "You use only the home network, so Slipcast doesn't check over the internet. You can check now if you like.")
+            : say("Una vez al día pregunta si la hay. No instala nada.", "Checks once a day. It doesn't install anything.")}>
+            <Switch label={say("Avisarme cuando haya una versión nueva", "Tell me when there's a new version")} checked={settings.notify_updates} onchange={(on) => change({ notify_updates: on })} />
           </Row>
 
         {:else}
           <div class="tools"><SaveReport saved={model.saved} {request} /></div>
-          <p class="nota">Se guarda en este PC. No lleva nombres, direcciones ni lo que escribes o ves, y nadie lo recibe si no lo envías tú.</p>
+          <p class="nota">{say(
+            "Se guarda en este PC. No lleva nombres, direcciones ni lo que escribes o ves, y nadie lo recibe si no lo envías tú.",
+            "It's saved on this PC. It doesn't include names, addresses, or what you type or see, and no one gets it unless you send it.",
+          )}</p>
           <div class="tools">
-            <button class="accion" disabled={testing || !up} onclick={() => request({ t: "test_video" })}><Icon name="play" />Probar el video</button>
-            <button class="accion" disabled={!up} onclick={() => request({ t: "diagnostics" })}><Icon name="refresh" />Volver a mirar</button>
+            <button class="accion" disabled={testing || !up} onclick={() => request({ t: "test_video" })}><Icon name="play" />{say("Probar el video", "Test video")}</button>
+            <button class="accion" disabled={!up} onclick={() => request({ t: "diagnostics" })}><Icon name="refresh" />{say("Volver a mirar", "Check again")}</button>
           </div>
-          <p class="nota" role="status">{testing ? "Probando. Tarda menos de un minuto." : tested ? "Prueba terminada. El resultado está en esta lista." : ""}</p>
+          <p class="nota" role="status">{testing ? say("Probando. Tarda menos de un minuto.", "Testing. It takes less than a minute.") : tested ? say("Prueba terminada. El resultado está en esta lista.", "Test finished. The result is in this list.") : ""}</p>
           {#if model.diagnostics}
             <dl class="selectable panel">
               {#each model.diagnostics as [name, value], i (i)}
@@ -234,9 +288,9 @@
               {/each}
             </dl>
           {:else}
-            <p class="nota large">{up ? "Reuniendo los datos." : "Slipcast no está respondiendo en este PC."}</p>
+            <p class="nota large">{up ? say("Reuniendo los datos.", "Gathering the data.") : say("Slipcast no está respondiendo en este PC.", "Slipcast isn't responding on this PC.")}</p>
           {/if}
-          <button class="accion add" onclick={() => request({ t: "open_licenses" })}>Licencias</button>
+          <button class="accion add" onclick={() => request({ t: "open_licenses" })}>{say("Licencias", "Licenses")}</button>
         {/if}
       </div>
     {/key}
@@ -267,6 +321,7 @@
   .content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e2); max-width: 620px; }
   h1 { height: 44px; margin-bottom: var(--e3); line-height: 44px; }
   .add { justify-self: start; }
+  .languages > button { padding: 0 var(--e2); }
   .bios { display: grid; gap: var(--e2); padding: var(--e2) var(--e4); }
   .head { display: flex; align-items: center; gap: var(--e3); font-weight: 560; }
   .bios ol { display: grid; gap: var(--e1); margin: 0; padding-left: 20px; }
@@ -291,6 +346,9 @@
     h1 { margin-bottom: 0; font-size: 21px; }
     .tools, .choice { flex-wrap: wrap; }
     .tools, .choice > .accion:first-child { margin-left: calc(-1 * var(--e1)); }
+    /* Los tres nombres no caben en una fila: uno debajo de otro. */
+    .languages { grid-auto-flow: row; grid-auto-rows: 34px; height: auto; min-width: 150px; }
+    .languages > .arcilla { inset: 3px 3px auto; width: auto; height: 34px; translate: 0 calc(var(--elegida) * 100%); }
     dl { grid-template-columns: minmax(0, 1fr); }
     dd { margin-bottom: var(--e2); }
   }

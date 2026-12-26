@@ -64,12 +64,18 @@
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/idiomas"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Mirror">
+        android:theme="@style/Theme.Mirror"
+        tools:targetApi="tiramisu">
 
-        <!-- Con singleTask, volver a la app desde su icono cerraría la sesión que hubiera encima. -->
+        <!--
+            Con singleTask, volver a la app desde su icono cerraría la sesión que hubiera encima. Si Android cambia el idioma, las
+            que tienen interfaz no vuelven a nacer: los textos cambian en su sitio, y nadie pierde por dónde iba.
+        -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
@@ -85,7 +91,7 @@
         <!-- Gira aunque el giro automático esté apagado: el PC solo se ve grande con el celular tumbado. -->
         <activity
             android:name=".session.SessionActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="false"
             android:launchMode="singleTask"
             android:screenOrientation="fullSensor"
@@ -125,6 +131,25 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@style/Theme.Mirror.SinInterfaz" />
+
+        <!--
+            «Compartir» desde cualquier app. Es la única puerta por la que otra puede pedir que se envíe algo a un PC de la
+            persona: qué se acepta de ella lo decide share/Shared.kt.
+        -->
+        <activity
+            android:name=".share.ShareActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Mirror.Hoja">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".quick.QuickTile"
@@ -180,6 +205,23 @@
             <meta-data
                 android:name="android.view.im"
                 android:resource="@xml/remote_ime" />
+        </service>
+
+        <!--
+            Lee las notificaciones de las demás apps para enseñarlas en el PC, si la persona lo permite en Android y lo
+            enciende en Ajustes. Las silenciosas no le hacen falta; las continuas, sí: una llamada entrante lo es.
+        -->
+        <service
+            android:name=".service.AlertListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="conversations|alerting|ongoing" />
         </service>
 
         <!-- Sin exportar: el sistema puede avisarle igual, las demás apps no. -->

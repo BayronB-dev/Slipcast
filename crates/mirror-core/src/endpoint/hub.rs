@@ -7,8 +7,8 @@ use super::friends::{
     counterpart, first_telling, introduction, record_of, who_i_am, Friends, Reason, Telling,
 };
 use super::join::Join;
-use super::peer::Peer;
-use super::signals::{repeat_at, Limiter, Request, Route, Wake};
+use super::peer::{in_order, Peer};
+use super::signals::{alert_reach, repeat_at, Limiter, Request, Route, Wake};
 use crate::api::*;
 use crate::cloud::{CloudAccess, CloudEvent};
 use crate::crypto::{addresses, open, random, OpenError, ReplayGuard};
@@ -33,7 +33,14 @@ const CALL_TIME: Duration = Duration::from_secs(12);
 const ORDER_TIME: Duration = Duration::from_secs(5);
 /// Un aviso sin respuesta: salen cuatro copias.
 const NOTICE_TIME: Duration = Duration::from_secs(1);
-const MAX_ANSWERS: usize = 32;
+/// Lo que se insiste con una notificación. Da tiempo a que el celular, recién despierto, rehaga su conexión con la nube.
+const ALERT_TIME: Duration = Duration::from_secs(10);
+/// Y con las siguientes si esa se perdió: el PC estará apagado, y cada copia enciende la radio.
+const LOST_ALERT_TIME: Duration = Duration::from_secs(2);
+/// Con lo que cabe en [`ALERT_TIME`] de las notificaciones de dos celulares, sin echar las respuestas de lo demás.
+const MAX_ANSWERS: usize = 64;
+/// Notificaciones de las que se recuerda la hora.
+const MAX_ALERTED: usize = 64;
 /// Mantiene abierta la puerta del router y detecta cambios de dirección.
 const STUN_INTERVAL: Duration = Duration::from_secs(25);
 const STUN_RETRY: Duration = Duration::from_millis(500);
@@ -68,6 +75,8 @@ pub(super) struct Hub<W> {
     join: Join,
     requests: Vec<Request>,
     answers: VecDeque<Answer>,
+    /// De las últimas notificaciones: de quién era cada una, su clave y cuándo se envió.
+    alerted: VecDeque<(DeviceId, u64, u64)>,
     stun: Stun,
     upnp: bool,
 }
@@ -108,6 +117,7 @@ impl<W: World> Hub<W> {
             join: Join::default(),
             requests: Vec::new(),
             answers: VecDeque::new(),
+            alerted: VecDeque::new(),
             stun: Stun { servers: Vec::new(), tx: random(), tries: 0, next: now },
             upnp: config.upnp && config.kind == DeviceKind::Pc,
         };
@@ -134,6 +144,11 @@ impl<W: World> Hub<W> {
     #[cfg(test)]
     pub fn records(&self) -> Vec<PeerRecord> {
         self.peers.values().map(|peer| &peer.record).chain(self.friends.records()).cloned().collect()
+    }
+
+    #[cfg(test)]
+    pub fn has_lost_alerts(&self) -> bool {
+        self.peers.values().any(|peer| peer.lost_alert)
     }
 
     /// Hay alguna conexión, en marcha o en camino.
@@ -253,6 +268,10 @@ impl<W: World> Hub<W> {
         match body {
             SignalBody::Power { .. } | SignalBody::CancelPower | SignalBody::Wake { .. } => {
                 return self.request(to, body, ORDER_TIME, now);
+            }
+            SignalBody::Alert(_) | SignalBody::AlertGone { .. } => {
+                let lost = self.peers.get(&to).is_some_and(|peer| peer.lost_alert);
+                return self.request(to, body, if lost { LOST_ALERT_TIME } else { ALERT_TIME }, now);
             }
             SignalBody::PowerAck { request, .. } | SignalBody::WakeAck { request, .. } => {
                 self.remember_answer(Answer { to, request, msg_id, body: body.clone() });
@@ -671,6 +690,9 @@ impl<W: World> Hub<W> {
                 let fresh = online(&members);
                 let before = online(&self.common.clouds.insert(group, members).unwrap_or_default());
                 for id in fresh.into_iter().filter(|id| !before.contains(id)) {
+                    if let Some(peer) = self.peers.get_mut(&id) {
+                        peer.lost_alert = false;
+                    }
                     self.tell(id, Reason::Change, now);
                 }
                 self.tell_cloud();
@@ -787,6 +809,7 @@ impl<W: World> Hub<W> {
             if let Route::Udp { remote, .. } = route {
                 peer.heard_from = Some((remote, now));
             }
+            peer.lost_alert = false;
             peer.understood(route, &mut self.common);
             self.signal_received(from, signal, route, now);
             // Está ahí: si algo quedó sin contarle, es buen momento. Por su cuenta, el PC no le da el pase:
@@ -910,14 +933,24 @@ impl<W: World> Hub<W> {
                 peer.may_enter(&pass, cloud_url, (ts_ms, recent), common);
                 self.acknowledge(from, msg_id, SignalBody::IntroduceAck { request: msg_id }, route);
             }
+            SignalBody::Alert(Alert { key, .. }) | SignalBody::AlertGone { key } if common.is_pc() => {
+                self.acknowledge(from, msg_id, SignalBody::IntroduceAck { request: msg_id }, route);
+                if self.is_last_alert(from, key, ts_ms) {
+                    self.pass_on(from, msg_id, body);
+                }
+            }
             SignalBody::Introduce { .. } | SignalBody::Here { .. } | SignalBody::Pass { .. } => {}
+            SignalBody::Alert(_) | SignalBody::AlertGone { .. } => {}
             SignalBody::IntroduceAck { request } => {
-                let asked = |r: &&Request| (r.to.id, r.msg_id) == (from, request);
+                let asked = |r: &&Request| (r.to.id, r.msg_id) == (from, request) && !r.answered;
                 match self.requests.iter().find(asked).map(|r| r.body.clone()) {
                     Some(news @ (SignalBody::Introduce { .. } | SignalBody::Here { .. })) => {
                         peer.telling.confirmed(news);
                     }
                     Some(news @ SignalBody::Pass { .. }) => peer.passing.confirmed(news),
+                    Some(SignalBody::Alert(Alert { key, .. }) | SignalBody::AlertGone { key }) => {
+                        common.world.emit(Event::Alerted { peer: from, key, ok: true });
+                    }
                     _ => {}
                 }
                 self.answered(from, request);
@@ -935,6 +968,21 @@ impl<W: World> Hub<W> {
 
     fn pass_on(&mut self, peer: DeviceId, msg_id: u64, body: SignalBody) {
         self.common.world.emit(Event::Signal { peer, msg_id, body });
+    }
+
+    /// Falso si se quedó por el camino mientras llegaba otra posterior con la misma clave: enseñaría algo que en el
+    /// celular ya no está, o que ya dice otra cosa.
+    fn is_last_alert(&mut self, from: DeviceId, key: u64, sent_ms: u64) -> bool {
+        if let Some((.., last_ms)) =
+            self.alerted.iter_mut().find(|(id, known, _)| (*id, *known) == (from, key))
+        {
+            return in_order(last_ms, sent_ms);
+        }
+        if self.alerted.len() == MAX_ALERTED {
+            self.alerted.pop_front();
+        }
+        self.alerted.push_back((from, key, sent_ms));
+        true
     }
 
     fn answered(&mut self, from: DeviceId, request: u64) {
@@ -972,13 +1020,19 @@ impl<W: World> Hub<W> {
         let mut wake = Wake::default();
         for request in &mut self.requests {
             if !request.answered && now >= repeat_at(request.started, request.sent) {
-                request.sent += 1;
                 let (id, via) = (request.to.id, request.to.via);
-                let at = match via.and_then(|via| self.friends.get(via, id)) {
+                let at: Vec<_> = match via.and_then(|via| self.friends.get(via, id)) {
                     Some(friend) => friend.heard_from.into_iter().collect(),
                     None => self.peers.get(&id).map(|peer| peer.whereabouts(now)).unwrap_or_default(),
                 };
-                self.common.send_everywhere(&request.to, at, request.msg_id, &request.body);
+                let Request { to, msg_id, body, .. } = &*request;
+                if alert_key(body).is_some() {
+                    let near = at.iter().chain(&to.known_addrs).any(|addr| self.common.is_near(addr.ip()));
+                    self.common.send_by(to, at, alert_reach(request.sent, near), *msg_id, body);
+                } else {
+                    self.common.send_everywhere(to, at, *msg_id, body);
+                }
+                request.sent += 1;
             }
             wake.at(request.until);
             if !request.answered {
@@ -991,6 +1045,12 @@ impl<W: World> Hub<W> {
             if expired && idle && matches!(request.body, SignalBody::Call { .. }) {
                 let reason = DisconnectReason::Unreachable;
                 self.common.world.emit(Event::Disconnected { peer: request.to.id, reason });
+            }
+            if let (true, false, Some(key)) = (expired, request.answered, alert_key(&request.body)) {
+                self.common.world.emit(Event::Alerted { peer: request.to.id, key, ok: false });
+                if let Some(peer) = self.peers.get_mut(&request.to.id) {
+                    peer.lost_alert = true;
+                }
             }
             // Una llamada atendida sigue en espera hasta que el celular conecte.
             !expired && (!request.answered || matches!(request.body, SignalBody::Call { .. }))
@@ -1009,7 +1069,17 @@ fn replaces(new: &SignalBody, old: &SignalBody) -> bool {
     match new {
         Call { .. } | Introduce { .. } | Here { .. } | Pass { .. } => discriminant(new) == discriminant(old),
         Power { .. } | CancelPower => matches!(old, Power { .. } | CancelPower),
+        // De cada notificación solo importa lo último: lo que dice ahora, o que ya no está.
+        Alert(_) | AlertGone { .. } => alert_key(new) == alert_key(old),
         _ => false,
+    }
+}
+
+/// La clave, si se trata de una notificación del celular.
+fn alert_key(body: &SignalBody) -> Option<u64> {
+    match body {
+        SignalBody::Alert(Alert { key, .. }) | SignalBody::AlertGone { key } => Some(*key),
+        _ => None,
     }
 }
 

@@ -2,6 +2,7 @@
 
 use super::Plain;
 use crate::system::Service;
+use mirror_proto::language::both;
 use std::ffi::c_void;
 use std::io;
 use std::sync::OnceLock;
@@ -98,8 +99,9 @@ pub fn query(name: &str) -> io::Result<Option<Service>> {
     Ok(Some(Service { command, running: status(&service)?.dwCurrentState != SERVICE_STOPPED }))
 }
 
-/// Crea el servicio o corrige el que haya. Qué hacer si se cae se dice aparte, con [`on_failure`].
-pub fn put(name: &str, command: &str) -> io::Result<()> {
+/// Crea el servicio o corrige el que haya. Qué hacer si se cae se dice aparte, con [`on_failure`]. `description`: la
+/// ven todas las cuentas, así que es lo que diga [`super::reference`].
+pub fn put(name: &str, command: &str, description: &str) -> io::Result<()> {
     let manager = manager(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)?;
     let key = name;
     let (name, command) = (HSTRING::from(name), HSTRING::from(command));
@@ -109,16 +111,17 @@ pub fn put(name: &str, command: &str) -> io::Result<()> {
             Ok(service) => break service,
             Err(error) if is(&error, ERROR_SERVICE_MARKED_FOR_DELETE) => {
                 if Instant::now() > deadline {
-                    let text = "Windows aún está borrando el servicio anterior: cierra la ventana Servicios o reinicia";
-                    return Err(io::Error::other(text));
+                    return Err(io::Error::other(both(
+                        "Windows aún está borrando el servicio anterior: cierra la ventana Servicios o reinicia",
+                        "Windows is still deleting the previous service: close the Services window or restart",
+                    )));
                 }
                 sleep(TICK);
             }
             Err(error) => return Err(error).plain(),
         }
     };
-    let mut text: Vec<u16> =
-        "Mantiene este PC disponible para los celulares unidos a él.".encode_utf16().chain([0]).collect();
+    let mut text: Vec<u16> = description.encode_utf16().chain([0]).collect();
     let description = SERVICE_DESCRIPTIONW { lpDescription: PWSTR(text.as_mut_ptr()) };
     configure(&service, SERVICE_CONFIG_DESCRIPTION, &description)?;
     flush(key)
@@ -244,7 +247,7 @@ fn react(service: &Handle, reaction: &Reaction) -> io::Result<()> {
 
 /// Lo arranca y vuelve cuando lleva un momento en marcha.
 pub fn start(name: &str) -> io::Result<()> {
-    let missing = || io::Error::other("el servicio no está registrado");
+    let missing = || io::Error::other(both("el servicio no está registrado", "the service isn't registered"));
     let service = open(name, SERVICE_START | SERVICE_QUERY_STATUS)?.ok_or_else(missing)?;
     insist_once(|| unsafe { StartServiceW(*service, None) })?;
     prove(&service)
@@ -280,10 +283,13 @@ fn prove(service: &Handle) -> io::Result<()> {
                 0 => now.dwWin32ExitCode,
                 specific => specific,
             };
-            return Err(io::Error::other(format!("se detuvo al arrancar, código {code}")));
+            return Err(io::Error::other(both(
+                format!("se detuvo al arrancar, código {code}"),
+                format!("it stopped while starting, code {code}"),
+            )));
         }
         if begun.elapsed() > START_LIMIT {
-            return Err(io::Error::other("tarda demasiado en arrancar"));
+            return Err(io::Error::other(both("tarda demasiado en arrancar", "it takes too long to start")));
         }
         sleep(TICK);
     }
@@ -310,7 +316,7 @@ pub fn stop(name: &str) -> io::Result<()> {
             _ => {}
         }
         if begun.elapsed() > STOP_LIMIT + Duration::from_secs(5) {
-            return Err(io::Error::other("no responde"));
+            return Err(io::Error::other(both("no responde", "it isn't responding")));
         }
         if let (true, Some(process)) = (begun.elapsed() > STOP_LIMIT, &process) {
             let _ = unsafe { TerminateProcess(**process, 1) };

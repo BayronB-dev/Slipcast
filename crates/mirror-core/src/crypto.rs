@@ -185,14 +185,21 @@ impl ReplayGuard {
             | SignalBody::Wake { .. }
             | SignalBody::Unpair
             | SignalBody::Introduce { .. }
-            | SignalBody::Here { .. } => {
+            | SignalBody::Here { .. }
+            // Repetida otro día, enseñaría en el PC algo que la persona ya leyó y quitó.
+            | SignalBody::Alert(_)
+            | SignalBody::AlertGone { .. } => {
                 let in_time = signal.ts_ms.abs_diff(now_ms) <= MAX_CLOCK_SKEW_MS;
                 if !in_time && !std::mem::replace(&mut seen.warned, true) {
                     let minutes = signal.ts_ms.abs_diff(now_ms) / 60_000;
                     log::warn!("orden rechazada: la hora de los dos equipos difiere en {minutes} minutos");
                 }
                 let behind_ms = match signal.body {
-                    SignalBody::Power { .. } | SignalBody::CancelPower | SignalBody::Unpair => BEHIND_MS,
+                    SignalBody::Power { .. }
+                    | SignalBody::CancelPower
+                    | SignalBody::Unpair
+                    | SignalBody::Alert(_)
+                    | SignalBody::AlertGone { .. } => BEHIND_MS,
                     // Lo de los ayudantes, no: ellos vuelven en segundos.
                     _ => 0,
                 };
@@ -350,7 +357,7 @@ mod tests {
 
     /// Una presentación vieja devolvería el permiso a un celular ya olvidado, y un «soy un celular»
     /// viejo dejaría la casa sin ayudante.
-    fn sensitive() -> [SignalBody; 6] {
+    fn sensitive() -> [SignalBody; 8] {
         [
             power(),
             SignalBody::CancelPower,
@@ -358,7 +365,14 @@ mod tests {
             SignalBody::Unpair,
             SignalBody::Introduce { friends: Vec::new() },
             SignalBody::Here { kind: DeviceKind::Phone, name: "moto".into(), addrs: Vec::new() },
+            alert(),
+            SignalBody::AlertGone { key: 1 },
         ]
+    }
+
+    fn alert() -> SignalBody {
+        let (package, app) = ("com.ejemplo".into(), "Ejemplo".into());
+        SignalBody::Alert(Alert { key: 1, package, app, title: "Ana".into(), text: "Hola".into() })
     }
 
     #[test]
@@ -416,7 +430,8 @@ mod tests {
     /// El celular va unos segundos atrasado, como tantos, y se le pide algo al PC recién encendido.
     #[test]
     fn un_celular_atrasado_manda_desde_el_primer_momento() {
-        for body in [power(), SignalBody::CancelPower, SignalBody::Unpair] {
+        let gone = SignalBody::AlertGone { key: 1 };
+        for body in [power(), SignalBody::CancelPower, SignalBody::Unpair, alert(), gone] {
             let mut guard = ReplayGuard::new(NOW);
             assert!(guard.accept(A, &signal(1, NOW - 23_000, body.clone()), NOW + 100), "{body:?}");
             assert!(!guard.accept(A, &signal(2, NOW - BEHIND_MS - 1, body), NOW + 100));

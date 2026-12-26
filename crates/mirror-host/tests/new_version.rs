@@ -179,7 +179,8 @@ impl Server {
         let now = unix_ms();
         let news = vec!["Conecta más rápido fuera de casa.".into()];
         let package = blob.clone();
-        let releases = vec![Release { version: NEW.into(), requires: Vec::new(), news, package }];
+        let releases =
+            vec![Release { version: NEW.into(), requires: Vec::new(), news, news_en: Vec::new(), package }];
         let notice = Published {
             series,
             issued_ms: now - DAY_MS,
@@ -755,9 +756,10 @@ fn una_version_buena_se_pone_con_un_clic_cuando_nadie_usa_slipcast() {
     state.change.as_mut().unwrap().minutes = TRIAL_MINUTES;
     bench.lent.remember(&state).unwrap();
     bench.lent.launch();
-    wait_for("que se dé por buena", || (!world.paths.previous().exists()).then_some(()));
+    // Los datos guardados se borran justo detrás de la versión anterior.
+    let nothing_kept = || !world.paths.previous().exists() && !world.paths.kept_data().exists();
+    wait_for("que se dé por buena", || nothing_kept().then_some(()));
     assert_eq!(bench.lent.recall().change, None);
-    assert!(!world.paths.kept_data().exists());
     assert_eq!(*world.on_failure.lock().unwrap(), OnFailure::Restart);
     assert_eq!(bench.seen(), (id, 1, NEW.to_owned()));
 }

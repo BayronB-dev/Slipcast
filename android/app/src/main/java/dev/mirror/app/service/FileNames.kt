@@ -2,14 +2,15 @@ package dev.mirror.app.service
 
 /** El nombre lo elige el otro equipo: aquí deja de ser una ruta y pasa a ser solo un nombre. */
 internal object FileNames {
-    fun clean(name: String): String {
+    /** [nameless]: cómo llamar al que no trae ninguno. */
+    fun clean(name: String, nameless: String): String {
         val plain = name.substringAfterLast('/').substringAfterLast('\\')
             .map { if (it.isISOControl() || it in FORBIDDEN || it in REORDERING) '_' else it }
             .joinToString("")
             .trim()
             .trimStart('.')
             .trim()
-        if (plain.isEmpty()) return "archivo"
+        if (plain.isEmpty()) return nameless
         val dot = plain.lastIndexOf('.')
         val hasExtension = dot > 0 && plain.length - dot <= MAX_EXTENSION
         val extension = if (hasExtension) plain.substring(dot) else ""
@@ -18,6 +19,10 @@ internal object FileNames {
 
     /** Sin el punto y en minúsculas; vacía si no tiene. */
     fun extension(name: String): String = name.substringAfterLast('.', "").lowercase()
+
+    /** Acaba en algo que dice de qué clase es, y no en lo que siga a un punto cualquiera: «Acta 26.12.2026», «Sr. Pérez». */
+    fun saysItsKind(name: String): Boolean =
+        extension(name).let { end -> end.length <= 10 && end.all { it in 'a'..'z' || it in '0'..'9' } && end.any { it in 'a'..'z' } }
 
     private fun shorten(text: String, maxBytes: Int): String {
         var bytes = 0

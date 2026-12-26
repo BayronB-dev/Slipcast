@@ -11,6 +11,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import dev.mirror.app.Language
 import dev.mirror.app.R
 import dev.mirror.app.control.InputService
 import dev.mirror.app.control.RemoteControl
@@ -32,6 +33,7 @@ import dev.mirror.app.core.SessionWant
 import dev.mirror.app.core.StreamEndReason
 import dev.mirror.app.core.StreamKind
 import dev.mirror.app.graph
+import dev.mirror.app.spoken
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -131,6 +134,16 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         }
         lifecycleScope.launch { repairControl() }
         lifecycleScope.launch { closeUnused() }
+        app.sender?.let { sender -> lifecycleScope.launch { sender.targets.collect { locks.set("envios", it.isNotEmpty()) } } }
+        lifecycleScope.launch { files.senders.collect { arriving.value = it } }
+        lifecycleScope.launch { Language.now.drop(1).collect { speakAgain() } }
+    }
+
+    /** Cambió el idioma: lo que sigue a la vista se dice otra vez en el nuevo. Lo que ya se contó se queda como estaba. */
+    private fun speakAgain() {
+        notices.nameChannels()
+        refreshNotice()
+        waiting.value.forEach { question(it, alert = false) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -138,6 +151,8 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         if (running) when (intent?.action) {
             ACTION_CUT -> cut()
             ACTION_REFUSE -> intent.identifier?.let { answered(it, yes = false) }
+            ACTION_CHECK -> doze.check()
+            ACTION_DROP -> intent.identifier?.toIntOrNull()?.let { app.sender?.forget(it) }
             ACTION_WAKE_UP -> {
                 // Lo justo para que el núcleo compruebe su conexión antes de que el celular vuelva a dormir.
                 locks.moment(10_000)
@@ -163,6 +178,7 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
             locks.close()
             watcher.value = null
             asker.value = null
+            arriving.value = emptySet()
             waiting.value = emptySet()
             ready.value = false
         }
@@ -270,8 +286,11 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         if (request.event is CoreEvent.StartView) withdraw { it.peer == request.peer && it.event is CoreEvent.StartView }
         requests.update { it + request }
         waiting.update { it + request.peer }
-        notices.askForAccess(request.peer, nameOf(request.peer), file = request.event is CoreEvent.FileOffer, alert = fresh)
+        question(request.peer, alert = fresh)
     }
+
+    private fun question(peer: String, alert: Boolean) =
+        notices.askForAccess(peer, nameOf(peer), file = requests.value.lastOrNull { it.peer == peer }?.event is CoreEvent.FileOffer, alert)
 
     /** El PC ya no espera eso. La pregunta sigue en pie, por si lo vuelve a pedir. */
     private fun withdraw(which: (Request) -> Boolean) = requests.update { it.filterNot(which) }
@@ -316,7 +335,9 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
      * mantiene: cuánto espera es cosa suya.
      */
     private suspend fun closeUnused() {
-        val senders = combine(files.senders, app.updater?.source ?: flowOf(null)) { files, app -> files + setOfNotNull(app) }
+        val senders = combine(files.senders, app.updater?.source ?: flowOf(null), app.sender?.targets ?: flowOf(emptySet())) { files, app, targets ->
+            files + setOfNotNull(app) + targets
+        }
         combine(sessions.live, app.core.viewing, capture.flow.viewer, senders, requests) { live, seen, viewer, sending, asking ->
             unused(live, seen, viewer, sending + asking.map { it.peer })
         }.distinctUntilChanged().collectLatest { idle ->
@@ -387,8 +408,8 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
     private fun cut() {
         val peer = capture.flow.viewer.value ?: return
         capture.flow.cut()
-        // Por la misma conexión se está viendo el PC: esa parte sigue.
-        if (app.core.viewing.value == peer) return
+        // Por la misma conexión se está viendo el PC, o enviándole algo: esa parte sigue.
+        if (app.core.viewing.value == peer || app.sender?.isSending(peer) == true) return
         lifecycleScope.launch {
             // Primero sale el motivo; si no, el PC creería que se cayó la conexión.
             delay(300)
@@ -463,7 +484,7 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
     private fun phoneState() = status.phone(Permissions.state.value, capture.prepared.value)
 
     private fun nameOf(peer: String) =
-        app.peers.value.find { it.id == peer }?.name?.ifBlank { null } ?: getString(R.string.aviso_tu_pc)
+        app.peers.value.find { it.id == peer }?.name?.ifBlank { null } ?: spoken().getString(R.string.aviso_tu_pc)
 
     private fun refreshNotice() {
         if (running) goForeground()
@@ -499,6 +520,8 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
         private const val UNUSED_MS = 60_000L
         internal const val ACTION_CUT = "dev.mirror.CORTAR"
         private const val ACTION_REFUSE = "dev.mirror.NEGAR"
+        private const val ACTION_CHECK = "dev.mirror.COMPROBAR"
+        private const val ACTION_DROP = "dev.mirror.DEJAR"
         internal const val ACTION_WAKE_UP = "dev.mirror.DESPERTAR"
 
         @Volatile private var running = false
@@ -511,6 +534,11 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
 
         /** El PC que quiere ver este celular, aunque todavía no haya imagen. */
         val asking: StateFlow<String?> = asker.asStateFlow()
+
+        private val arriving = MutableStateFlow(emptySet<String>())
+
+        /** Los PC de los que está llegando algún archivo: salir de la sesión con uno no debe cortarlo. */
+        val receiving: StateFlow<Set<String>> = arriving.asStateFlow()
 
         private val waiting = MutableStateFlow(emptySet<String>())
 
@@ -546,7 +574,15 @@ class MirrorService : LifecycleService(), ScreenCapture.Host, RemoteControl.List
             if (running) context.startService(refusal(context, peer))
         }
 
+        /** Hay algo que enviar, y mientras el celular dormía la conexión con el punto de encuentro pudo morir. */
+        fun check(context: Context) {
+            if (running) context.startService(intent(context, ACTION_CHECK)) else start(context)
+        }
+
         internal fun refusal(context: Context, peer: String): Intent = intent(context, ACTION_REFUSE).setIdentifier(peer)
+
+        /** Lo mismo que «Cancelar» en el aviso de lo que se envía a un PC. */
+        internal fun dropDelivery(context: Context, id: Int): Intent = intent(context, ACTION_DROP).setIdentifier(id.toString())
 
         internal fun intent(context: Context, action: String): Intent =
             Intent(context, MirrorService::class.java).setAction(action)

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { say } from "../lib/language.svelte";
   import { Figure as Pose } from "../lib/stage/engine";
   import Figure from "./Figure.svelte";
 
@@ -18,8 +19,8 @@
     <div class="phone"><Figure who="celular" face="asombrado" u={40} bind:this={figure} /></div>
   {/if}
   <div class="panel">
-    <p class="title">Suelta para enviar</p>
-    <p class="nota">Llegará a {name}.</p>
+    <p class="title">{say("Suelta para enviar", "Drop to send")}</p>
+    <p class="nota">{say(`Llegará a ${name}.`, `It will go to ${name}.`)}</p>
   </div>
 </div>
 

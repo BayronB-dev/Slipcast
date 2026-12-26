@@ -447,6 +447,10 @@ fn run(phone: &mut Phone, words: &[&str]) -> Reply {
             ok(&format!("Input method {id}: {when} enabled for user #0\n"))
         }
         ["ime", "enable", id] => ok(&format!("Unknown input method {id} cannot be enabled for user #0\n")),
+        ["cmd", "notification", "allow_listener", id] if id == component(ALERT_LISTENER) => {
+            phone.app.as_mut().expect("Android no conoce esa app").reads_alerts = true;
+            ok("")
+        }
         ["rm", "-f", _] => ok(""),
         ["am", "start", "-n", activity] => start(phone, activity),
         ["am", "broadcast", ref options @ ..] => broadcast(phone, options),
@@ -608,28 +612,31 @@ fn start_service(phone: &mut Phone) {
     }
 }
 
-fn pair(phone: &mut Phone, text: String) -> Option<&'static str> {
+/// Por qué no pudo: el nombre que entiende el PC y la frase, que va en el idioma del celular.
+type Problem = (&'static str, &'static str);
+
+fn pair(phone: &mut Phone, text: String) -> Option<Problem> {
     let app = phone.app.as_mut()?;
     let used = app.invite.replace(text.clone()).is_some_and(|last| last == text);
     // Por el cable solo vale la que se hizo para el cable.
     let Some(invite) = PairInvite::from_text(&text).ok().filter(|invite| invite.cable) else {
-        return Some("El código no es de Slipcast.");
+        return Some(("bad_invite", "El código no es de Slipcast."));
     };
     let id = DeviceId::from_public_key(&PC_KEY);
     if !phone.wifi || !invite.is_from(id) {
-        return Some("Este celular no encuentra el PC en la red.");
+        return Some(("no_answer", "Este celular no encuentra el PC en la red."));
     }
     let id = id.to_string();
     if used {
         // El PC solo admite cada invitación una vez.
-        return Some("El código venció. Vuelve a intentarlo.");
+        return Some(("expired", "El código venció. Vuelve a intentarlo."));
     }
     if phone.slow_pairing > 0 || phone.confirm {
         app.pairing = Some(id);
         return Some(if phone.confirm {
-            "Falta aceptar en el PC."
+            ("accept", "Falta aceptar en el PC.")
         } else {
-            "El celular tardó demasiado en responder."
+            ("slow", "El celular tardó demasiado en responder.")
         });
     }
     if !app.paired.contains(&id) {
@@ -638,7 +645,7 @@ fn pair(phone: &mut Phone, text: String) -> Option<&'static str> {
     None
 }
 
-fn state(phone: &mut Phone, error: Option<&str>) -> String {
+fn state(phone: &mut Phone, error: Option<Problem>) -> String {
     let mut requested = has_input_service(phone);
     let refused = phone.protected || phone.app.as_ref().is_some_and(|app| app.restricted);
     if requested && refused && phone.app.as_ref().is_some_and(|app| app.binding == 0) {
@@ -673,12 +680,16 @@ fn state(phone: &mut Phone, error: Option<&str>) -> String {
             "windows": helper || windows,
         },
         "ok": error.is_none(),
-        "error": error,
+        "error": error.map(|(_, text)| text),
+        "code": error.map(|(code, _)| code),
         "helper": app.helper,
         "advanced_protection": phone.protected,
+        "wants_alerts": app.wants_alerts,
     });
     if phone.terse {
-        answer.as_object_mut().unwrap().remove("advanced_protection");
+        for newer in ["advanced_protection", "code", "wants_alerts"] {
+            answer.as_object_mut().unwrap().remove(newer);
+        }
         answer["permissions"].as_object_mut().unwrap().remove("windows");
     }
     answer.to_string()

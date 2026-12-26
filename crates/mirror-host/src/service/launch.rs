@@ -64,14 +64,19 @@ pub fn is_admin(session: u32) -> bool {
         // La consola de desarrollo no puede ver la cuenta de una sesión, pero la suya es la de quien la abrió.
         own_token()
     } else {
-        let mut token = HANDLE::default();
-        unsafe { WTSQueryUserToken(session, &mut token) }.map(|()| own(token)).map_err(os_error)
+        person_of(session)
     };
     let admin = token.and_then(|token| Ok(names_administrators(&token)? || can_become_one(&token)));
     admin.unwrap_or_else(|error| {
         log::warn!("no se sabe si la cuenta de la sesión {session} es de administrador: {error}");
         false
     })
+}
+
+/// El permiso de la persona que inició esa sesión. Solo lo consigue SYSTEM, y falla si ahí ya no hay nadie.
+pub fn person_of(session: u32) -> io::Result<OwnedHandle> {
+    let mut token = HANDLE::default();
+    unsafe { WTSQueryUserToken(session, &mut token) }.map(|()| own(token)).map_err(os_error)
 }
 
 fn own_token() -> io::Result<OwnedHandle> {
@@ -210,9 +215,7 @@ pub fn run_apart(exe: &Path, args: &[String]) -> io::Result<u32> {
 /// Abre un programa en esa sesión con los permisos, el escritorio y las carpetas de la persona que la inició.
 /// Solo lo puede hacer SYSTEM. Falla si ahí ya no hay nadie.
 pub fn open_for_person(session: u32, exe: &Path, args: &[String]) -> io::Result<()> {
-    let mut token = HANDLE::default();
-    unsafe { WTSQueryUserToken(session, &mut token) }.map_err(os_error)?;
-    open_as(&own(token), exe, args).map(drop)
+    open_as(&person_of(session)?, exe, args).map(drop)
 }
 
 fn open_as(person: &OwnedHandle, exe: &Path, args: &[String]) -> io::Result<OwnedHandle> {

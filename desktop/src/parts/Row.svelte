@@ -29,18 +29,14 @@
 <style>
   .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--e3);
     min-height: 60px;
     padding: var(--e2) var(--e4) var(--e2) var(--e3);
   }
-  .text { flex: 1; min-width: 0; }
+  /* Lo que no quepa a su lado va debajo. */
+  .text { flex: 1 1 150px; min-width: 0; }
   .text p:first-child { font-weight: 560; }
-  .control { flex: none; display: flex; align-items: center; gap: var(--e2); }
-  /* Con la letra muy grande, lo que no quepa al lado del texto va debajo. */
-  @container (max-width: 560px) {
-    .row { flex-wrap: wrap; }
-    .text { flex-basis: 150px; }
-    .control { margin-left: auto; }
-  }
+  .control { flex: none; display: flex; align-items: center; gap: var(--e2); max-width: 100%; margin-left: auto; }
 </style>

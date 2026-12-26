@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { AppEvent, DeviceView, PairingProblem, PhoneState, PortProblem, UiState, UpdateState, UpdateStep } from "./contract";
 import { appEvents } from "./contract.examples";
-import { anticipate, helpers, initialModel, isTesting, pickDevice, preparation, reduce, sleepsAlone } from "./model";
+import { speak } from "./language.svelte";
+import { anticipate, helpers, initialModel, isTesting, pickDevice, pickFile, preparation, reduce, sleepsAlone } from "./model";
 import { facesFor, linkFor, situation } from "./scene";
 import {
   addressProblem, availableText, cloudText, endedText, helpersText, helperText, isCode, momentText, noPictureText, pairingText, phoneProblem, portText,
@@ -63,6 +64,44 @@ describe("cada estado se ve y se lee distinto", () => {
     const home = device({ path: "local" }), limited = device({ path: "local", phone: { ...phone, can_control: false } });
     expect(facesFor("connected", home, true)).toEqual({ phone: "feliz", pc: "feliz" });
     expect(facesFor("connected", limited, true)).toEqual({ phone: "preocupado", pc: "feliz" });
+  });
+});
+
+describe("en inglés", () => {
+  afterEach(() => speak("es"));
+
+  it("las horas, los días y los números van como allí", () => {
+    speak("en");
+    const at = (...parts: [number, number, number, number, number]) => momentText(new Date(...parts).getTime(), now);
+    expect([at(2026, 11, 22, 0, 0), at(2026, 11, 22, 12, 5), at(2026, 11, 21, 22, 40), at(2026, 11, 20, 23, 59)])
+      .toEqual(["12:00\u00a0AM", "12:05\u00a0PM", "yesterday at 10:40\u00a0PM", "December 20"]);
+    expect(sizeText(3_449_000)).toBe("3.4 MB");
+    expect(shown(device({ online: false, last_seen_ms: now - 35 * 60_000 })).text).toBe("Offline since 10:40\u00a0PM");
+    expect(shown(device({ path: "local", phone: { ...phone, charging: true } })).text).toBe("Connected at home, battery 82% and charging");
+  });
+
+  it("concuerda con cuántos hay", () => {
+    speak("en");
+    expect([powerText("shutdown", 8), powerText("restart", 1, true), powerText("suspend", 0)])
+      .toEqual(["This PC will shut down in 8 seconds", "This PC will restart in 1 second and open the BIOS", "This PC will go to sleep now"]);
+    expect([wrongNumberText(2), wrongNumberText(1)]).toEqual(["It doesn't match. You have 2 attempts left.", "It doesn't match. You have 1 attempt left."]);
+    expect([60, 900, 3600, 7200].map(sleepText)).toEqual(["after 1 minute", "after 15 minutes", "after 1 hour", "after 2 hours"]);
+    const using = ["A", "B", "C"].map((name) => device({ id: name, name, viewing_pc: true }));
+    expect(thisPcText(state({ devices: using }))).toBe("This PC: in use by A, B, and C");
+    const tv = device({ name: "TV", kind: "watcher" });
+    expect(helpersText([tv], now)).toBe("TV is online and can turn it on.");
+    expect(helpersText([tv, { ...tv, name: "Old phone" }], now)).toBe("TV and Old phone are online and can turn it on.");
+    expect(helpersText([{ ...tv, online: false, last_seen_ms: now - 35 * 60_000 }], now)).toBe("TV has been offline since 10:40\u00a0PM. Check that it has power and a network connection.");
+  });
+
+  it("cambia todo lo que ya estaba escrito, sin quedarse nada del otro idioma", () => {
+    const nested = () => portText(state({ port_open: false, port_problem: "nested" })).help;
+    const texts = () => [pairingText("reused", false), nested(), wakeSummary(full.wake), soundProblem("no_permission", "0.5.0")];
+    const before = texts();
+    speak("en");
+    expect(nested()).toContain("another router in front of yours");
+    speak("es");
+    expect(texts()).toEqual(before);
   });
 });
 
@@ -330,7 +369,7 @@ it("se sabe cómo va una preparación", () => {
 
 describe("modelo de la ventana", () => {
   const apply = (events: AppEvent[], from = initialModel) => events.reduce((m, e) => reduce(m, e, now), from);
-  const file = { t: "file", transfer: 1, id: "b", name: "a.jpg", sent: 5, size: 10, failed: false } as const;
+  const file = { t: "file", transfer: 1, id: "b", name: "a.jpg", sent: 5, size: 10, failed: false, incoming: false } as const;
 
   it("entiende todos los ejemplos del contrato", () => {
     const model = apply(appEvents);
@@ -338,7 +377,7 @@ describe("modelo de la ventana", () => {
     expect(model.diagnostics).toHaveLength(2);
     expect(model.cable?.steps).toHaveLength(4);
     expect(model.error).toBeTruthy();
-    expect(model.files).toHaveLength(1);
+    expect(model.files).toHaveLength(2);
   });
 
   it("el código deja de estar a la vista al unirse", () => {
@@ -412,7 +451,7 @@ describe("modelo de la ventana", () => {
 
   describe("la versión nueva", () => {
     const update = (step: UpdateStep, extra: Partial<UpdateState> = {}): AppEvent =>
-      ({ t: "update", step, version: "0.5.0", news: [], checked_at_ms: now, problem: null, told: false, later: false, ...extra });
+      ({ t: "update", step, version: "0.5.0", news: [], checked_at_ms: now, problem: null, told: false, later: false, news_en: [], ...extra });
     const downloading = update({ downloading: { done: 1, total: 9 } });
 
     it("se sabe si se cortó mientras se ponía o si solo falló la búsqueda", () => {
@@ -441,9 +480,9 @@ describe("modelo de la ventana", () => {
   });
 
   it("la prueba de video está en marcha hasta que llega su resultado", () => {
-    const lines = (value: string): AppEvent => ({ t: "diagnostics", lines: [["Versión", "0.4.0"], ["Prueba de video", value]] });
+    const lines = (value: string, testing = false): AppEvent => ({ t: "diagnostics", lines: [["Versión", "0.4.0"], ["Prueba de video", value]], testing });
     expect(isTesting(initialModel)).toBe(false);
-    const running = apply([lines("en marcha")]);
+    const running = apply([lines("en marcha", true)]);
     expect(isTesting(running)).toBe(true);
     expect(isTesting(apply([lines("23 de diciembre, 60 cuadros por segundo, 4,0 ms")], running))).toBe(false);
     // Lo pedido a un servicio que se fue ya no llegará.
@@ -453,6 +492,22 @@ describe("modelo de la ventana", () => {
   it("el progreso de un archivo se actualiza, no se repite", () => {
     const model = apply([file, { ...file, sent: 10 }, { ...file, transfer: 2 }]);
     expect(model.files.map((f) => [f.transfer, f.sent])).toEqual([[1, 10], [2, 5]]);
+  });
+
+  it("con dos en camino se cuenta siempre el mismo, hasta que termina", () => {
+    const going = (transfer: number, sent: number, id = "b") => ({ ...file, transfer, id, sent, size: 9 });
+    let model = apply([going(1, 1), going(2, 1, "c")]);
+    const told = [];
+    for (const event of [going(1, 2), going(2, 2, "c"), going(1, 3), going(2, 3, "c"), going(1, 9), going(2, 4, "c"), going(2, 9, "c")]) {
+      model = apply([event], model);
+      const { transfer, sent } = pickFile(model.files)!;
+      told.push(`${transfer}: ${sent}`);
+    }
+    // El primero termina cuando todavía falta el otro.
+    expect(told).toEqual(["1: 2", "1: 2", "1: 3", "1: 3", "2: 3", "2: 4", "2: 9"]);
+    // Acaba antes el que no se contaba: al final se dice el último que terminó.
+    expect(pickFile(apply([going(1, 1), going(2, 1), going(2, 9), going(1, 9)]).files)?.transfer).toBe(1);
+    expect(pickFile([])).toBeUndefined();
   });
 
   it("si el servicio se va, conserva los dispositivos y olvida lo que estaba a medias", () => {
@@ -483,7 +538,7 @@ describe("lo pedido se da por hecho", () => {
     const [phone, helper] = full.devices;
     expect(anticipate(before, { t: "rename", id: phone.id, name: "Otro" }).state?.devices.map((d) => d.name)).toEqual(["Otro", helper.name]);
     expect(anticipate(before, { t: "forget", id: phone.id }).state?.devices).toEqual([helper]);
-    const file = { transfer: 4, id: phone.id, name: "a", sent: 1, size: 2, failed: false };
+    const file = { transfer: 4, id: phone.id, name: "a", sent: 1, size: 2, failed: false, incoming: false };
     expect(anticipate({ ...before, files: [file] }, { t: "cancel_file", transfer: 4 }).files).toEqual([]);
   });
 

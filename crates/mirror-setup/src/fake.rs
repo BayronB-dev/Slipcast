@@ -5,13 +5,13 @@
 //! anterior, como haría Windows. El contenido de `slipcast-host.exe` dice qué versión es y cómo se porta:
 //! `host 0.5.0`, y detrás, si acaso, [`BROKEN`] o [`SILENT`].
 
-use crate::names::{is_inside, Paths, HOST_EXE, RESCUE_ARG, SERVICE_ARG};
+use crate::names::{is_inside, Paths, ACTIVATOR, HOST_EXE, RESCUE_ARG, SERVICE_ARG};
 use crate::setup::{change, Failure};
 use crate::state::{self, Change};
 use crate::system::{Data, OnFailure, Rule, Service, System, Value};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -74,7 +74,8 @@ pub struct State {
     pub registry: BTreeMap<(String, String), Data>,
     pub rules: Vec<Rule>,
     pub firewall_off: bool,
-    pub shortcuts: BTreeSet<PathBuf>,
+    /// Y si dicen quién atiende los avisos.
+    pub shortcuts: BTreeMap<PathBuf, bool>,
     /// Un antivirus no deja escribir en el escritorio.
     pub desktop_guarded: bool,
     /// Lo que Windows borrará la próxima vez que arranque.
@@ -122,7 +123,7 @@ impl Default for Fake {
             registry: BTreeMap::new(),
             rules: Vec::new(),
             firewall_off: false,
-            shortcuts: BTreeSet::new(),
+            shortcuts: BTreeMap::new(),
             desktop_guarded: false,
             at_boot: Vec::new(),
             held: None,
@@ -472,7 +473,7 @@ impl System for Fake {
         let state = self.state.borrow();
         state.dirs.contains_key(path)
             || state.files.keys().any(|file| file == path || is_inside(path, file))
-            || state.shortcuts.contains(path)
+            || state.shortcuts.contains_key(path)
     }
 
     fn is_empty(&self, dir: &Path) -> bool {
@@ -738,7 +739,8 @@ impl System for Fake {
 
     fn remove_key(&self, key: &str) -> io::Result<()> {
         self.operation("remove_key", |s| {
-            s.registry.retain(|(k, _), _| k != key);
+            let inside = format!(r"{key}\");
+            s.registry.retain(|(k, _), _| k != key && !k.starts_with(&inside));
             Ok(())
         })
     }
@@ -767,7 +769,8 @@ impl System for Fake {
             if s.desktop_guarded && at == self.paths.desktop {
                 return Err(failure("acceso denegado"));
             }
-            s.shortcuts.insert(at.into());
+            let activator = s.registry.contains_key(&(ACTIVATOR.key.into(), ACTIVATOR.name.into()));
+            s.shortcuts.insert(at.into(), activator);
             Ok(())
         })
     }

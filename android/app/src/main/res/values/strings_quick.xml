@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Cómo está el PC, fuera de la app: caben dos o tres palabras -->
-    <string name="quick_conectado">Conectado</string>
-    <string name="quick_despierto">Despierto</string>
-    <string name="quick_despertando">Despertando</string>
-    <string name="quick_suspendido">Suspendido</string>
-    <string name="quick_apagado">Apagado</string>
-    <string name="quick_sin_conexion">Sin conexión</string>
-    <string name="quick_version">Falta actualizar</string>
-    <string name="quick_tocar">Toca para entrar</string>
-    <string name="quick_unir">Une tu PC</string>
-    <!-- «PC de la sala · Despierto», en el aviso permanente -->
-    <string name="quick_aviso">%1$s · %2$s</string>
+    <string name="quick_conectado">Connected</string>
+    <string name="quick_despierto">Awake</string>
+    <string name="quick_despertando">Waking up</string>
+    <string name="quick_suspendido">Asleep</string>
+    <string name="quick_apagado">Off</string>
+    <string name="quick_sin_conexion">Offline</string>
+    <string name="quick_version">Needs an update</string>
+    <string name="quick_tocar">Tap to enter</string>
+    <string name="quick_unir">Pair your PC</string>
+    <!-- «Living room PC · Awake», en el aviso permanente -->
+    <string name="quick_aviso" translatable="false">%1$s · %2$s</string>
 
-    <string name="quick_widget_descripcion">Cómo está tu PC. Tócalo para entrar o para despertarlo.</string>
-    <string name="quick_entrar_largo">Entrar al PC</string>
-    <string name="quick_despertar_largo">Despertar el PC</string>
-    <string name="quick_bloquear_largo">Bloquear el PC</string>
+    <string name="quick_widget_descripcion">How your PC is doing. Tap it to enter or to wake it.</string>
+    <string name="quick_entrar_largo">Enter the PC</string>
+    <string name="quick_despertar_largo">Wake the PC</string>
+    <string name="quick_bloquear_largo">Lock the PC</string>
 </resources>

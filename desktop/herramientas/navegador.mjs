@@ -55,6 +55,8 @@ export async function launch() {
     socket.send(JSON.stringify({ id: last, method, params }));
   });
   for (const domain of ["Page", "Runtime", "Log"]) await send(`${domain}.enable`);
+  // Con `LENTO=4`, como si el PC estuviera muy ocupado: así se ve qué prueba depende de que vaya deprisa.
+  if (process.env.LENTO) await send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.LENTO) });
 
   const evaluate = async (expression) => {
     const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -66,6 +68,19 @@ export async function launch() {
     send,
     problems,
     evaluate,
+    /**
+     * Cuántas cosas se están moviendo. Con movimiento reducido duran un milisegundo, y con el equipo
+     * ocupado pueden seguir en la lista un rato: esas no cuentan.
+     */
+    moving: () => evaluate("document.getAnimations().filter((one) => one.effect.getComputedTiming().duration > 1).length"),
+    /** Espera a que se cumpla, y dice si llegó a cumplirse. */
+    async until(done, limit = 10_000) {
+      for (const end = Date.now() + limit; !(await done());) {
+        if (Date.now() > end) return false;
+        await sleep(50);
+      }
+      return true;
+    },
     /** `media`: lo demás que pide el equipo, como `{ "forced-colors": "active" }`. */
     async open(url, { width, height, scale = 1, dark = false, still = false, media = {} }) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
@@ -77,7 +92,8 @@ export async function launch() {
       await send("Page.navigate", { url });
       await sleep(300);
       // Con el equipo ocupado tarda más, y al cambiar de página la pregunta puede quedarse sin a quién.
-      const drawn = () => evaluate("document.readyState === 'complete' && document.body.childElementCount > 0").catch(() => false);
+      // Con la letra que Windows ponga mientras llega la nuestra, nada mide lo que tiene que medir.
+      const drawn = () => evaluate("document.readyState === 'complete' && document.body.childElementCount > 0 && document.fonts.status === 'loaded'").catch(() => false);
       for (let i = 0; i < 200 && !(await drawn()); i++) await sleep(50);
     },
     async screenshot() {

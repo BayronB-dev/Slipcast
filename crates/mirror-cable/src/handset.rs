@@ -39,11 +39,16 @@ pub(crate) struct AppState {
     pub paired: Vec<String>,
     pub permissions: AppPermissions,
     pub ok: bool,
+    /// Por qué no pudo, en una frase y en el idioma del celular.
     pub error: Option<String>,
+    /// Lo mismo con un nombre que no cambia con el idioma. `None` si es una versión anterior a la 0.5.0.
+    pub code: Option<String>,
     /// Se queda en casa para encender el PC. `None` si es una versión que no lo dice.
     pub helper: Option<bool>,
     /// Android 17 no deja que nadie lo maneje, porque la persona activó su Protección avanzada.
     pub advanced_protection: Option<bool>,
+    /// La persona encendió en el celular «Notificaciones en el PC».
+    pub wants_alerts: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -249,8 +254,10 @@ mod tests {
             },
             ok: true,
             error: None,
+            code: None,
             helper: None,
             advanced_protection: None,
+            wants_alerts: None,
         };
         for tail in
             ["\"\r\n", "\", extras: Bundle[mParcelledData.dataSize=72]\r\n", "\"\nwarning: data=\"{}\""]
@@ -258,9 +265,13 @@ mod tests {
             let text = format!("{head}Broadcast completed: result=-1, data=\"{json}{tail}");
             assert_eq!(read_answer(&text).as_ref(), Some(&expected), "{tail}");
         }
-        let more = r#"Broadcast completed: result=-1, data="{"ok":true,"helper":true,"permissions":{"windows":false},"advanced_protection":true}""#;
+        let more = r#"Broadcast completed: result=-1, data="{"ok":true,"code":"slow","helper":true,"permissions":{"windows":false},"advanced_protection":true,"wants_alerts":true}""#;
         let more = read_answer(more).unwrap();
-        assert_eq!((more.helper, more.advanced_protection), (Some(true), Some(true)));
+        assert_eq!(
+            (more.helper, more.advanced_protection, more.wants_alerts),
+            (Some(true), Some(true), Some(true))
+        );
+        assert_eq!(more.code.as_deref(), Some("slow"));
         assert_eq!(more.permissions.windows, Some(false));
         // Una versión que diga menos o más se entiende igual.
         let partial =

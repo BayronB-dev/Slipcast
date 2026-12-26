@@ -10,3 +10,6 @@ pub mod ipc;
 pub mod journal;
 pub mod service;
 pub mod win;
+
+#[cfg(test)]
+mod language_tests;

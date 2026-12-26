@@ -423,6 +423,23 @@ def folders():
     return [os.environ[base] + "/com.getslipcast.app." + NAME for base in ("LOCALAPPDATA", "APPDATA")]
 
 
+def speak(language):
+    """El idioma en que empieza a hablar la copia de prueba, como si la persona lo hubiera elegido. Sin esto dependería del Windows donde corra."""
+    folder = folders()[1]
+    os.makedirs(folder, exist_ok=True)
+    with open(folder + "/idioma", "w") as file:
+        file.write(language)
+
+
+def spoken():
+    """El que quedó elegido; `None` si es el de Windows."""
+    try:
+        with open(folders()[1] + "/idioma") as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
+
+
 def forget():
     """Borra lo que dejó una copia de prueba. WebView2 tarda un momento en soltar sus archivos."""
     for folder in folders():

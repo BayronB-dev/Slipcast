@@ -489,8 +489,14 @@ impl Pc {
 
     /// `consent` hace de la persona a la que Windows pregunta.
     pub fn asking(consent: Consent) -> Self {
+        Self::with(|options| options.consent = consent)
+    }
+
+    /// Como la de siempre, menos en lo que se diga.
+    pub fn with(change: impl FnOnce(&mut Options)) -> Self {
         let place = Place::new();
-        let options = Options { consent, ..place.options() };
+        let mut options = place.options();
+        change(&mut options);
         let (notify, notices) = unbounded();
         let service = std::thread::spawn(move || run(options, &notices, start_endpoint));
         Self { notify, service: Some(service), place }

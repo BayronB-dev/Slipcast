@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -88,12 +89,14 @@ import dev.mirror.app.ui.pair.JoinActions
 import dev.mirror.app.ui.pair.JoinScreen
 import dev.mirror.app.ui.pair.ScanActions
 import dev.mirror.app.ui.pair.ScanScreen
+import dev.mirror.app.ui.settings.AlertAppsScreen
 import dev.mirror.app.ui.settings.Licenses
 import dev.mirror.app.ui.settings.LicensesScreen
 import dev.mirror.app.ui.settings.PermissionsPlace
 import dev.mirror.app.ui.settings.SettingsActions
 import dev.mirror.app.ui.settings.SettingsScreen
 import dev.mirror.app.ui.settings.missingHere
+import dev.mirror.app.ui.settings.rememberChosenLanguage
 import dev.mirror.app.ui.settings.rememberQuickSpots
 import dev.mirror.app.ui.theme.Mirror
 import dev.mirror.app.ui.theme.Tokens
@@ -109,7 +112,17 @@ import kotlinx.coroutines.withContext
  * Las pantallas, de la primera a las que salen de ella. [ROOT] es el inicio, o lo que toque en un ayudante. Sin
  * ningún PC, la primera es [JOIN].
  */
-internal enum class Place { ROOT, SETTINGS, PERMISSIONS, LICENSES, JOIN, SCAN, CABLE }
+internal enum class Place { ROOT, SETTINGS, PERMISSIONS, LICENSES, JOIN, SCAN, CABLE, ALERT_APPS }
+
+/** Lo que la persona quiere encender y hay que explicarle, o pedirle permiso, antes. */
+private enum class Wish {
+    /** Manejar este celular desde el PC. */
+    CONTROL,
+    /** Ver sus notificaciones en el PC. */
+    ALERTS,
+    /** Lo mismo, ya explicado: ningún PC puede ver todavía este celular. */
+    ALERTS_ACCESS,
+}
 
 /** Toda la interfaz. [graph] es null el instante que tarda en cargarse. [entering]: puede estar a punto de irse a la sesión. */
 @Composable
@@ -137,15 +150,21 @@ private fun Places(graph: Graph, entering: Boolean) {
     val granted by Permissions.state.collectAsStateWithLifecycle()
     val prepared by MirrorService.prepared.collectAsStateWithLifecycle()
     val asking by MirrorService.unanswered.collectAsStateWithLifecycle()
-    val brand = remember { Brand.of(context) }
+    // Con el idioma, que puede cambiar con esta pantalla delante, cambia lo que dice.
+    val brand = remember(LocalConfiguration.current.locales) { Brand.of(context) }
     val stopped by graph.closures.due.collectAsStateWithLifecycle()
     // Solo se cuenta si algún PC lo busca y hay algo que hacer.
     val closed = stopped && allowed.isNotEmpty() && brand.stay != null
     // Aceptada a mano, la captura vale hasta que se reinicie el celular: hasta entonces no falta nada.
-    val permissions = granted.copy(capture = granted.capture || prepared, stay = !closed)
+    val permissions = granted.copy(
+        capture = granted.capture || prepared, lasting = granted.capture || !prepared, stay = !closed, alertsWanted = settings.alerts && allowed.isNotEmpty(),
+    )
     val relevant = Permissions.relevant(permissions, brand)
     val places = rememberSaveable(saver = PLACES) { mutableListOf(Place.ROOT).toMutableStateList() }
     val scene = remember { mutableStateOf(IntSize.Zero) }
+    var wish by rememberSaveable { mutableStateOf<Wish?>(null) }
+    // El permiso por el que se va a Permisos, o el que se está dando allí.
+    var focus by rememberSaveable { mutableStateOf<Permission?>(null) }
     val canScan = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
 
     // Recién unido, la primera sigue siendo la de unir hasta que se haya visto.
@@ -165,6 +184,23 @@ private fun Places(graph: Graph, entering: Boolean) {
     fun back() {
         repository.forgetFailure()
         if (places.size > 1) places.removeAt(places.lastIndex)
+    }
+    fun permit(first: Permission? = null) {
+        focus = first
+        go(Place.PERMISSIONS)
+    }
+
+    /** Las notificaciones solo van a los PC que pueden ver este celular. La primera vez se explica qué pasa con ellas. */
+    fun turnOnAlerts() {
+        val open = graph.allowed.value.isNotEmpty()
+        when {
+            !graph.alertsTold -> wish = Wish.ALERTS
+            !open && pc != null -> wish = Wish.ALERTS_ACCESS
+            open -> {
+                graph.updateSettings { it.copy(alerts = true) }
+                if (!Permissions.refresh(context).alerts) permit(Permission.ALERTS)
+            }
+        }
     }
 
     // Android tarda en poner en marcha la accesibilidad de un proceso nuevo: no se avisa antes de tiempo.
@@ -268,14 +304,16 @@ private fun Places(graph: Graph, entering: Boolean) {
                                     if (repository.pc.value?.watching == true) MirrorService.cut(context) else repository.disconnect()
                                 },
                                 settings = { go(Place.SETTINGS) },
-                                permissions = { go(Place.PERMISSIONS) },
+                                permissions = { permit() },
                                 answerOffer = graph.enterOffer::answer,
+                                answerControl = { yes -> if (yes) wish = Wish.CONTROL else graph.controlOffer.answered() },
                                 join = { go(Place.JOIN) },
                             )
                         },
                         lanOnly = settings.lanOnly, unsaved = trouble == PeerBook.Trouble.UNSAVED,
                         cannotControl = cannotControl, cannotShow = allowed.isNotEmpty() && !permissions.windows, closed = closed,
                         newVersion = update?.takeIf { it != Update.Offered(later = true) }?.let { now -> { UpdateNotice(now, updating, it, brand.update) } },
+                        offerControl = graph.controlOffer.due.collectAsStateWithLifecycle().value == view.peer.id,
                         offerEnter = offerEnter(graph.enterOffer), now = Now::current,
                     )
                 }
@@ -310,6 +348,8 @@ private fun Places(graph: Graph, entering: Boolean) {
             )
             Place.SETTINGS -> {
                 val quick = rememberQuickSpots()
+                val language = rememberChosenLanguage()
+                val alerts = graph.alerts?.view?.collectAsStateWithLifecycle()?.value
                 val licenses = remember { Licenses.exist(context) }
                 var reported by rememberSaveable { mutableStateOf<Boolean?>(null) }
                 val saving = rememberCoroutineScope()
@@ -322,33 +362,45 @@ private fun Places(graph: Graph, entering: Boolean) {
                 SettingsScreen(
                     settings, peers, allowed, pc?.peer?.id, pc?.helpers.orEmpty(), remember { phoneName(context) },
                     missing = missingHere(permissions, relevant) { Permissions.canFixHere(permissions, it) }.size,
-                    version = BuildConfig.VERSION_NAME, tile = quick.tile, widget = quick.widget,
+                    version = BuildConfig.VERSION_NAME, lasting = permissions.lasting,
+                    alerts = alerts?.takeIf { pc != null }, alertsAllowed = permissions.alerts, tile = quick.tile, widget = quick.widget,
                     newVersion = update?.let { now -> { UpdateNotice(now, updating, advice = brand.update, inSettings = true) } }, reported = reported,
-                    actions = remember(graph, quick) {
+                    language = language.now,
+                    actions = remember(graph, quick, language) {
                         SettingsActions(
                             back = ::back,
                             update = graph::updateSettings,
                             allow = graph::allow,
                             placeTile = quick::placeTile,
                             placeWidget = quick::placeWidget,
-                            permissions = { go(Place.PERMISSIONS) },
+                            permissions = { permit() },
+                            alerts = { on -> if (on) turnOnAlerts() else graph.updateSettings { it.copy(alerts = false) } },
+                            alertsPermission = { permit(Permission.ALERTS) },
+                            alertApps = { go(Place.ALERT_APPS) },
                             pair = { go(Place.JOIN) },
                             select = repository::select,
                             forget = repository::forget,
                             becomeHelper = if (Features.HELPERS) ({ graph.changeRole(helper = true) { context.reopen() } }) else null,
                             saveReport = {
                                 try {
-                                    save.launch(Report.fileName(LocalDateTime.now()))
+                                    save.launch(Report.fileName(context, LocalDateTime.now()))
                                 } catch (_: ActivityNotFoundException) {
                                     reported = false
                                 }
                             },
                             licenses = if (licenses) ({ go(Place.LICENSES) }) else null,
+                            speak = language::choose,
                         )
                     },
                 )
             }
-            Place.PERMISSIONS -> PermissionsPlace(permissions, brand, graph.closures, ::back)
+            Place.PERMISSIONS -> PermissionsPlace(permissions, brand, graph.closures, ::back, focus, { focus = it }, ::turnOnAlerts)
+            Place.ALERT_APPS -> graph.alerts?.let { alerts ->
+                val shown by alerts.view.collectAsStateWithLifecycle()
+                AlertAppsScreen(
+                    shown.apps, shown.muted, { app, yes -> graph.updateSettings { it.copy(mutedApps = if (yes) it.mutedApps - app else it.mutedApps + app) } }, ::back,
+                )
+            }
             Place.LICENSES -> {
                 val text by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { Licenses.read(context) } }
                 LicensesScreen(text, ::back)
@@ -356,13 +408,48 @@ private fun Places(graph: Graph, entering: Boolean) {
         }
     }
     val asker = peers.find { it.id in asking && it.via == null }
+    val chosen = pc?.peer
     if (asker != null) key(asker.id) { AskAccess(asker.name, { graph.allow(asker.id, true) }, { MirrorService.refuse(context, asker.id) }) }
+    else when (wish.takeIf { chosen != null }) {
+        null -> Unit
+        // Unirse no da permiso, y quererlo tampoco: se da aquí, con las mismas palabras que cuando lo pide el PC.
+        Wish.CONTROL -> AskAccess(
+            chosen!!.name,
+            onAllow = {
+                wish = null
+                graph.allow(chosen.id, true)
+                if (missingHere(permissions, relevant) { Permissions.canFixHere(permissions, it) }.isNotEmpty()) permit()
+            },
+            onRefuse = {
+                wish = null
+                graph.controlOffer.answered()
+            },
+        )
+        Wish.ALERTS -> ExplainAlerts { yes ->
+            wish = null
+            if (yes) {
+                graph.alertsTold = true
+                turnOnAlerts()
+            }
+        }
+        Wish.ALERTS_ACCESS -> key(Wish.ALERTS_ACCESS) {
+            AskAccess(
+                chosen!!.name,
+                onAllow = {
+                    wish = null
+                    graph.allow(chosen.id, true)
+                    turnOnAlerts()
+                },
+                onRefuse = { wish = null },
+            )
+        }
+    }
 
     // En el inicio, y si algún PC puede ver este celular: a los demás no les sirve. A quien ya se lo negó a Android, tampoco.
     val unheard by graph.soundOffer.due.collectAsStateWithLifecycle()
     val atHome = path().last() == Place.ROOT && pc != null && graph.helper == null && !entering
     OfferSound(
-        unheard && !permissions.sound && allowed.isNotEmpty() && atHome && asker == null && update !is Update.Confirm &&
+        unheard && !permissions.sound && allowed.isNotEmpty() && atHome && asker == null && wish == null && update !is Update.Confirm &&
             !Permissions.soundAsked(context),
     ) { yes ->
         graph.soundOffer.answered()
@@ -401,6 +488,17 @@ private fun AskAccess(name: String, onAllow: () -> Unit, onRefuse: () -> Unit) {
         stringResource(R.string.permiso_pc_ver, name), stringResource(R.string.permiso_pc_ver_detalle), stringResource(R.string.permiso_pc_si),
         alAceptar = deliberate(onAllow), alCerrar = deliberate(onRefuse), color = Mirror.colores.celular, icono = R.drawable.arcilla_permisos,
         negar = stringResource(R.string.permiso_pc_no),
+    )
+}
+
+/** Lo que hay que saber antes de que lo que dicen las notificaciones salga de este celular. */
+@Composable
+internal fun ExplainAlerts(onAnswer: (Boolean) -> Unit) {
+    val deliberate = rememberDeliberate()
+    Dialogo(
+        stringResource(R.string.notificaciones_pregunta), stringResource(R.string.notificaciones_aviso), stringResource(R.string.oferta_sonido_si),
+        alAceptar = deliberate { onAnswer(true) }, alCerrar = deliberate { onAnswer(false) }, color = Mirror.colores.celular,
+        icono = R.drawable.arcilla_campana, negar = stringResource(R.string.nueva_ahora_no),
     )
 }
 

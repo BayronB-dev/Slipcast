@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** Qué permisos se enseñan en cada celular. */
 class PermissionsTest {
-    private val all = Brand.read(File("src/main/res/raw/marcas.json").readText())
+    private val all = Brand.read(File("src/main/res/raw-es/marcas.json").readText())
     private fun relevant(maker: String, state: PermissionsState = PermissionsState()) = Permissions.relevant(state, Brand.pick(all, maker, maker))
 
     @Test
@@ -35,5 +35,20 @@ class PermissionsTest {
         assertFalse(Permissions.canFixHere(PermissionsState(shielded = true), Permission.ACCESSIBILITY))
         assertTrue(Permissions.canFixHere(PermissionsState(shielded = true), Permission.CAPTURE))
         assertFalse(Permissions.canFixHere(PermissionsState(), Permission.SECURE_SETTINGS))
+    }
+
+    /** Leer lo que dicen es cosa de la persona: solo falta cuando lo pide. */
+    @Test
+    fun leer_las_notificaciones_deja_de_ser_opcional_al_encenderlas() {
+        assertFalse(PermissionsState().needs(Permission.ALERTS))
+        assertTrue(PermissionsState(alertsWanted = true).needs(Permission.ALERTS))
+        assertFalse(PermissionsState(alertsWanted = true, alerts = true).needs(Permission.ALERTS))
+        assertFalse("ni con todo encendido lo son los demás", PermissionsState(alertsWanted = true).needs(Permission.SOUND))
+    }
+
+    /** Un permiso nuevo que Android también bloquee tiene que decirlo aquí, o su botón dejaría a la persona sin salida. */
+    @Test
+    fun android_bloquea_manejar_la_pantalla_y_leer_las_notificaciones() {
+        assertEquals(listOf(Permission.ACCESSIBILITY, Permission.ALERTS), Permission.entries.filter { it.restricted })
     }
 }

@@ -1,10 +1,13 @@
+use super::super::arrivals::Place;
 use super::super::consent::{Answer, Newcomer};
 use super::super::files::News;
 use super::super::store::tests::peer as record;
 use super::super::updates::{self, tests as published, Job, Terms};
 use super::*;
+use mirror_core::files::FileEvent;
 use mirror_core::{FrameArrival, PairingError, PathInfo};
 use mirror_proto::cloud::{MemberPresence, Why};
+use mirror_proto::language::both;
 use mirror_setup::prepare::Errand;
 use mirror_setup::state::{Change as VersionChange, State as Remembered};
 
@@ -60,7 +63,7 @@ fn failure(text: &str) -> FromAgent {
 }
 
 fn no_picture(why: NoPicture, text: &str) -> FromAgent {
-    FromAgent::NoPicture { why, text: text.into() }
+    FromAgent::NoPicture { why, text: both(text.to_owned(), format!("{text} (en)")) }
 }
 
 /// Lo que puede una NVIDIA, y por dónde va.
@@ -595,6 +598,67 @@ fn bloquear_al_terminar_no_es_bloquear_al_pausar() {
     bench.connect(a(), None);
     bench.core(Event::Disconnected { peer: a(), reason: DisconnectReason::Remote });
     assert_eq!(bench.agent_orders(), [], "esta vez no miró nada");
+}
+
+/// Con algo en camino, salir de la sesión no cuelga: la conexión sigue hasta que llegue, y puede ser media hora.
+#[test]
+fn bloquear_al_terminar_no_espera_a_que_llegue_lo_que_se_envia() {
+    let stop = || CtlMsg::StopView { stream: StreamKind::PcScreen };
+    let left = |bench: &mut Bench| {
+        bench.ui(UiRequest::SetSettings(Settings { lock_after_session: true, ..Settings::default() }));
+        bench.receiving(a(), FIRST);
+        bench.says(a(), stop());
+        bench.out.clear();
+    };
+    let locks = |bench: &mut Bench| bench.agent_orders().contains(&ToAgent::Lock);
+    let moment = Duration::from_millis(1);
+
+    let mut bench = Bench::viewing(a());
+    left(&mut bench);
+    bench.pass(LEFT_PATIENCE / 2);
+    // Primero fue a otra aplicación, y ahora la app se da por cerrada: el plazo no empieza otra vez.
+    bench.says(a(), stop());
+    bench.pass(LEFT_PATIENCE / 2 - moment);
+    assert!(!locks(&mut bench), "todavía puede volver");
+    bench.pass(moment);
+    assert!(locks(&mut bench));
+    // Para entonces puede haber alguien trabajando en este PC.
+    bench.arrives(FileEvent::Ended { peer: a(), id: FIRST, ok: true });
+    bench.core(Event::Disconnected { peer: a(), reason: DisconnectReason::Remote });
+    bench.pass(LEFT_PATIENCE);
+    assert!(!locks(&mut bench), "una sola vez");
+
+    // Si vuelve a tiempo, no se fue.
+    let mut bench = Bench::viewing(a());
+    left(&mut bench);
+    bench.pass(LEFT_PATIENCE / 2);
+    bench.says(a(), CtlMsg::StartView(view()));
+    bench.agent(FromAgent::Video(frame(1, true)));
+    bench.pass(LEFT_PATIENCE);
+    assert!(!locks(&mut bench));
+
+    // Al irse de casa se corta el Wi-Fi, y la app vuelve por la red móvil sin pedir ya la pantalla ni despedirse de ella.
+    let mut bench = Bench::viewing(a());
+    bench.ui(UiRequest::SetSettings(Settings { lock_after_session: true, ..Settings::default() }));
+    bench.receiving(a(), FIRST);
+    bench.core(Event::Interrupted { peer: a() });
+    bench.core(Event::Connecting { peer: a(), want: SessionWant::default(), view: None, asked: false });
+    bench.core(Event::Connected { peer: a(), path: path(PathKind::Relay) });
+    bench.out.clear();
+    bench.pass(LEFT_PATIENCE - moment);
+    assert!(!locks(&mut bench));
+    bench.pass(moment);
+    assert!(locks(&mut bench));
+
+    // Quien lo está viendo desde este PC está sentado delante: solo se bloquea al colgar, como siempre.
+    let mut bench = Bench::viewing(a());
+    open(&mut bench, a());
+    bench.says(a(), CtlMsg::StreamInfo(phone_info()));
+    left(&mut bench);
+    bench.pass(LEFT_PATIENCE);
+    assert!(!locks(&mut bench));
+    bench.core(Event::Disconnected { peer: a(), reason: DisconnectReason::Remote });
+    assert!(locks(&mut bench));
 }
 
 // ---------------------------------------------------------------- Agente
@@ -1440,6 +1504,151 @@ fn si_la_interfaz_se_cierra_el_celular_queda_suelto() {
     assert_eq!(bench.told(a()), [CtlMsg::StopView { stream: StreamKind::PhoneScreen }]);
 }
 
+// ---------------------------------------------------------------- Las notificaciones de los celulares
+
+fn alert(key: u64, text: &str) -> Alert {
+    let (package, app, title) = ("com.x".into(), "Mensajes".into(), "Ana".into());
+    Alert { key, package, app, title, text: text.into() }
+}
+
+impl Bench {
+    /// Con alguien delante, o con Windows bloqueado.
+    fn desk(&mut self, locked: bool) {
+        self.give(Input::Desktop { user_session: true, locked });
+    }
+
+    fn alerts(&mut self, peer: DeviceId, alert: Alert) {
+        self.core(Event::Signal { peer, msg_id: 1, body: SignalBody::Alert(alert) });
+    }
+
+    /// Lo que se manda a enseñar: qué dice, y si va sin cartel. De la que se quita, su clave.
+    fn shown_alerts(&mut self) -> Vec<(String, bool)> {
+        let sent = self.pick(|output| match output {
+            Output::Attended { uis, events } => {
+                assert_eq!(uis, [UI], "solo a las que pidieron estar al tanto");
+                Some(events)
+            }
+            Output::Ui(_, UiEvent::PhoneAlert { .. }) => panic!("sin mirar quién está delante"),
+            _ => None,
+        });
+        let told = |event| match event {
+            UiEvent::PhoneAlert { alert, quiet, .. } => (alert.text, quiet),
+            UiEvent::PhoneAlertGone { key, .. } => (format!("se quita la {key}"), true),
+            other => panic!("{other:?}"),
+        };
+        sent.into_iter().flatten().map(told).collect()
+    }
+}
+
+fn loud(text: &str) -> (String, bool) {
+    (text.into(), false)
+}
+
+fn quiet(text: &str) -> (String, bool) {
+    (text.into(), true)
+}
+
+#[test]
+fn una_notificacion_del_celular_se_ve_y_se_quita_en_el_pc() {
+    let mut bench = Bench::new();
+    bench.desk(false);
+    // Una herramienta conectada que no pidió nada no se entera.
+    bench.give(Input::Ui(7, UiRequest::Diagnostics));
+    bench.alerts(a(), alert(1, "Ya voy"));
+    assert_eq!(bench.shown_alerts(), [loud("Ya voy")]);
+    let gone = |key| Event::Signal { peer: a(), msg_id: 2, body: SignalBody::AlertGone { key } };
+    bench.core(gone(1));
+    assert_eq!(bench.shown_alerts(), [quiet("se quita la 1")]);
+    // Tampoco el servicio recién arrancado sabe cuáles hay a la vista.
+    bench.core(gone(9));
+    assert_eq!(bench.shown_alerts(), [quiet("se quita la 9")]);
+    assert!(bench.commands().is_empty(), "las confirma el núcleo");
+}
+
+#[test]
+fn con_windows_bloqueado_las_notificaciones_esperan() {
+    let mut bench = Bench::new();
+    bench.alerts(a(), alert(1, "sin nadie en Windows"));
+    bench.desk(true);
+    bench.alerts(a(), alert(2, "bloqueado"));
+    bench.alerts(b(), alert(2, "del otro celular"));
+    bench.alerts(a(), alert(3, "esta se quita"));
+    bench.core(Event::Signal { peer: a(), msg_id: 2, body: SignalBody::AlertGone { key: 3 } });
+    bench.alerts(a(), alert(2, "bloqueado, y cambió"));
+    assert_eq!(bench.shown_alerts(), [quiet("se quita la 3")], "lo que dicen no sale de aquí");
+    bench.desk(false);
+    let late = ["sin nadie en Windows", "del otro celular", "bloqueado, y cambió"].map(quiet);
+    assert_eq!(bench.shown_alerts(), late, "sin cartel: ya pasaron");
+    bench.desk(true);
+    bench.desk(false);
+    assert!(bench.shown_alerts().is_empty(), "una sola vez");
+}
+
+/// Al iniciar sesión, la app tarda unos segundos en abrirse. Y entre que se decide enseñar una y se enseña, alguien
+/// puede bloquear el PC.
+#[test]
+fn la_notificacion_que_no_vio_nadie_no_se_pierde() {
+    let mut bench = Bench::new();
+    bench.desk(false);
+    bench.give(Input::UiGone(UI));
+    bench.alerts(a(), alert(1, "con la app cerrada"));
+    assert!(bench.shown_alerts().is_empty());
+    bench.ui(UiRequest::Subscribe);
+    assert_eq!(bench.shown_alerts(), [quiet("con la app cerrada")]);
+
+    bench.alerts(a(), alert(2, "justo al bloquear"));
+    bench.alerts(a(), alert(3, "esta sí la vio"));
+    assert_eq!(bench.shown_alerts(), [loud("justo al bloquear"), loud("esta sí la vio")]);
+    bench.give(Input::Unseen(vec![(a(), 2)]));
+    assert!(bench.shown_alerts().is_empty(), "no se insiste sin parar");
+    bench.desk(true);
+    bench.desk(false);
+    assert_eq!(bench.shown_alerts(), [quiet("justo al bloquear")]);
+}
+
+/// El cartel saldría en la imagen que ve el otro equipo, que puede ser el mismo celular.
+#[test]
+fn mientras_alguien_ve_el_pc_las_notificaciones_llegan_sin_cartel() {
+    let mut bench = Bench::viewing(a());
+    bench.desk(false);
+    bench.alerts(a(), alert(1, "Ya voy"));
+    assert_eq!(bench.shown_alerts(), [quiet("Ya voy")]);
+    bench.says(a(), CtlMsg::StopView { stream: StreamKind::PcScreen });
+    bench.alerts(a(), alert(2, "Ya llegué"));
+    assert_eq!(bench.shown_alerts(), [loud("Ya llegué")]);
+}
+
+#[test]
+fn con_el_interruptor_apagado_no_se_guarda_ni_se_ve_ninguna() {
+    let mut bench = Bench::new();
+    bench.desk(true);
+    bench.alerts(a(), alert(1, "de antes de apagarlo"));
+    bench.ui(UiRequest::SetSettings(Settings { phone_alerts: false, ..Settings::default() }));
+    bench.alerts(a(), alert(2, "con él apagado"));
+    bench.desk(false);
+    bench.alerts(a(), alert(3, "y con alguien delante"));
+    bench.ui(UiRequest::SetSettings(Settings::default()));
+    bench.ui(UiRequest::Subscribe);
+    assert!(bench.shown_alerts().is_empty());
+    bench.alerts(a(), alert(4, "al volver a encenderlo"));
+    assert_eq!(bench.shown_alerts(), [loud("al volver a encenderlo")]);
+}
+
+#[test]
+fn las_notificaciones_solo_son_de_los_celulares_unidos() {
+    let mut saved = saved();
+    saved.peers[1].kind = DeviceKind::Watcher;
+    let mut bench = Bench::bare(saved);
+    bench.ui(UiRequest::Subscribe);
+    bench.desk(true);
+    bench.alerts(b(), alert(1, "de un ayudante"));
+    bench.alerts(id(5), alert(1, "de uno que no está unido"));
+    bench.alerts(a(), alert(1, "del celular"));
+    bench.ui(UiRequest::Forget { id: a() });
+    bench.desk(false);
+    assert!(bench.shown_alerts().is_empty(), "del que se olvidó, tampoco");
+}
+
 // ---------------------------------------------------------------- Archivos
 
 /// Quien se va y deja un celular abierto en el PC no lo encuentra sin batería por la mañana.
@@ -1520,13 +1729,339 @@ fn si_el_celular_no_responde_se_explica() {
 fn un_archivo_que_no_se_puede_leer_no_deja_al_celular_sonando() {
     let mut bench = Bench::new();
     bench.ui(UiRequest::SendFile { id: a(), path: "x".into() });
-    bench.give(Input::File { transfer: 1, news: News::Failed("no tienes permiso para leerlo".into()) });
+    bench.give(Input::File { transfer: 1, news: News::failed(&std::io::ErrorKind::PermissionDenied.into()) });
     let out = bench.take();
     assert!(out
         .iter()
         .any(|o| matches!(o, Output::Ui(UI, UiEvent::Error { text }) if text.contains("permiso"))));
     assert!(out.iter().any(|o| matches!(o, Output::Ui(UI, UiEvent::FileProgress { failed: true, .. }))));
     assert!(out.iter().any(|o| matches!(o, Output::Core(Command::Disconnect { .. }))));
+}
+
+/// El primero que envía el celular.
+const FIRST: u32 = PHONE_TRANSFER | 1;
+
+impl Bench {
+    fn bulk(&mut self, peer: DeviceId, msg: BulkMsg) {
+        self.core(Event::Bulk { peer, msg });
+    }
+
+    fn arrives(&mut self, event: FileEvent) {
+        self.give(Input::Arriving(Effect::Event(event)));
+    }
+
+    /// El celular ofrece un archivo, y ya tiene sitio.
+    fn receiving(&mut self, peer: DeviceId, id: u32) {
+        self.bulk(peer, BulkMsg::Offer { id, name: "../foto.jpg".into(), size: 9 });
+        self.arrives(FileEvent::Offered { peer, id, name: "foto.jpg".into(), size: 9 });
+        self.give(Input::Landed { peer, id, place: Ok(place()) });
+    }
+
+    /// Llega un archivo entero, y nada más detrás.
+    fn receives(&mut self, peer: DeviceId, id: u32) {
+        self.receiving(peer, id);
+        self.arrives(FileEvent::Ended { peer, id, ok: true });
+        self.pass(Duration::from_secs(5));
+    }
+
+    /// Lo que se manda a contar a quien lo recibió. Nunca a todas las ventanas.
+    fn arrived(&mut self) -> Vec<Arrived> {
+        self.pick(|output| match output {
+            Output::Arrived { uis, arrived } => {
+                assert_eq!(uis, [UI], "solo a las que pidieron estar al tanto");
+                Some(arrived)
+            }
+            Output::Ui(_, UiEvent::FilesReceived { .. } | UiEvent::TextReceived { .. }) => {
+                panic!("sin mirar de quién es")
+            }
+            _ => None,
+        })
+    }
+
+    /// Cómo va lo que llega: número, bytes y si falló. Solo en la sesión donde se guarda.
+    fn incoming(&mut self) -> Vec<(u32, u64, bool)> {
+        self.pick(|output| match output {
+            Output::InSession { session, uis, event } => {
+                assert_eq!((session, &uis[..]), (1, &[UI][..]));
+                incoming(event)
+            }
+            Output::Ui(_, UiEvent::FileProgress { incoming: true, .. }) => panic!("sin mirar de quién es"),
+            _ => None,
+        })
+    }
+
+    /// Lo que se le contesta al celular de lo que envía.
+    fn answers(&mut self) -> Vec<BulkMsg> {
+        self.pick(|output| match output {
+            Output::Core(Command::Bulk { msg, .. }) => Some(msg),
+            _ => None,
+        })
+    }
+
+    /// Si se cuelga a algún celular, o se le llama.
+    fn hangs_up(&mut self) -> bool {
+        let commands = self.commands();
+        assert!(!commands.iter().any(|command| matches!(command, Command::Call { .. })), "nadie lo pidió");
+        commands.iter().any(|command| matches!(command, Command::Disconnect { .. }))
+    }
+}
+
+/// En la sesión en la que está el agente de las pruebas.
+fn place() -> Place {
+    Place { session: 1, path: r"D:\Descargas\Slipcast\foto.jpg".into() }
+}
+
+fn files(count: u32) -> Arrived {
+    let path = r"D:\Descargas\Slipcast\foto.jpg".into();
+    Arrived { session: 1, event: UiEvent::FilesReceived { id: a(), count, path } }
+}
+
+fn text() -> Arrived {
+    Arrived { session: 1, event: UiEvent::TextReceived { id: a() } }
+}
+
+/// Lo que dice un avance de algo que llega: número, bytes y si falló.
+fn incoming(event: UiEvent) -> Option<(u32, u64, bool)> {
+    match event {
+        UiEvent::FileProgress { transfer, sent, failed, incoming: true, .. } => {
+            Some((transfer, sent, failed))
+        }
+        _ => None,
+    }
+}
+
+/// Recibir no es manejar, y con la sesión bloqueada la carpeta de la persona sigue ahí.
+#[test]
+fn un_archivo_del_celular_llega_sin_preguntar_y_se_cuenta_una_vez() {
+    let mut bench = Bench::new();
+    bench.ui(UiRequest::SetSettings(Settings { allow_control: false, ..Settings::default() }));
+    bench.give(Input::Desktop { user_session: true, locked: true });
+    bench.connect(a(), None);
+    bench.out.clear();
+    let offer = BulkMsg::Offer { id: FIRST, name: "../foto.jpg".into(), size: 9 };
+    bench.bulk(a(), offer.clone());
+    let out = bench.take();
+    assert!(out.iter().any(|o| matches!(o, Output::Receive(peer, msg) if (*peer, msg) == (a(), &offer))));
+    assert!(out.iter().any(|o| matches!(o, Output::StayAwake(true))), "a la mitad no se puede dormir");
+
+    bench.arrives(FileEvent::Offered { peer: a(), id: FIRST, name: "foto.jpg".into(), size: 9 });
+    let saves = bench.pick(|output| match output {
+        Output::SaveFile { peer, id, name, size } => Some((peer, id, name, size)),
+        _ => None,
+    });
+    assert_eq!(saves, [(a(), FIRST, "foto.jpg".to_owned(), 9)]);
+    bench.give(Input::Landed { peer: a(), id: FIRST, place: Ok(place()) });
+    // Lo que contesta quien los escribe sale tal cual.
+    bench.give(Input::Arriving(Effect::Send(a(), BulkMsg::Accept { id: FIRST })));
+    bench.arrives(FileEvent::Progress { peer: a(), id: FIRST, received: 4, size: 9 });
+    bench.arrives(FileEvent::Ended { peer: a(), id: FIRST, ok: true });
+    let out = bench.take();
+    let accepted = BulkMsg::Accept { id: FIRST };
+    assert!(out.iter().any(|o| matches!(o, Output::Core(Command::Bulk { msg, .. }) if *msg == accepted)));
+    bench.out = out;
+    assert_eq!(bench.incoming(), [(1, 0, false), (1, 4, false), (1, 9, false)]);
+
+    bench.pass(Duration::from_secs(5));
+    let out = bench.take();
+    assert!(out.iter().any(|o| matches!(o, Output::StayAwake(false))));
+    bench.out = out;
+    assert_eq!(bench.arrived(), [files(1)]);
+}
+
+/// La app se cerró del todo, o el PC lo tiene otra cuenta: quien lo recibió se entera al volver.
+#[test]
+fn el_aviso_de_que_llego_algo_espera_a_quien_lo_recibio() {
+    let mut bench = Bench::new();
+    bench.desk(false);
+    bench.connect(a(), None);
+    bench.give(Input::UiGone(UI));
+    bench.receives(a(), FIRST);
+    bench.bulk(a(), BulkMsg::Text { id: FIRST + 1, text: "hola".into() });
+    assert!(bench.arrived().is_empty(), "no hay ninguna ventana");
+    bench.ui(UiRequest::Subscribe);
+    assert_eq!(bench.arrived(), [files(1), text()]);
+
+    // La ventana que hay es de otra cuenta.
+    bench.receives(a(), FIRST + 2);
+    assert_eq!(bench.arrived(), [files(1)]);
+    bench.give(Input::Untold(files(1).into()));
+    assert!(bench.arrived().is_empty(), "no se insiste sin parar");
+    bench.desk(true);
+    assert_eq!(bench.arrived(), [files(1)], "puede ser que vuelva, aunque sea bloqueada");
+    bench.give(Input::Untold(files(1).into()));
+    // Lo que llegue mientras tanto se cuenta junto.
+    bench.receives(a(), FIRST + 3);
+    assert_eq!(bench.arrived(), [files(2)]);
+    bench.give(Input::Untold(files(2).into()));
+    // Cambiar de cuenta puede tardar menos de lo que se tarda en mirar si está bloqueado, pero el agente es otro.
+    bench.ready_in(2);
+    assert_eq!(bench.arrived(), [files(2)]);
+    bench.give(Input::Untold(files(2).into()));
+    bench.ui(UiRequest::Forget { id: a() });
+    bench.give(Input::Untold(files(1).into()));
+    bench.desk(false);
+    assert!(bench.arrived().is_empty(), "ya no es de este PC, tampoco lo que venía de vuelta");
+}
+
+/// «Ya está copiado» tiene que seguir siendo verdad cuando se lea.
+#[test]
+fn el_aviso_de_un_texto_no_espera_si_se_copia_otra_cosa() {
+    let mut bench = Bench::new();
+    bench.desk(false);
+    bench.connect(a(), None);
+    let copies: [fn(&mut Bench); 2] = [
+        |bench| bench.agent(FromAgent::Clipboard("copiado en el PC".into())),
+        |bench| bench.says(a(), CtlMsg::Clipboard { text: "copiado en el celular".into() }),
+    ];
+    for copy in copies {
+        bench.bulk(a(), BulkMsg::Text { id: FIRST, text: "hola".into() });
+        assert_eq!(bench.arrived(), [text()]);
+        bench.give(Input::Untold(text().into()));
+        copy(&mut bench);
+        bench.ui(UiRequest::Subscribe);
+        assert!(bench.arrived().is_empty());
+    }
+}
+
+#[test]
+fn las_ventanas_cancelan_igual_lo_que_sale_y_lo_que_llega() {
+    let mut bench = Bench::new();
+    bench.connect(a(), None);
+    bench.ui(UiRequest::SendFile { id: a(), path: "x".into() });
+    bench.receiving(a(), FIRST);
+    bench.out.clear();
+    bench.ui(UiRequest::CancelFile { transfer: 2 });
+    let out = bench.take();
+    assert!(out.iter().any(|o| matches!(o, Output::DropFile { peer, id: FIRST } if *peer == a())));
+    assert!(bench.hub.transfers.sending(a()), "el otro sigue");
+    bench.ui(UiRequest::CancelFile { transfer: 1 });
+    assert!(bench.take().iter().any(|o| matches!(o, Output::CloseFile { transfer: 1 })));
+}
+
+#[test]
+fn solo_se_recibe_de_un_celular_y_con_sus_numeros() {
+    let mut helper = saved();
+    helper.peers[1].kind = DeviceKind::Watcher;
+    let mut bench = Bench::bare(helper);
+    bench.ready();
+    bench.give(Input::Desktop { user_session: true, locked: false });
+    let gifts = |id| {
+        [
+            BulkMsg::Offer { id, name: "a".into(), size: 1 },
+            BulkMsg::OfferApp { id, version: "9.0.0".into(), size: 1 },
+            BulkMsg::Text { id, text: "a".into() },
+        ]
+    };
+    for (peer, id) in [(b(), FIRST), (a(), 1), (id(7), FIRST)] {
+        bench.connect(peer, None);
+        bench.out.clear();
+        for gift in gifts(id) {
+            let app = matches!(gift, BulkMsg::OfferApp { .. });
+            bench.bulk(peer, gift);
+            let out = bench.take();
+            assert!(!out.iter().any(|o| matches!(o, Output::Agent(ToAgent::Clipboard(_)))));
+            // Una app la rechaza quien recibe los archivos, que nunca la pidió.
+            let left = out.iter().any(|o| matches!(o, Output::Receive(..)));
+            assert_eq!(left, app && id == FIRST);
+            let no = BulkMsg::Refuse { id };
+            let refused =
+                out.iter().any(|o| matches!(o, Output::Core(Command::Bulk { msg, .. }) if *msg == no));
+            assert!(refused || left);
+        }
+        assert!(!bench.hub.arrivals.any());
+    }
+}
+
+/// Es un envío a propósito: no depende de que se comparta el portapapeles.
+#[test]
+fn un_texto_del_celular_queda_en_el_portapapeles() {
+    let mut bench = Bench::new();
+    bench.ui(UiRequest::SetSettings(Settings { share_clipboard: false, ..Settings::default() }));
+    bench.connect(a(), None);
+    let send = |bench: &mut Bench, text: &str| {
+        bench.out.clear();
+        bench.bulk(a(), BulkMsg::Text { id: FIRST, text: text.into() });
+        let out = bench.take();
+        let copied = out.iter().any(|o| matches!(o, Output::Agent(ToAgent::Clipboard(sent)) if sent == text));
+        let told =
+            out.iter().any(|o| matches!(o, Output::Arrived { arrived, .. } if *arrived == self::text()));
+        assert_eq!(copied, told);
+        bench.out = out;
+        let answer = bench.answers().remove(0);
+        assert_eq!(copied, answer == BulkMsg::Accept { id: FIRST });
+        answer
+    };
+    let no = |why| BulkMsg::Declined { id: FIRST, why };
+    assert_eq!(send(&mut bench, "hola"), no(Declined::NobodyThere));
+    bench.give(Input::Desktop { user_session: true, locked: true });
+    let longest = "ñ".repeat(MAX_SHARED_TEXT / 2);
+    for text in ["hola", &longest] {
+        assert_eq!(send(&mut bench, text), BulkMsg::Accept { id: FIRST });
+    }
+    assert_eq!(send(&mut bench, ""), BulkMsg::Refuse { id: FIRST });
+    assert_eq!(send(&mut bench, &(longest + "a")), BulkMsg::Refuse { id: FIRST });
+    // Se perdería sin que nadie lo supiera.
+    bench.falls();
+    assert_eq!(send(&mut bench, "hola"), no(Declined::CannotWrite));
+}
+
+/// Quien llamó fue el PC, así que cuelga él: pero no con algo a medias, ni entre una foto y la siguiente.
+#[test]
+fn no_se_cuelga_a_un_celular_que_esta_enviando_algo() {
+    let mut bench = Bench::new();
+    open(&mut bench, a());
+    bench.connect(a(), None);
+    bench.receiving(a(), FIRST);
+    bench.out.clear();
+    bench.ui(UiRequest::ClosePhone { id: a() });
+    assert!(!bench.hangs_up());
+    bench.arrives(FileEvent::Ended { peer: a(), id: FIRST, ok: true });
+    bench.pass(Duration::from_secs(1));
+    bench.receiving(a(), FIRST + 1);
+    bench.pass(Duration::from_secs(60));
+    bench.arrives(FileEvent::Ended { peer: a(), id: FIRST + 1, ok: true });
+    assert!(!bench.hangs_up());
+    bench.pass(Duration::from_secs(5));
+    assert!(bench.hangs_up());
+
+    // Echar a quien usa el PC tampoco corta lo que envía. Después, se cuelga.
+    let mut bench = Bench::viewing(b());
+    bench.receiving(b(), FIRST);
+    bench.out.clear();
+    bench.ui(UiRequest::EndSession { id: b() });
+    assert!(!bench.hub.shows(b()) && !bench.hangs_up());
+    bench.arrives(FileEvent::Ended { peer: b(), id: FIRST, ok: false });
+    bench.pass(Duration::from_secs(5));
+    assert!(bench.hangs_up());
+
+    // A quien vino por su cuenta no lo despide el PC.
+    let mut bench = Bench::new();
+    bench.connect(a(), None);
+    bench.receiving(a(), FIRST);
+    bench.arrives(FileEvent::Ended { peer: a(), id: FIRST, ok: true });
+    bench.pass(Duration::from_secs(5));
+    assert!(!bench.hangs_up());
+}
+
+#[test]
+fn si_el_celular_se_va_no_queda_nada_llegando() {
+    let mut bench = Bench::new();
+    bench.connect(a(), None);
+    bench.receiving(a(), FIRST);
+    bench.out.clear();
+    bench.core(Event::Disconnected { peer: a(), reason: DisconnectReason::Lost });
+    assert!(bench.take().iter().any(|o| matches!(o, Output::DropFiles(peer) if *peer == a())));
+    bench.arrives(FileEvent::Ended { peer: a(), id: FIRST, ok: false });
+    bench.pass(Duration::from_secs(5));
+    assert_eq!(bench.incoming(), [(1, 0, true)]);
+    assert!(!bench.hub.arrivals.any());
+
+    // Olvidarlo a mitad de un envío tampoco deja nada en la ventana.
+    bench.connect(a(), None);
+    bench.receiving(a(), FIRST + 1);
+    bench.out.clear();
+    bench.ui(UiRequest::Forget { id: a() });
+    assert_eq!(bench.incoming(), [(2, 0, true)]);
 }
 
 // ---------------------------------------------------------------- Energía
@@ -1966,7 +2501,9 @@ fn unirse_solo_se_le_cuenta_a_la_ventana_que_tiene_la_pantalla() {
 /// Con la cámara del celular lleva a descargar la app, y la app lo sigue entendiendo. Por el cable no lo lee ninguna cámara.
 #[test]
 fn el_codigo_a_la_vista_es_un_enlace_a_la_pagina_de_descarga() {
-    for (cable, seen) in [(false, "https://descargas.ejemplo.app/#SLIPCAST1:A%20B%25"), (true, "SLIPCAST1:A B%")] {
+    for (cable, seen) in
+        [(false, "https://descargas.ejemplo.app/#SLIPCAST1:A%20B%25"), (true, "SLIPCAST1:A B%")]
+    {
         let mut bench = joining(cable);
         bench.hub.setup.page = Some("https://descargas.ejemplo.app".into());
         bench.core(code("SLIPCAST1:A B%", None));
@@ -2003,7 +2540,12 @@ fn nadie_se_une_sin_el_si_de_windows() {
     let out = proves(&mut bench, 7);
     // El nombre lo escribe el otro equipo, y se cita en la pregunta: va limpio, y en los dos sitios igual.
     let confirm = UiEvent::PairingConfirm { name: "moto g(60)".into() };
-    let phone = Newcomer { name: "moto g(60)".into(), kind: DeviceKind::Phone, by_cable: false };
+    let phone = Newcomer {
+        name: "moto g(60)".into(),
+        kind: DeviceKind::Phone,
+        by_cable: false,
+        language: Language::Es,
+    };
     let [Output::Ui(UI, told), Output::AskWindows { token: 7, newcomer }] = &out[..] else { panic!() };
     assert_eq!((told, newcomer), (&confirm, &phone));
     // La ventana no puede contestar por la persona: lo que pida no aprueba nada.
@@ -2344,7 +2886,7 @@ fn rows(bench: &mut Bench) -> Vec<(String, String)> {
     bench.out.clear();
     bench.ui(UiRequest::Diagnostics);
     match bench.told_ui().pop() {
-        Some(UiEvent::Diagnostics(Diagnostics { lines })) => lines,
+        Some(UiEvent::Diagnostics(Diagnostics { lines, .. })) => lines,
         other => panic!("{other:?}"),
     }
 }
@@ -2440,10 +2982,10 @@ fn el_diagnostico_dice_como_esta_la_conexion_y_el_encendido() {
     assert_eq!(row(&mut bench, "Equipo").as_deref(), Some("PRIME B450M-A II"));
     assert_eq!(row(&mut bench, "Tarjeta de red").as_deref(), Some("Realtek PCIe GbE, por cable"));
     assert_eq!(row(&mut bench, "Se enciende estando apagado").as_deref(), Some("no se sabe"));
-    assert_eq!(row(&mut bench, "Se duerme solo").as_deref(), Some("a los 15 minutos sin usarlo"));
+    assert_eq!(row(&mut bench, "Se duerme solo").as_deref(), Some("tras 15 minutos sin usarlo"));
     assert_eq!(row(&mut bench, "Tiene batería").as_deref(), Some("no"));
     bench.give(wake(Some(300), true, true));
-    let modern = "a los 5 minutos sin usarlo, con suspensión moderna";
+    let modern = "tras 5 minutos sin usarlo, con suspensión moderna";
     assert_eq!(row(&mut bench, "Se duerme solo").as_deref(), Some(modern));
     assert_eq!(row(&mut bench, "Tiene batería").as_deref(), Some("sí"));
     bench.give(wake(None, true, true));
@@ -2510,9 +3052,8 @@ fn probar_el_video_contesta_ya_y_al_terminar() {
     let out = bench.take();
     assert_eq!((launched(&out), shown(&out)), (0, vec![(UI, running()), (2, running())]));
 
-    let done = vec![("Prueba de video".to_owned(), "60 cuadros por segundo".to_owned())];
-    bench.give(Input::VideoTested(done.clone()));
-    let result = || vec!["60 cuadros por segundo".to_owned()];
+    bench.give(Input::VideoTested(vec![Note::Unable(both("no llegó a empezar", "it didn't start"))]));
+    let result = || vec!["no llegó a empezar".to_owned()];
     assert_eq!(shown(&bench.take()), [(UI, result()), (2, result())]);
     assert_eq!(row(&mut bench, "Prueba de video"), result().pop(), "se queda a la vista");
     bench.ui(UiRequest::TestVideo);
@@ -2528,7 +3069,7 @@ fn el_informe_sabe_que_nombres_tiene_que_quitar() {
     let mut bench = Bench::bare(before);
     bench.ui(UiRequest::Report { window: "lo de la ventana".into() });
     let asked = bench.pick(|output| match output {
-        Output::Report { ui, lines, names, window } => Some((ui, lines, names, window)),
+        Output::Report { ui, lines, names, window, .. } => Some((ui, lines, names, window)),
         _ => None,
     });
     let [(UI, lines, names, window)] = &asked[..] else { panic!("{asked:?}") };
@@ -2651,7 +3192,7 @@ fn no_se_cambia_de_version_mientras_se_ve_un_celular() {
 fn no_se_cambia_de_version_mientras_se_envia_un_archivo() {
     let begin = |bench: &mut Bench| bench.ui(UiRequest::SendFile { id: b(), path: "x".into() });
     let end = |bench: &mut Bench| {
-        bench.give(Input::File { transfer: 1, news: News::Failed("no existe".into()) });
+        bench.give(Input::File { transfer: 1, news: News::failed(&std::io::ErrorKind::NotFound.into()) });
     };
     waits(Some("Celular 2"), begin, end);
 }
@@ -2828,7 +3369,7 @@ fn la_version_recien_puesta_cuenta_como_esta() {
     bench.ready();
     assert!(told(&mut bench).unwrap().agent);
     // Y Diagnóstico dice que está a prueba.
-    assert!(bench.hub.diagnostics().iter().any(|(name, _)| name == "Versión a prueba"));
+    assert!(bench.hub.diagnostics(Language::Es).iter().any(|(name, _)| name == "Versión a prueba"));
 }
 
 /// El celular vio que este PC lleva una mayor.
@@ -2885,7 +3426,8 @@ fn cualquier_orden_de_avisos_se_aguanta() {
         let request = ViewRequest { max_fps: random(256) as u8, max_width: random(4000) as u16, ..view() };
         let reasons = [DisconnectReason::Lost, DisconnectReason::Remote, DisconnectReason::Local];
         let problem = [PairingError::Declined, PairingError::NoAnswer][random(2) as usize];
-        let input = match random(57) {
+        let gift = PHONE_TRANSFER | number;
+        let input = match random(67) {
             0 => {
                 let want = SessionWant { view_pc: random(2) == 0, view_phone: random(2) == 0 };
                 Input::Core(Event::Connecting { peer, want, view: Some(request), asked: random(2) == 0 })
@@ -2982,6 +3524,41 @@ fn cualquier_orden_de_avisos_se_aguanta() {
             53 => Input::NotAdmin(number),
             54 => Input::Ui(number, UiRequest::PhoneSound { id: peer, enabled: random(2) == 0 }),
             55 => Input::Core(Event::Ctl { peer, msg: CtlMsg::PhoneSound(PhoneSound::On) }),
+            56 => {
+                let size = [0, 9, u64::MAX][random(3) as usize];
+                Input::Core(Event::Bulk { peer, msg: BulkMsg::Offer { id: gift, name: "x".into(), size } })
+            }
+            57 => Input::Core(Event::Bulk {
+                peer,
+                msg: match random(5) {
+                    0 => BulkMsg::Chunk { id: gift, offset: random(9), data: vec![1] },
+                    1 => BulkMsg::Done { id: gift },
+                    2 => BulkMsg::Cancel { id: gift },
+                    3 => BulkMsg::Text { id: gift, text: "x".into() },
+                    _ => BulkMsg::Offer { id: number, name: "x".into(), size: 9 },
+                },
+            }),
+            58 | 59 => Input::Arriving(Effect::Event(FileEvent::Offered {
+                peer,
+                id: gift,
+                name: "x".into(),
+                size: random(3) * 9,
+            })),
+            60 | 61 => {
+                let session = random(3) as u32;
+                let place = Place { session, ..place() };
+                let tried = (session > 0).then_some(session);
+                Input::Landed { peer, id: gift, place: if random(3) > 0 { Ok(place) } else { Err(tried) } }
+            }
+            62 => Input::Arriving(Effect::Event(FileEvent::Progress {
+                peer,
+                id: gift,
+                received: random(9),
+                size: 9,
+            })),
+            63 => Input::Arriving(Effect::Event(FileEvent::Ended { peer, id: gift, ok: random(2) == 0 })),
+            64 => Input::Ui(number, UiRequest::CancelFile { transfer: random(40) as u32 }),
+            65 => Input::Untold(Box::new(if random(2) == 0 { files(number) } else { text() })),
             _ => Input::PhoneVideoDropped(number),
         };
         bench.give(input);
@@ -3174,3 +3751,6 @@ fn la_ventana_sabe_que_version_hay_que_actualizar() {
 
 #[path = "hub_day_tests.rs"]
 mod day;
+
+#[path = "hub_language_tests.rs"]
+mod language;

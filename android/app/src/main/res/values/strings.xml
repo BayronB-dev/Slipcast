@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    El inglés va aquí, sin idioma en el nombre de la carpeta: es lo que lee quien no usa el español. El español está en
+    values-es. Los dos dicen lo mismo, y lo vigila TextsTest.
+-->
 <resources>
-    <string name="app_name">Slipcast</string>
-    <string name="accesibilidad_resumen">Permite manejar este celular desde tu PC</string>
-    <string name="accesibilidad_descripcion">Slipcast usa este permiso para tocar la pantalla cuando lo manejas desde un PC al que se lo hayas permitido. No lee lo que muestran tus aplicaciones.</string>
-    <string name="teclado_nombre">Teclado del PC</string>
+    <string name="app_name" translatable="false">Slipcast</string>
+    <string name="accesibilidad_resumen">Lets you control this phone from your PC</string>
+    <string name="accesibilidad_descripcion">Slipcast uses this permission to tap the screen when you control the phone from a PC you\'ve allowed. It doesn\'t read what your apps show.</string>
+    <!-- El PC lo cita con este mismo nombre. -->
+    <string name="teclado_nombre">PC keyboard</string>
 </resources>

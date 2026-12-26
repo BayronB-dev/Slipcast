@@ -30,6 +30,7 @@ use adb::{Adb, Listed};
 use app::component;
 use handset::{clean, AppState, Ask, Handset};
 use mirror_proto::pairing::PairInvite;
+use mirror_proto::{say, Language};
 use parking_lot::Mutex;
 use permissions::Grants;
 use serde::Serialize;
@@ -57,7 +58,6 @@ const LATE_PAIRING: Duration = Duration::from_secs(4);
 const DECISION: Duration = Duration::from_secs(70);
 /// Cada cuánto se mira si la app ya contestó, mientras se escucha a este PC.
 const GLANCE: Duration = Duration::from_millis(20);
-const ACCEPT_IN_WINDOWS: &str = "Acepta el aviso que Windows muestra en este PC.";
 
 /// Acceso al cable con un adb propio, que no usa ni detiene el de otros programas.
 ///
@@ -164,10 +164,16 @@ impl Cable {
 
         tell(Step::Install, None);
         let look = match order.role {
-            Role::Phone => "Mira el celular: puede estar pidiendo permiso para instalar la app.",
-            Role::Helper => "Mira el televisor: puede estar pidiendo permiso para instalar la app.",
+            Role::Phone => (
+                "Mira el celular: puede estar pidiendo permiso para instalar la app.",
+                "Look at the phone: it may be asking for permission to install the app.",
+            ),
+            Role::Helper => (
+                "Mira el televisor: puede estar pidiendo permiso para instalar la app.",
+                "Look at the TV: it may be asking for permission to install the app.",
+            ),
         };
-        install::install(&phone, order, &about, || tell(Step::Install, Some(look)))?;
+        install::install(&phone, order, &about, || tell(Step::Install, Some(said(look))))?;
         // En un televisor no se abre a diario.
         if order.role == Role::Phone {
             install::compile(&phone)?;
@@ -175,7 +181,10 @@ impl Cable {
 
         // En las demás marcas ya arranca con el celular. Aquí se le da aparte, y eso se dice antes de hacerlo.
         let own = order.role == Role::Phone && about.brand.is_xiaomi();
-        let note = "Slipcast también recibe permiso para arrancar con el celular y seguir en marcha.";
+        let note = said((
+            "Slipcast también recibe permiso para arrancar con el celular y seguir en marcha.",
+            "Slipcast also gets permission to start with the phone and keep running.",
+        ));
         tell(Step::Grant, own.then_some(note));
         let grants = permissions::grant_all(&phone, &about, order.role)?;
         phone.shell(&["am", "start", "-n", &component("MainActivity")])?;
@@ -186,6 +195,7 @@ impl Cable {
             permissions::lift_restriction(&phone)?;
             started = wait_for_app(&phone, &grants, order.role)?;
         }
+        permissions::allow_alerts(&phone, &started)?;
 
         tell(Step::Pair, None);
         let joined = pair(&phone, &started, order.role, &mut door, &mut |hint| tell(Step::Pair, hint))?;
@@ -199,9 +209,17 @@ impl Cable {
         // Si el celular negó los permisos, el del sonido se arregla con los demás.
         let refused = checks.iter().any(|check| check.refused);
         let soundless = permissions::soundless(&grants).filter(|_| !refused);
-        let limit = state.limit().or(soundless);
+        let limit = state.limit().or(soundless).map(said);
         Ok(Report { phone: about, app_version: clean(&state.version, 32), checks, limit })
     }
+}
+
+/// Lo mismo en español y en inglés, en ese orden.
+pub(crate) type Both = (&'static str, &'static str);
+
+/// Lo que se le dice a la persona, en el idioma de este proceso.
+pub(crate) fn said((es, en): Both) -> &'static str {
+    Language::current().pick(es, en)
 }
 
 /// Espera a que la app conteste y tenga en marcha lo que se le concedió.
@@ -245,7 +263,7 @@ pub enum News {
     /// El celular demostró quién es: falta que la persona acepte en Windows.
     Asking,
     Joined,
-    /// Ya no se unirá, y por qué.
+    /// Ya no se unirá, y por qué: pasa tal cual al informe.
     Refused(String),
 }
 
@@ -264,7 +282,11 @@ impl Listening<'_> {
             return thread::sleep(limit);
         }
         let Some(news) = self.door.news(limit) else { return };
-        (self.tell)((news == News::Asking).then_some(ACCEPT_IN_WINDOWS));
+        let accept = said((
+            "Acepta el aviso que Windows muestra en este PC.",
+            "Accept the message that Windows shows on this PC.",
+        ));
+        (self.tell)((news == News::Asking).then_some(accept));
         (self.last, self.since) = (Some(news), Instant::now());
     }
 }
@@ -300,22 +322,19 @@ fn pair(
         return Ok(Ok(phone.ask(Ask::State)?.unwrap_or_else(|| done.clone())));
     }
 
+    let language = Language::current();
     // Que la app diga que no puede ser solo que se cansó: ella espera unos segundos, y la persona puede tardar
     // un minuto en aceptar en Windows. Lo que cuente este PC manda.
     if side.last.is_none() {
         side.listen(PAUSE);
     }
-    let named = |text: &str| match role {
-        Role::Phone => text.to_owned(),
-        Role::Helper => text.replace("celular", "televisor"),
-    };
     // Si ya tenía este PC, verlo en su lista no demuestra nada, salvo que él mismo lo dé por unido.
     let undecided = invite.is_some() && answer.is_some() && !paired(before);
     let mut end = Instant::now() + LATE_PAIRING;
     loop {
         phone.cancel.check()?;
         match &side.last {
-            Some(News::Refused(why)) => return Ok(Err(named(why))),
+            Some(News::Refused(why)) => return Ok(Err(why.clone())),
             // Mientras ella decide no hay nada que preguntarle al celular.
             Some(News::Asking) if side.since.elapsed() < DECISION => end = Instant::now() + LATE_PAIRING,
             last => {
@@ -333,24 +352,73 @@ fn pair(
         side.listen(PAUSE);
     }
     if side.last == Some(News::Joined) {
-        return Ok(Err(named("Este PC aceptó al celular, pero él no llegó a guardarlo. Repite.")));
+        let device = role.device(language);
+        return Ok(Err(say!(
+            language,
+            "Este PC aceptó al {device}, pero él no llegó a guardarlo. Repite.",
+            "This PC accepted the {device}, but the {device} didn't save it. Try again."
+        )));
     }
-    let Some(answer) = answer else {
-        return Ok(Err(match role {
-            Role::Phone => CableError::AppSilent.to_string(),
-            Role::Helper => CableError::AppSilent.on_television(),
-        }));
+    let Some(answer) = answer else { return Ok(Err(CableError::AppSilent.told(language, role))) };
+    Ok(Err(not_joined(&answer, language, role)))
+}
+
+/// Por qué la app no pudo unirse, con lo que hay que hacer. Lo dice este PC, en el idioma de su ventana, por el
+/// nombre que ella le da: la frase que manda al lado va en el del celular.
+fn not_joined(answer: &AppState, language: Language, role: Role) -> String {
+    let device = role.device(language);
+    let network = match role {
+        Role::Phone => language.pick(
+            "Conecta el celular por Wi-Fi a la misma red que este PC y repite.",
+            "Connect the phone over Wi-Fi to the same network as this PC and try again.",
+        ),
+        Role::Helper => language.pick(
+            "Comprueba que el televisor siga en la misma red que este PC y repite.",
+            "Check that the TV is still on the same network as this PC, and try again.",
+        ),
     };
-    let why = clean(answer.error.as_deref().unwrap_or_default(), 200);
-    let mut text = vec!["No se pudo unir.", &why];
-    if !why.contains("misma red") {
-        text.push(match role {
-            Role::Phone => "Conecta el celular por Wi-Fi a la misma red que este PC y repite.",
-            Role::Helper => "Comprueba que el televisor siga en la misma red que este PC y repite.",
-        });
-    }
-    text.retain(|part| !part.is_empty());
-    Ok(Err(text.join(" ")))
+    let why = match answer.code.as_deref() {
+        Some("no_answer") => say!(
+            language,
+            "El {device} no encontró a este PC. {network}",
+            "The {device} couldn't find this PC. {network}"
+        ),
+        Some("slow") => say!(
+            language,
+            "El {device} tardó demasiado en responder. {network}",
+            "The {device} took too long to respond. {network}"
+        ),
+        Some("bad_invite") => say!(
+            language,
+            "El {device} no entendió el código de este PC. Repite.",
+            "The {device} didn't understand this PC's code. Try again."
+        ),
+        Some("failed") => CableError::AppSilent.told(language, role),
+        Some("expired") => say!(language, "El código venció. Repite.", "The code expired. Try again."),
+        Some("accept") => say!(
+            language,
+            "Falta aceptar el aviso de Windows en este PC. Repite y acéptalo.",
+            "The message from Windows on this PC wasn't accepted. Try again and accept it."
+        ),
+        Some("declined") => say!(
+            language,
+            "No se aceptó en este PC. Repite y acéptalo.",
+            "It wasn't accepted on this PC. Try again and accept it."
+        ),
+        Some("outdated") => say!(
+            language,
+            "Este PC tiene una versión anterior de Slipcast. Actualízala y repite.",
+            "This PC has an earlier version of Slipcast. Update it and try again."
+        ),
+        // Un motivo que este PC no conoce: lo que más veces lo arregla.
+        Some(_) => network.into(),
+        // Las 0.4 no le ponen nombre: solo mandan una frase, siempre en español.
+        None => match &answer.error {
+            Some(error) if language == Language::Es => clean(error, 200),
+            _ => network.into(),
+        },
+    };
+    say!(language, "No se pudo unir. {why}", "Couldn't pair. {why}")
 }
 
 /// Qué preparar y cómo.
@@ -374,6 +442,16 @@ pub enum Role {
     /// Se queda en casa y enciende este PC cuando se lo piden desde fuera. No necesita más permisos
     /// que los de seguir en marcha.
     Helper,
+}
+
+impl Role {
+    /// Cómo se le llama en una frase.
+    pub(crate) fn device(self, language: Language) -> &'static str {
+        match self {
+            Self::Phone => language.pick("celular", "phone"),
+            Self::Helper => language.pick("televisor", "TV"),
+        }
+    }
 }
 
 /// Aviso de que hay que terminar cuanto antes.
@@ -561,7 +639,7 @@ impl Report {
     /// dice cada uno de los que tengan [`Check::refused`]. Vacío si su marca no los tiene.
     pub fn blocked(&self) -> &'static [String] {
         if self.checks.iter().any(|check| check.refused) {
-            self.phone.brand.grant()
+            self.phone.brand.grant(Language::current())
         } else {
             &[]
         }
@@ -591,59 +669,101 @@ impl Help {
 impl Detection {
     /// Qué pasa y qué hacer. `None` si hay uno solo y está listo.
     pub fn help(&self) -> Option<Help> {
+        self.told(Language::current())
+    }
+
+    fn told(&self, language: Language) -> Option<Help> {
         match self {
-            Self::None(why) => Some(why.help()),
-            Self::One(phone) => phone.help().map(Help::from),
-            Self::Several(_) => {
-                Some("Hay más de un celular conectado. Deja solo el que quieras preparar.".into())
-            }
+            Self::None(why) => Some(why.told(language)),
+            Self::One(phone) => phone.told(language).map(Help::from),
+            Self::Several(_) => Some(Help::from(language.pick(
+                "Hay más de un celular conectado. Deja solo el que quieras preparar.",
+                "More than one phone is connected. Leave only the one you want to set up.",
+            ))),
         }
     }
 }
 
 impl Connected {
     pub fn help(&self) -> Option<&'static str> {
+        self.told(Language::current())
+    }
+
+    pub(crate) fn told(&self, language: Language) -> Option<&'static str> {
         match self {
             Self::Ready(_) => None,
-            Self::Unauthorized { .. } => Some(
+            Self::Unauthorized { .. } => Some(language.pick(
                 "El celular espera tu permiso. Desbloquéalo, marca «Permitir siempre desde esta computadora» y toca \
                  «Permitir». Si no aparece el aviso, desconecta el cable y vuelve a conectarlo.",
-            ),
-            Self::Offline { .. } => Some(
+                "The phone is waiting for your permission. Unlock it, check “Always allow from this computer”, and \
+                 tap “Allow”. If the message doesn't appear, disconnect the cable and connect it again.",
+            )),
+            Self::Offline { .. } => Some(language.pick(
                 "El celular está conectado, pero no responde. Desbloquéalo y vuelve a conectar el cable. Si sigue \
                  igual, reinícialo.",
-            ),
+                "The phone is connected, but it isn't responding. Unlock it and connect the cable again. If nothing \
+                 changes, restart it.",
+            )),
         }
     }
 }
 
 impl Absent {
     pub fn help(self) -> Help {
+        self.told(Language::current())
+    }
+
+    fn told(self, language: Language) -> Help {
         match self {
             Self::NoData => Help {
-                text: "Necesitas un cable USB y la depuración por USB activada en el celular. Si ya lo está, basta con el primer paso:",
-                steps: &brand::FIRST,
+                text: language.pick(
+                    "Necesitas un cable USB y la depuración por USB activada en el celular. Si ya lo está, basta con \
+                     el primer paso:",
+                    "You need a USB cable and USB debugging turned on in the phone. If it's already on, the first \
+                     step is enough:",
+                ),
+                steps: brand::first(language),
             },
             Self::DebuggingOff(brand) => Help::guided(
-                brand.debugging(),
-                "El celular está conectado, pero falta activar la depuración. Haz esto en él; si algo no aparece, \
-                 búscalo con la lupa de Ajustes:",
-                "El celular está conectado, pero falta activar la depuración. En el celular, abre Ajustes (o \
-                 Configuración) > Acerca del teléfono y toca siete veces «Número de compilación». Después, en \
-                 Sistema > Opciones para desarrolladores, activa «Depuración por USB».",
+                brand.debugging(language),
+                language.pick(
+                    "El celular está conectado, pero falta activar la depuración. Haz esto en él; si algo no \
+                     aparece, búscalo con la lupa de Ajustes:",
+                    "The phone is connected, but debugging is still off. Do this on it; if you can't find something, \
+                     use the search in Settings:",
+                ),
+                language.pick(
+                    "El celular está conectado, pero falta activar la depuración. En el celular, abre Ajustes (o \
+                     Configuración) > Acerca del teléfono y toca siete veces «Número de compilación». Después, en \
+                     Sistema > Opciones para desarrolladores, activa «Depuración por USB».",
+                    "The phone is connected, but debugging is still off. On the phone, open Settings > About phone \
+                     and tap “Build number” seven times. Then, in System > Developer options, turn on “USB \
+                     debugging”.",
+                ),
             ),
             Self::NoDriver(brand) => Help::guided(
-                brand.driver(),
-                "Windows no tiene el controlador de este celular. Espera un minuto por si lo está instalando; si no \
-                 cambia nada, haz esto:",
-                "Windows no tiene el controlador de este celular. Espera un minuto por si lo está instalando; si no \
-                 cambia nada, instala el controlador USB del fabricante y vuelve a conectar el cable.",
+                brand.driver(language),
+                language.pick(
+                    "Windows no tiene el controlador de este celular. Espera un minuto por si lo está instalando; si \
+                     no cambia nada, haz esto:",
+                    "Windows doesn't have the driver for this phone. Wait a minute in case it's being installed; if \
+                     nothing changes, do this:",
+                ),
+                language.pick(
+                    "Windows no tiene el controlador de este celular. Espera un minuto por si lo está instalando; si \
+                     no cambia nada, instala el controlador USB del fabricante y vuelve a conectar el cable.",
+                    "Windows doesn't have the driver for this phone. Wait a minute in case it's being installed; if \
+                     nothing changes, install the manufacturer's USB driver and connect the cable again.",
+                ),
             ),
-            Self::Busy => {
-                "El celular está conectado, pero lo está usando otro programa de este PC, como Android Studio o \
-                 scrcpy. Ciérralo; si no basta, finaliza «adb.exe» en el Administrador de tareas."
-            }
-            .into(),
+            Self::Busy => language
+                .pick(
+                    "El celular está conectado, pero lo está usando otro programa de este PC, como Android Studio o \
+                     scrcpy. Ciérralo; si no basta, finaliza «adb.exe» en el Administrador de tareas.",
+                    "The phone is connected, but another program on this PC is using it, such as Android Studio or \
+                     scrcpy. Close it; if that isn't enough, end “adb.exe” in Task Manager.",
+                )
+                .into(),
         }
     }
 }
@@ -727,7 +847,7 @@ mod tests {
         assert!(help.text.contains("cable USB") && help.text.contains("depuración por USB"));
         assert_eq!(help.steps.len(), 3, "sin botones caben tres");
         assert!(help.steps[0].starts_with("Conecta el celular") && help.steps[0].contains("otro cable"));
-        assert_eq!(help.steps[1..], *Brand::default().debugging());
+        assert_eq!(help.steps[1..], *Brand::default().debugging(Language::Es));
     }
 
     #[test]
@@ -735,15 +855,99 @@ mod tests {
         let samsung = Brand::named("samsung").unwrap();
         let help = Absent::DebuggingOff(samsung).help();
         assert_eq!(help.text, "El celular está conectado, pero falta activar la depuración. Haz esto en él; si algo no aparece, búscalo con la lupa de Ajustes:");
-        assert_eq!(help.steps, samsung.debugging());
+        assert_eq!(help.steps, samsung.debugging(Language::Es));
         let help = CableError::InstallBlocked(samsung).help().unwrap();
         assert_eq!(
             (help.text, help.steps),
-            ("El celular bloqueó la instalación. Haz esto:", samsung.install())
+            ("El celular bloqueó la instalación. Haz esto:", samsung.install(Language::Es))
         );
         assert_eq!(Absent::DebuggingOff(Brand::default()).help().steps.len(), 2);
         // Sin controlador propio que recomendar, lo de siempre.
         assert!(Absent::NoDriver(Brand::default()).help().steps.is_empty());
+    }
+
+    /// La app manda también su frase, pero va en el idioma del celular, que puede ser otro.
+    #[test]
+    fn por_que_no_se_unio_se_cuenta_en_el_idioma_de_este_pc() {
+        let told = |code: &str, language, role| {
+            let error = Some("Una frase del celular.".to_owned());
+            not_joined(&AppState { code: Some(code.into()), error, ..AppState::default() }, language, role)
+        };
+        let codes =
+            ["no_answer", "slow", "bad_invite", "failed", "expired", "accept", "declined", "outdated"];
+        for code in codes {
+            for role in [Role::Phone, Role::Helper] {
+                let [spanish, english] = Language::ALL.map(|language| told(code, language, role));
+                assert!(spanish.starts_with("No se pudo unir. ") && english.starts_with("Couldn't pair. "));
+                for text in [&spanish, &english] {
+                    assert!(text.ends_with('.') && !text.contains("Una frase"), "{code}: {text}");
+                }
+                if role == Role::Helper {
+                    assert!(
+                        !spanish.contains("celular") && !english.contains("phone"),
+                        "{spanish} / {english}"
+                    );
+                }
+            }
+        }
+        // Son los que usa la app.
+        let app = include_str!("../../../android/app/src/main/java/dev/mirror/app/service/CableReceiver.kt");
+        for code in codes {
+            assert!(app.contains(&format!("\"{code}\"")), "la app no manda «{code}»");
+        }
+        // Lo de la red solo se dice cuando puede ser eso.
+        for code in codes {
+            let network = told(code, Language::Es, Role::Phone).contains("misma red");
+            assert_eq!(network, ["no_answer", "slow"].contains(&code), "{code}");
+        }
+    }
+
+    /// Las 0.4 solo mandan una frase, siempre en español: ahí se puede enseñar, y a quien lee inglés no.
+    #[test]
+    fn con_una_app_anterior_no_se_mezclan_dos_idiomas() {
+        let told = |error: Option<&str>, code: Option<&str>, language| {
+            let answer =
+                AppState { error: error.map(Into::into), code: code.map(Into::into), ..AppState::default() };
+            not_joined(&answer, language, Role::Phone)
+        };
+        let old = Some("El código venció. Vuelve a intentarlo.");
+        let advice =
+            "Couldn't pair. Connect the phone over Wi-Fi to the same network as this PC and try again.";
+        assert_eq!(told(old, None, Language::Es), "No se pudo unir. El código venció. Vuelve a intentarlo.");
+        assert_eq!(told(old, None, Language::En), advice);
+        assert!(told(None, None, Language::Es).contains("misma red"));
+        // Una posterior, con un nombre que esta no conoce: su frase puede ir en cualquiera de los dos.
+        let newer = told(Some("Something new."), Some("un_motivo_de_mañana"), Language::Es);
+        assert!(!newer.contains("Something") && newer.contains("misma red"), "{newer}");
+    }
+
+    #[test]
+    fn la_ayuda_va_entera_en_cada_idioma() {
+        let serial = || "ZY22".to_owned();
+        let phone = |name| Brand::named(name).unwrap();
+        let mut every = vec![
+            Detection::Several(Vec::new()),
+            Detection::One(Connected::Unauthorized { serial: serial() }),
+            Detection::One(Connected::Offline { serial: serial() }),
+            Detection::None(Absent::NoData),
+            Detection::None(Absent::Busy),
+        ];
+        for brand in [phone("motorola"), phone("samsung"), Brand::default()] {
+            every.extend([Absent::DebuggingOff(brand), Absent::NoDriver(brand)].map(Detection::None));
+        }
+        for found in every {
+            let [spanish, english] = Language::ALL.map(|language| found.told(language).unwrap());
+            assert_ne!(spanish.text, english.text);
+            assert_eq!(spanish.steps.len(), english.steps.len(), "{found:?}");
+            for help in [spanish, english] {
+                let end = if help.steps.is_empty() { '.' } else { ':' };
+                assert!(help.text.ends_with(end) && !help.text.contains("  "), "{}", help.text);
+            }
+            let whole = [english.text].into_iter().chain(english.steps.iter().map(String::as_str));
+            for text in whole {
+                assert!(!text.contains(['á', 'é', 'í', 'ó', 'ú', 'ñ', '«']), "{text}");
+            }
+        }
     }
 
     #[test]

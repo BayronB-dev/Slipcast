@@ -2,6 +2,7 @@ import type {
   AppEvent, AppRequest, CableStatus, CableStep, DeviceId, DeviceView, FileProgress, PairingProblem, PowerAction, ServiceStatus,
   StepState, UiState, UpdateState, Viewing,
 } from "./contract";
+import { say } from "./language.svelte";
 
 /** Todo lo que sabe la ventana. */
 export interface Model {
@@ -24,6 +25,8 @@ export interface Model {
   files: FileProgress[];
   power: { action: PowerAction; endsAt: number; firmware: boolean } | null;
   diagnostics: [string, string][] | null;
+  /** La prueba de video está en marcha: lo cuenta el servicio con el diagnóstico. */
+  testing: boolean;
   /** El informe acaba de quedar guardado. */
   saved: boolean;
   error: string | null;
@@ -55,10 +58,11 @@ export const initialModel: Model = {
   files: [],
   power: null,
   diagnostics: null,
+  testing: false,
   saved: false,
   error: null,
   cable: null,
-  update: { step: "unknown", version: null, news: [], checked_at_ms: null, problem: null, told: false, later: false },
+  update: { step: "unknown", version: null, news: [], checked_at_ms: null, problem: null, told: false, later: false, news_en: [] },
   stopped: false,
 };
 
@@ -71,7 +75,7 @@ export function reduce(model: Model, event: AppEvent, now: number): Model {
         state: event.state ?? model.state,
         standard: !!event.standard,
         // Lo pedido a un servicio que se fue ya no llegará.
-        ...(event.service === "ready" ? {} : { invite: null, joining: null, power: null, diagnostics: null, files: model.files.filter(isOver) }),
+        ...(event.service === "ready" ? {} : { invite: null, joining: null, power: null, diagnostics: null, testing: false, files: model.files.filter(isOver) }),
       };
     case "invite":
       return {
@@ -89,7 +93,8 @@ export function reduce(model: Model, event: AppEvent, now: number): Model {
       return { ...model, invite: null, joining: null, paired: event.paired, problem: event.reason ?? null };
     case "plugged":
       return { ...model, plugged: event.phone };
-    // Es una orden para la ventana, no algo que saber.
+    // Son órdenes para la ventana, no algo que saber.
+    case "language":
     case "show_pairing":
       return model;
     case "viewing": {
@@ -110,10 +115,12 @@ export function reduce(model: Model, event: AppEvent, now: number): Model {
       return { ...model, update, stopped };
     }
     case "report_saved":
-      return { ...model, saved: event.ok, error: event.ok ? model.error : "No se pudo guardar. Elige otra carpeta." };
+      return { ...model, saved: event.ok, error: event.ok ? model.error : say("No se pudo guardar. Elige otra carpeta.", "Couldn't save it. Choose another folder.") };
     case "file": {
-      const { t: _, ...file } = event;
-      return { ...model, files: [...model.files.filter((f) => f.transfer !== file.transfer), file] };
+      const { t: _, ...file } = event, at = model.files.findIndex((f) => f.transfer === file.transfer);
+      // Mientras avanza se queda en su sitio: con dos a la vez, si no, se turnarían varias veces por segundo.
+      const files = at < 0 || isOver(file) ? [...model.files.filter((f) => f.transfer !== file.transfer), file] : model.files.with(at, file);
+      return { ...model, files };
     }
     case "power": {
       const { countdown } = event;
@@ -123,7 +130,7 @@ export function reduce(model: Model, event: AppEvent, now: number): Model {
       };
     }
     case "diagnostics":
-      return { ...model, diagnostics: event.lines };
+      return { ...model, diagnostics: event.lines, testing: event.testing };
     case "error":
       return { ...model, error: event.text };
     case "cable": {
@@ -173,9 +180,9 @@ function isUnderWay({ step }: UpdateState): boolean {
   return typeof step === "object" || step === "installing";
 }
 
-/** La prueba de video está en marcha: así lo cuenta el servicio en Diagnóstico, hasta que llega el resultado. */
-export function isTesting({ diagnostics }: Model): boolean {
-  return !!diagnostics?.some(([name, value]) => name === "Prueba de video" && value === "en marcha");
+/** Hasta que llega el resultado. */
+export function isTesting({ testing }: Model): boolean {
+  return testing;
 }
 
 /** Hay que contar que este PC se duerme solo: hay un celular que ya no podrá entrar, y todavía no se ha dicho. */
@@ -186,6 +193,11 @@ export function sleepsAlone(state: UiState): boolean {
 
 export function isOver(file: FileProgress): boolean {
   return file.failed || file.sent >= file.size;
+}
+
+/** De cuál se cuenta algo, que solo hay sitio para uno: el que esté en camino, y el mismo hasta que termine. Sin ninguno, el último que terminó. */
+export function pickFile(files: FileProgress[]): FileProgress | undefined {
+  return files.find((f) => !isOver(f)) ?? files.at(-1);
 }
 
 /** Los que se pueden ver y manejar: el ayudante de encendido no tiene pantalla que mostrar. */

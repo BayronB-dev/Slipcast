@@ -4,11 +4,15 @@ import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.view.Surface
 import dev.mirror.app.GraphOwner
+import dev.mirror.app.Language
+import dev.mirror.app.core.Alerts
 import dev.mirror.app.core.AppGraph
 import dev.mirror.app.core.AppSettings
 import dev.mirror.app.core.Closures
@@ -17,6 +21,7 @@ import dev.mirror.app.core.CoreCommand
 import dev.mirror.app.core.CoreEvent
 import dev.mirror.app.core.CursorListener
 import dev.mirror.app.core.DeviceKind
+import dev.mirror.app.core.FileSender
 import dev.mirror.app.core.Glance
 import dev.mirror.app.core.HelperRole
 import dev.mirror.app.core.Installer
@@ -35,11 +40,13 @@ import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
@@ -85,6 +92,15 @@ class ServiceCore : MirrorCore {
         files[id] = file
     }
 
+    /** Lo que se está enviando al PC, por su número. */
+    val shared = LinkedHashMap<Long, Shared>()
+
+    class Shared(val name: String, val size: Long, val file: ParcelFileDescriptor)
+
+    override fun sendFile(peer: String, id: Long, name: String, size: Long, file: ParcelFileDescriptor) {
+        shared[id] = Shared(name, size, file)
+    }
+
     override var remoteInputListener: RemoteInputListener? = null
     override var captureRefreshListener: (() -> Unit)? = null
     override var cursorListener: CursorListener? = null
@@ -107,6 +123,7 @@ class ServiceParts : AppGraph {
     override val peers = MutableStateFlow(listOf(Peer("pc", DeviceKind.PC, "PC de la sala", macs = listOf(listOf(1, 2, 3, 4, 5, 6)))))
     override var helper: HelperRole? = null
     override var closures: Closures? = null
+    override var alerts: Alerts? = null
     override val allowed = MutableStateFlow(setOf("pc"))
     override val quick = FakeQuick()
 
@@ -119,6 +136,16 @@ class ServiceParts : AppGraph {
         val folder = Files.createTempDirectory("mirror-prueba").toFile()
         val notes = Stored(File(folder, "notas.json"), Notes.serializer(), Notes(), scope, Dispatchers.Unconfined)
         Updater(core, pc, "0.4.0", notes, FakeInstaller, File(folder, "nueva"), { _, _, to -> to.writeText("la app") }, scope, Dispatchers.Unconfined)
+    }
+
+    /** El de verdad, que oye lo que diga la prueba. */
+    override val sender: FileSender by lazy {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val folder = Files.createTempDirectory("mirror-prueba").toFile()
+        val notes = Stored(File(folder, "notas.json"), Notes.serializer(), Notes(), scope, Dispatchers.Unconfined)
+        FileSender(core, notes, scope, Dispatchers.Unconfined, Dispatchers.Unconfined, first = 0).also { sender ->
+            scope.launch { core.events.collect(sender::on) }
+        }
     }
     override fun updateSettings(change: (AppSettings) -> AppSettings) = settings.update(change)
     override fun allow(peer: String, yes: Boolean) = allowed.update { if (yes) it + peer else it - peer }
@@ -146,6 +173,32 @@ class FakeQuick : QuickAccess {
 
 class ServiceApp : Application(), GraphOwner {
     override val graph = ServiceParts()
+
+    /** Como la de verdad. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        Language.review(this)
+    }
+
+    /** Lo que Slipcast puede leer de otra app por su cuenta, sin ninguna hoja delante. */
+    val lent: MutableSet<Uri> = ConcurrentHashMap.newKeySet()
+
+    /** La otra app deja que quien recibe un archivo se lo conceda a alguien más. */
+    var lends = true
+
+    override fun grantUriPermission(toPackage: String?, uri: Uri, modeFlags: Int) {
+        check(toPackage == packageName && modeFlags == Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (!lends) throw SecurityException("esa app no lo admite")
+        lent += uri
+    }
+
+    /** Sin decir a quién se le quita, se le quitaría a todas las apps que lo tengan. */
+    override fun revokeUriPermission(uri: Uri?, modeFlags: Int) = throw AssertionError("hay que decir a quién")
+
+    override fun revokeUriPermission(targetPackage: String?, uri: Uri, modeFlags: Int) {
+        check(targetPackage == packageName && modeFlags == Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        lent -= uri
+    }
 }
 
 /** La pantalla virtual de Robolectric no declara modos y la comparación de Android falla. */

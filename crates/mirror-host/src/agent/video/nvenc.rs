@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 use mini_nvcodec::guids::*;
 use mini_nvcodec::nvenc_sys::*;
 use mini_nvcodec::{try_init_nvenc, NvencApi, NvencApiVersion, NvencStatusCode};
+use mirror_proto::language::{both, Both};
 use mirror_proto::session::{Codec, Quality};
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -72,7 +73,10 @@ impl Encoder {
         init.encodeConfig = &mut *settings;
         let api = session.api;
         check("InitializeEncoder", unsafe { (api.nvEncInitializeEncoder)(session.handle, &mut init) })
-            .with_context(|| format!("{:?} de {}x{}", config.codec, config.width, config.height))?;
+            .with_context(|| {
+                let EncoderConfig { codec, width, height, .. } = config;
+                both(format!("{codec:?} de {width}x{height}"), format!("{codec:?} at {width}x{height}"))
+            })?;
 
         // Desde aquí, si algo falla `drop` libera lo que ya se haya creado.
         let mut encoder = Self {
@@ -136,7 +140,7 @@ impl Encoder {
         };
         check("UnlockBitstream", unsafe { (api.nvEncUnlockBitstream)(handle, self.output) })?;
         if data.is_empty() {
-            bail!("NVENC devolvió un cuadro vacío");
+            bail!(both("NVENC devolvió un cuadro vacío", "NVENC returned an empty frame"));
         }
         Ok(Encoded {
             data,
@@ -189,8 +193,8 @@ impl VideoEncoder for Encoder {
         Ok(true)
     }
 
-    fn describe(&self) -> String {
-        "NVENC".into()
+    fn describe(&self) -> Both {
+        both("NVENC", "NVENC")
     }
 }
 
@@ -286,7 +290,10 @@ struct Session {
 
 impl Session {
     fn open(device: &ID3D11Device) -> Result<Self> {
-        let api = try_init_nvenc().context("NVENC no está disponible: revisa el controlador de NVIDIA")?;
+        let api = try_init_nvenc().context(both(
+            "NVENC no está disponible: revisa el controlador de NVIDIA",
+            "NVENC isn't available: check the NVIDIA driver",
+        ))?;
         let version = api.created_with;
         let mut open: NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS = zeroed();
         open.version = version.open_encode_session_ex_params_ver();
@@ -331,7 +338,10 @@ fn check(call: &str, status: NVENCSTATUS) -> Result<()> {
         // Las GeForce limitan las sesiones simultáneas de todo el equipo. Al llegar
         // al tope, el controlador 621 contesta lo primero y otros lo segundo.
         Err(code @ (NvencStatusCode::IncompatibleClientKey | NvencStatusCode::OutOfMemory)) => {
-            bail!("NVENC: {call}: {code:?} (¿demasiadas sesiones de video en otros programas?)")
+            bail!(both(
+                format!("NVENC: {call}: {code:?} (¿demasiadas sesiones de video en otros programas?)"),
+                format!("NVENC: {call}: {code:?} (too many video sessions in other programs?)"),
+            ))
         }
         Err(code) => bail!("NVENC: {call}: {code:?}"),
     }
@@ -376,7 +386,9 @@ impl References {
 
 #[cfg(test)]
 mod tests {
+    use super::super::explain;
     use super::*;
+    use mirror_proto::Language;
 
     #[test]
     fn un_cuadro_perdido_no_vuelve_a_ser_referencia() {
@@ -404,8 +416,9 @@ mod tests {
     #[test]
     fn el_limite_de_sesiones_se_explica() {
         for status in [NVENCSTATUS::ERR_INCOMPATIBLE_CLIENT_KEY, NVENCSTATUS::ERR_OUT_OF_MEMORY] {
-            let error = check("OpenEncodeSession", status).unwrap_err().to_string();
-            assert!(error.contains("demasiadas sesiones"), "{error}");
+            let error = explain(&check("OpenEncodeSession", status).unwrap_err());
+            assert!(error.text(Language::Es).contains("demasiadas sesiones"), "{error}");
+            assert!(error.text(Language::En).contains("too many video sessions"), "{error:+}");
         }
     }
 }

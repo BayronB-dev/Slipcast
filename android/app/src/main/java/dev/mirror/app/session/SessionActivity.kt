@@ -19,13 +19,13 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager.LayoutParams
 import android.widget.FrameLayout
-import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import dev.mirror.app.R
+import dev.mirror.app.SpokenActivity
 import dev.mirror.app.core.AppGraph
 import dev.mirror.app.core.AppSettings
 import dev.mirror.app.core.CoreCommand
@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Ver y manejar el PC. */
-open class SessionActivity : ComponentActivity(), SessionActions {
+open class SessionActivity : SpokenActivity(), SessionActions {
     companion object {
         /** Identificador del PC que se quiere ver. */
         const val EXTRA_PEER = "peer"
@@ -98,11 +98,11 @@ open class SessionActivity : ComponentActivity(), SessionActions {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val peer = intent.getStringExtra(EXTRA_PEER) ?: return finish()
-        link = SessionLink(core, peer, { graph.isWatching(peer) }, { graph.updater?.source?.value == peer }, ::request)
+        link = SessionLink(core, peer, { graph.isWatching(peer) }, { graph.isCarrying(peer) }, ::request)
         screen = SessionView(this, core) { peer }
         val name = graph.peers.value.find { it.id == peer }?.name.orEmpty()
         ui = SessionUi(link.state, graph.settings, screen.input.modifiers, name, savedTab())
-        screen.contentDescription = getString(R.string.sesion_pantalla)
+        nameScreen()
         screen.onToggleKeyboard = ::toggleKeyboard
         screen.keyboard.onPaste = ::pasteFromPhone
         setUpWindow()
@@ -154,6 +154,16 @@ open class SessionActivity : ComponentActivity(), SessionActions {
             delay(AWAY_MS)
             sayGoodbye()
         }
+    }
+
+    /** El idioma puede cambiar con la sesión abierta, y no es motivo para empezarla otra vez: los demás textos se leen al dibujar. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::screen.isInitialized) nameScreen()
+    }
+
+    private fun nameScreen() {
+        screen.contentDescription = getString(R.string.sesion_pantalla)
     }
 
     override fun onDestroy() {
@@ -286,6 +296,7 @@ open class SessionActivity : ComponentActivity(), SessionActions {
     }
 
     private fun show(state: SessionState) {
+        if (state.ending == Ending.CLOSED) return leave()
         screen.active = state.live
         watchingSince = if (state.phase == Phase.LIVE) watchingSince ?: SystemClock.uptimeMillis() else null
         screen.picture = state.phase == Phase.LIVE || state.phase == Phase.INTERRUPTED && state.picture

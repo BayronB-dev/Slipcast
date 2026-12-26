@@ -1,8 +1,8 @@
 //! Un celular simulado: hace lo mismo que la app, sin salir del PC. Se une a un PC por
 //! cualquiera de las tres vías, conecta, mira su pantalla, la decodifica para comprobar que
 //! llega íntegra y mide. También atiende al PC cuando este quiere ver la suya o mandarle un
-//! archivo, y puede hacerlo todo a través de una red mala. O se queda en casa como ayudante y
-//! atiende las peticiones de encender el PC.
+//! archivo, le envía archivos y texto, y puede hacerlo todo a través de una red mala. O se queda en
+//! casa como ayudante y atiende las peticiones de encender el PC.
 //!
 //! ```no_run
 //! # fn main() -> anyhow::Result<()> {
@@ -19,6 +19,7 @@ mod files;
 pub mod middle;
 mod screen;
 pub mod script;
+mod sending;
 mod sound;
 
 use anyhow::{bail, ensure, Context, Result};
@@ -32,15 +33,17 @@ use mirror_core::*;
 use mirror_proto::ipc::PathKind;
 use mirror_proto::pairing::PairInvite;
 use mirror_proto::session::*;
-use mirror_proto::signal::{FarewellReason, SessionWant, SignalBody};
+use mirror_proto::signal::{Alert, FarewellReason, HostState, SessionWant, SignalBody};
 use mirror_proto::{DeviceId, DeviceKind, PHONE_PORT};
 use screen::Screen;
 use script::{Action, Step};
+use sending::Sharing;
 use serde::{Deserialize, Serialize};
 use sound::Tone;
 use std::fs::File;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Más de lo que tarda el núcleo en rendirse por su cuenta.
@@ -61,12 +64,13 @@ struct Memory {
 }
 
 pub struct Phone {
-    endpoint: Endpoint,
+    endpoint: Arc<Endpoint>,
     events: Receiver<Event>,
     memory: Memory,
     file: Option<PathBuf>,
     middle: Option<Middle>,
     files: Files,
+    sharing: Sharing,
 }
 
 /// Qué hacer en una sesión.
@@ -237,8 +241,10 @@ impl Phone {
             loopback_only,
         };
         let (sender, events) = unbounded();
-        let endpoint = Endpoint::start(config, move |event| drop(sender.send(event)))?;
-        Ok(Self { endpoint, events, memory, file, middle: None, files: Files::default() })
+        let sharing = Sharing::new()?;
+        let endpoint = Arc::new(Endpoint::start(config, sharing.router(sender))?);
+        sharing.link(&endpoint);
+        Ok(Self { endpoint, events, memory, file, middle: None, files: Files::default(), sharing })
     }
 
     /// Desde ahora acepta los archivos que le mande un PC y los guarda ahí. Antes los rechaza.
@@ -416,6 +422,42 @@ impl Phone {
         Ok(done)
     }
 
+    /// Lo que cuenta de sí ese PC, sin conectar.
+    pub fn state_of(&mut self, pc: DeviceId) -> Result<HostState> {
+        self.endpoint.send(Command::Probe { peer: pc });
+        let limit = Instant::now() + PATIENCE;
+        while let Some(event) = self.next_event(limit)? {
+            match event {
+                Event::Presence { peer, state: Some(state), .. } if peer == pc => return Ok(state),
+                event => self.note(event)?,
+            }
+        }
+        bail!("el PC no dice cómo está");
+    }
+
+    /// Enseña en ese PC una notificación de este celular, sin conectar. Falso si el PC no la recibió.
+    pub fn alert(&mut self, pc: DeviceId, alert: Alert) -> Result<bool> {
+        let key = alert.key;
+        self.tell_alert(pc, key, SignalBody::Alert(alert.fitting()))
+    }
+
+    /// Esa notificación ya no está en el celular.
+    pub fn alert_gone(&mut self, pc: DeviceId, key: u64) -> Result<bool> {
+        self.tell_alert(pc, key, SignalBody::AlertGone { key })
+    }
+
+    fn tell_alert(&mut self, pc: DeviceId, wanted: u64, body: SignalBody) -> Result<bool> {
+        self.endpoint.send(Command::Signal { peer: pc, body });
+        let limit = Instant::now() + PATIENCE;
+        while let Some(event) = self.next_event(limit)? {
+            match event {
+                Event::Alerted { peer, key, ok } if (peer, key) == (pc, wanted) => return Ok(ok),
+                event => self.note(event)?,
+            }
+        }
+        bail!("no se supo qué fue de la notificación");
+    }
+
     /// Lo siguiente que cuente el núcleo, o nada si se acaba el tiempo.
     fn next_event(&self, limit: Instant) -> Result<Option<Event>> {
         match self.events.recv_deadline(limit) {
@@ -552,7 +594,7 @@ impl Phone {
         let mut report = Report { pc_name: known.name.clone(), ..Report::default() };
         let save =
             plan.save.as_ref().map(File::create).transpose().context("no se puede guardar el video")?;
-        let decoder = DecoderThread::spawn(self.endpoint.clone(), pc, save);
+        let decoder = DecoderThread::spawn(Endpoint::clone(&self.endpoint), pc, save);
         while let Ok(event) = self.events.try_recv() {
             self.note(event)?;
         }

@@ -11,6 +11,7 @@
 pub mod cloud;
 pub mod ids;
 pub mod ipc;
+pub mod language;
 pub mod pairing;
 pub mod report;
 pub mod session;
@@ -18,6 +19,7 @@ pub mod signal;
 pub mod video;
 
 pub use ids::{DeviceId, DeviceKind};
+pub use language::Language;
 
 /// Versión del protocolo entre equipos. La 2 añadió `SessionOffer::asked`.
 pub const PROTOCOL_VERSION: u8 = 2;

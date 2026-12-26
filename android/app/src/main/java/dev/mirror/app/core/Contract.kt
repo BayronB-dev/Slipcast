@@ -105,6 +105,19 @@ sealed interface CoreCommand {
     @Serializable @SerialName("farewell")
     data class Farewell(val reason: FarewellReason) : CoreCommand
 
+    /**
+     * Enseñar en el PC una notificación de este celular. Funciona sin sesión abierta. Con la misma [key] sustituye a la
+     * anterior. Contesta [CoreEvent.AlertEnded].
+     */
+    @Serializable @SerialName("alert")
+    data class Alert(
+        val peer: String, val key: String, @SerialName("package") val pkg: String, val app: String, val title: String, val text: String,
+    ) : CoreCommand
+
+    /** Esa ya no está en el celular. Contesta lo mismo. */
+    @Serializable @SerialName("alert_gone")
+    data class AlertGone(val peer: String, val key: String) : CoreCommand
+
     // Con sesión abierta
 
     @Serializable @SerialName("start_view")
@@ -152,7 +165,18 @@ sealed interface CoreCommand {
     /** Si el sonido de este celular le llega al PC que lo ve. Contesta a [CoreEvent.SetAudio] y avisa de cada cambio. */
     @Serializable @SerialName("phone_sound")
     data class SetPhoneSound(val peer: String, val state: PhoneSound) : CoreCommand
+
+    /** Texto para el portapapeles de ese PC, hasta [MAX_SHARED_TEXT]. Lo demás, igual que en [MirrorCore.sendFile]. */
+    @Serializable @SerialName("send_text")
+    data class SendText(val peer: String, val id: Long, val text: String) : CoreCommand
+
+    /** Ya no se quiere enviar ese archivo o ese texto. */
+    @Serializable @SerialName("cancel_send")
+    data class CancelSend(val id: Long) : CoreCommand
 }
+
+/** En bytes, lo más largo que admite [CoreCommand.SendText]. Lo que pase de ahí va como archivo. */
+internal const val MAX_SHARED_TEXT = 48 * 1024
 
 // --- Del núcleo a la app ---
 
@@ -237,6 +261,10 @@ sealed interface CoreEvent {
     @Serializable @SerialName("wake_result")
     data class WakeResult(val peer: String, val sent: Boolean) : CoreEvent
 
+    /** El PC recibió la notificación, o su retirada; o, sin [ok], no contestó. */
+    @Serializable @SerialName("alert_ended")
+    data class AlertEnded(val peer: String, val key: String, val ok: Boolean) : CoreEvent
+
     // Con sesión abierta
 
     @Serializable @SerialName("stream_info")
@@ -313,6 +341,17 @@ sealed interface CoreEvent {
     /** El punto de encuentro dice que ese PC olvidó a este celular. No borra nada: solo lo cuenta. */
     @Serializable @SerialName("forgotten")
     data class Forgotten(val peer: String) : CoreEvent
+
+    /**
+     * Lo que ese PC confirmó de un archivo que le envía este celular. El primero, con cero, dice que ya le toca; si se
+     * corta la conexión, vuelve a empezar.
+     */
+    @Serializable @SerialName("send_progress")
+    data class SendProgress(val peer: String, val id: Long, val sent: Long, val size: Long) : CoreEvent
+
+    /** Cada envío termina una sola vez. */
+    @Serializable @SerialName("send_ended")
+    data class SendEnded(val peer: String, val id: Long, val how: SendEnd) : CoreEvent
 }
 
 /** Entrada remota. Las coordenadas van de 0 a 65535 sobre la imagen transmitida. */
@@ -486,6 +525,31 @@ enum class PhoneSound {
 
     /** La app que suena no deja tomar su sonido: mientras tanto se oye aquí. */
     @SerialName("withheld") WITHHELD,
+}
+
+/** Cómo terminó algo que se enviaba a un PC. */
+@Serializable
+enum class SendEnd {
+    @SerialName("sent") SENT,
+    /** Se canceló en este celular. */
+    @SerialName("cancelled") CANCELLED,
+    /** Lo detuvo el PC. */
+    @SerialName("stopped") STOPPED,
+    /** El PC no sabe recibir: lleva una versión anterior a la 0.5.0. */
+    @SerialName("refused") REFUSED,
+    @SerialName("no_space") NO_SPACE,
+    /** Nadie ha iniciado sesión en Windows: no hay carpeta donde dejarlo. */
+    @SerialName("nobody_there") NOBODY_THERE,
+    /** Windows no dejó escribir en la carpeta. */
+    @SerialName("cannot_write") CANNOT_WRITE,
+    /** Demasiados a la vez. */
+    @SerialName("too_many") TOO_MANY,
+    /** El PC dejó de contestar, aunque la conexión sigue. */
+    @SerialName("silent") SILENT,
+    /** El archivo ya no se puede leer, o cambió mientras se enviaba. */
+    @SerialName("unreadable") UNREADABLE,
+    /** No hay conexión. */
+    @SerialName("gone") GONE,
 }
 
 /** Por qué un PC no puede mostrar su pantalla. */

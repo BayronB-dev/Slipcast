@@ -19,6 +19,7 @@ use jni::sys::{jboolean, jint, jlong, jvalue};
 use jni::vm::{AttachConfig, JavaVM};
 use jni::{jni_sig, jni_str, native_method, Env, NativeMethod};
 use mirror_core::identity::Identity;
+use mirror_core::sending::Outgoing;
 use mirror_core::IdentitySeed;
 use mirror_proto::session::Codec;
 use mirror_proto::{report, DeviceId};
@@ -72,6 +73,7 @@ pub const METHODS: &[NativeMethod] = &[
     native!(Quiet, sound(handle: jlong, samples: "java.nio.ByteBuffer", frames: jint)),
     native!(Quiet, stop_sound(handle: jlong)),
     native!(Quiet, accept_file(handle: jlong, peer: JString, id: jlong, fd: jint)),
+    native!(Quiet, send_file(handle: jlong, peer: JString, id: jlong, name: JString, size: jlong, fd: jint)),
     native!(Quiet, clean(report: JString, names: JString) -> JString),
 ];
 
@@ -375,6 +377,24 @@ fn accept_file<'local>(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn send_file<'local>(
+    env: &mut Env<'local>,
+    _: This<'local>,
+    handle: jlong,
+    peer: JString<'local>,
+    id: jlong,
+    name: JString<'local>,
+    size: jlong,
+    fd: jint,
+) -> Result<()> {
+    // Antes que nada: pase lo que pase después, hay que cerrarlo.
+    let source = device::source_from(fd)?;
+    let file = Outgoing { name: name.try_to_string(env)?, size: u64::try_from(size)?, source };
+    host(handle)?.send_file(peer_from(env, &peer)?, u32::try_from(id)?, file);
+    Ok(())
+}
+
 /// La misma limpieza que usa el PC. Si falla no devuelve nada: un informe sin limpiar no debe salir.
 fn clean<'local>(
     env: &mut Env<'local>,
@@ -594,7 +614,7 @@ mod tests {
             .collect();
         ours.sort();
         assert_eq!(ours, declared("external fun "));
-        assert_eq!(ours.len(), 22);
+        assert_eq!(ours.len(), 23);
     }
 
     #[test]

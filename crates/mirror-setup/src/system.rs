@@ -2,6 +2,7 @@
 
 use crate::names::{Paths, FIREWALL_GROUP};
 use crate::state::{Change, State};
+use mirror_proto::Language;
 use std::any::Any;
 use std::io;
 use std::path::Path;
@@ -74,7 +75,8 @@ pub trait System {
     fn add_firewall_rule(&self, rule: &Rule) -> io::Result<()>;
     fn remove_firewall_rules(&self, which: &dyn Fn(&Rule) -> bool) -> io::Result<()>;
 
-    /// Deja en `at` un acceso directo a la app: [`Paths::shortcut`] o [`Paths::desktop`].
+    /// Deja en `at` un acceso directo a la app: [`Paths::shortcut`] o [`Paths::desktop`]. Si en el registro está quién
+    /// atiende los avisos ([`crate::names::ACTIVATOR`]), lo dice también él; si no, los clics irían a nadie.
     fn put_shortcut(&self, at: &Path) -> io::Result<()>;
     fn remove_shortcut(&self, at: &Path) -> io::Result<()>;
 }
@@ -136,8 +138,10 @@ impl Rule {
 
     /// Es del programa y no de un puerto: si el de siempre está ocupado, Slipcast usa otro.
     pub(crate) fn ours(paths: &Paths) -> Self {
+        let name = Language::of_machine()
+            .pick("Slipcast: conexión de tus dispositivos", "Slipcast: connection for your devices");
         Self {
-            name: "Slipcast: conexión de tus dispositivos".into(),
+            name: name.into(),
             group: FIREWALL_GROUP.into(),
             program: paths.host().display().to_string(),
             inbound: true,

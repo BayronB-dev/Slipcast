@@ -1,6 +1,7 @@
 //! Puntos de conexión enteros unidos por una red simulada, con routers y nube. El tiempo
 //! también es simulado: rendirse a los 30 segundos no cuesta 30 segundos.
 
+mod alerts;
 mod cloud;
 mod friends;
 mod pairing;
@@ -1085,6 +1086,35 @@ fn una_tecla_adelanta_a_lo_que_queda_de_un_cuadro_grande() {
         _ => None,
     });
     assert_eq!(arrivals.collect::<Vec<_>>(), ["tecla", "cuadro"]);
+}
+
+/// Con una subida lenta, lo que cabe en la cola tarda: quien cancela uno pequeño no quiere que llegue igual.
+#[test]
+fn cancelar_un_archivo_quita_de_la_cola_lo_que_faltaba_por_salir() {
+    let mut lab = Lab::connected();
+    let peer = lab.id(PC);
+    let chunk = |id, offset| BulkMsg::Chunk { id, offset, data: vec![7; 64 * 1024] };
+    // Los dos a la vez y en el mismo instante: aún no ha salido nada.
+    let mut queue: Vec<_> = (0..20).flat_map(|n| [1, 2].map(|id| chunk(id, n * 64 * 1024))).collect();
+    queue.extend([BulkMsg::Done { id: 1 }, BulkMsg::Done { id: 2 }]);
+    // Aunque ya no quepa nada más, eso tiene que salir.
+    queue.extend((0..2_000).map(|_| BulkMsg::Progress { id: 9, received: 1 }));
+    queue.push(BulkMsg::Cancel { id: 1 });
+    lab.act(PHONE, |hub, now| {
+        queue.into_iter().for_each(|msg| hub.command(Command::Bulk { peer, msg }, now));
+    });
+    lab.run(5 * SECOND);
+    let (mut bytes, mut ends) = ([0; 3], Vec::new());
+    for (_, event) in &lab.devices[PC].events {
+        match event {
+            Event::Bulk { msg: BulkMsg::Chunk { id, data, .. }, .. } => bytes[*id as usize] += data.len(),
+            Event::Bulk { msg: BulkMsg::Progress { .. }, .. } | Event::Stats { .. } => {}
+            Event::Bulk { msg, .. } => ends.push(msg.clone()),
+            _ => {}
+        }
+    }
+    assert_eq!(bytes, [0, 0, 20 * 64 * 1024], "el otro llega entero");
+    assert_eq!(ends, [BulkMsg::Done { id: 2 }, BulkMsg::Cancel { id: 1 }]);
 }
 
 #[test]

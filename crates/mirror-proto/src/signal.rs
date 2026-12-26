@@ -126,6 +126,64 @@ pub enum SignalBody {
         #[serde(with = "serde_bytes")]
         pass: [u8; 64],
     },
+    /// Una notificación del celular, para enseñarla en el PC. Se confirma con [`Self::IntroduceAck`].
+    Alert(Alert),
+    /// Esa notificación ya no está en el celular. Se confirma igual.
+    AlertGone {
+        key: u64,
+    },
+}
+
+/// Una notificación de otra app del celular. Su contenido es de la persona: no se escribe en ningún registro.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alert {
+    /// La identifica mientras esté a la vista en el celular: si llega otra con la misma, la sustituye.
+    pub key: u64,
+    /// El identificador de la app que la puso, como `com.whatsapp`. Vacío si no cabe.
+    pub package: String,
+    /// Cómo se llama esa app.
+    pub app: String,
+    pub title: String,
+    pub text: String,
+}
+
+impl Alert {
+    /// Con estos límites, en bytes, la más larga cabe en un sobre.
+    pub const MAX_PACKAGE: usize = 100;
+    pub const MAX_APP: usize = 60;
+    pub const MAX_TITLE: usize = 160;
+    pub const MAX_TEXT: usize = 700;
+
+    /// Recortada para que quepa, sin partir ninguna letra.
+    pub fn fitting(mut self) -> Self {
+        if self.package.len() > Self::MAX_PACKAGE {
+            self.package.clear();
+        }
+        shorten(&mut self.app, Self::MAX_APP);
+        shorten(&mut self.title, Self::MAX_TITLE);
+        shorten(&mut self.text, Self::MAX_TEXT);
+        self
+    }
+}
+
+impl std::fmt::Debug for Alert {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Alert").finish_non_exhaustive()
+    }
+}
+
+fn shorten(text: &mut String, most: usize) {
+    const REST: &str = "…";
+    if text.len() <= most {
+        return;
+    }
+    let mut end = most - REST.len();
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text.truncate(text.trim_end().len());
+    text.push_str(REST);
 }
 
 /// Un equipo que el PC presenta a otro, con la clave para que hablen entre ellos aunque él esté
@@ -317,6 +375,44 @@ mod tests {
         assert_eq!(crate::decode::<Signal>(&crate::encode(&introduction)).unwrap(), introduction);
     }
 
+    #[test]
+    fn la_notificacion_mas_larga_cabe_en_un_datagrama() {
+        let long = |c: &str| c.repeat(2_000);
+        let alert = Alert {
+            key: u64::MAX,
+            package: "x".repeat(100),
+            app: long("ñ"),
+            title: long("🙂"),
+            text: long("á "),
+        };
+        let alert = alert.fitting();
+        assert_eq!(alert.package.len(), 100);
+        assert!(alert.app.len() <= 60 && alert.title.len() <= 160 && alert.text.len() <= 700);
+        assert!(alert.app.ends_with("ñ…") && alert.title.ends_with("🙂…") && alert.text.ends_with("á…"));
+        let signal = Signal { ts_ms: u64::MAX, msg_id: u64::MAX, body: SignalBody::Alert(alert.clone()) };
+        let total = ENVELOPE_HEADER_LEN + crate::encode(&signal).len() + 16;
+        assert!(total <= MAX_ENVELOPE_LEN, "{total} bytes");
+        assert_eq!(crate::decode::<Signal>(&crate::encode(&signal)).unwrap(), signal);
+        let short =
+            Alert { key: 1, package: "x".repeat(101), app: "a".into(), title: "b".into(), text: "c".into() };
+        let fitted = short.fitting();
+        assert_eq!((&fitted.package[..], &fitted.app[..], &fitted.text[..]), ("", "a", "c"));
+    }
+
+    #[test]
+    fn lo_que_dice_una_notificacion_no_sale_al_imprimirla() {
+        let secret = |text: &str| text.to_owned();
+        let alert = Alert {
+            key: 77,
+            package: secret("com.x"),
+            app: secret("Banco"),
+            title: secret("Ana"),
+            text: secret("1234"),
+        };
+        let text = format!("{:?}", SignalBody::Alert(alert));
+        assert!(!["77", "com.x", "Banco", "Ana", "1234"].iter().any(|part| text.contains(part)), "{text}");
+    }
+
     /// Los equipos sin actualizar distinguen los mensajes por su posición.
     #[test]
     fn lo_nuevo_va_al_final_y_lo_de_antes_no_se_mueve() {
@@ -330,6 +426,15 @@ mod tests {
         let pass = SignalBody::Pass { cloud_url: Some("https://ejemplo.app".into()), pass: [9; 64] };
         assert_eq!(first(&pass), 18);
         assert_eq!(crate::decode::<SignalBody>(&crate::encode(&pass)).unwrap(), pass);
+        let alert = Alert {
+            key: 1,
+            package: String::new(),
+            app: String::new(),
+            title: String::new(),
+            text: String::new(),
+        };
+        assert_eq!(crate::encode(&SignalBody::Alert(alert)), [19, 1, 0, 0, 0, 0]);
+        assert_eq!(crate::encode(&SignalBody::AlertGone { key: 1 }), [20, 1]);
         assert_eq!(crate::encode(&PowerResult::Failed), [3]);
         assert_eq!(crate::encode(&PowerResult::Cancelled), [4]);
         let signal = Signal { ts_ms: 1_798_000_000_123, msg_id: u64::MAX, body: SignalBody::Unpair };

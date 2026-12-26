@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="idioma_de_los_textos">es</string>
+
+    <string name="idioma">Idioma</string>
+    <string name="idioma_detalle">Automático es el del celular.</string>
+    <string name="idioma_automatico">Automático</string>
+</resources>

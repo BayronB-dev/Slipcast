@@ -14,7 +14,9 @@ use super::screens::{INTEL, NVIDIA};
 use anyhow::{anyhow, bail, Context, Result};
 use crossbeam_channel::{unbounded, Receiver, RecvTimeoutError, Sender};
 use mirror_proto::ipc::RateMode;
+use mirror_proto::language::{both, Both};
 use mirror_proto::session::Codec;
+use mirror_proto::Language;
 use parking_lot::Mutex;
 use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
@@ -54,7 +56,7 @@ pub struct Platform {
     /// Cuadros seguidos que casi no ocuparon.
     calm: u32,
     name: String,
-    refused: Vec<&'static str>,
+    refused: Vec<Both>,
 }
 
 enum Input {
@@ -90,17 +92,20 @@ impl Platform {
         let owner = Owner(find(config.codec, gpu.place.luid)?);
         let name = text(&owner.0, &MFT_FRIENDLY_NAME_Attribute).unwrap_or_default();
         unsafe {
-            let transform: IMFTransform = owner.0.ActivateObject().context("el codificador no se activa")?;
+            let transform: IMFTransform = owner
+                .0
+                .ActivateObject()
+                .context(both("el codificador no se activa", "the encoder won't start"))?;
             transform.GetAttributes()?.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
             // Sus hilos usan el mismo dispositivo que este.
             let _ = gpu.context.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
             let (mut token, mut manager) = (0, None);
             MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
-            let manager = manager.context("sin gestor de dispositivo")?;
+            let manager = manager.context(both("sin gestor de dispositivo", "no device manager"))?;
             manager.ResetDevice(&gpu.device, token)?;
-            transform
-                .ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager.as_raw() as usize)
-                .context("el codificador no acepta la tarjeta")?;
+            transform.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager.as_raw() as usize).context(
+                both("el codificador no acepta la tarjeta", "the encoder doesn't accept the graphics card"),
+            )?;
             let (tell, events) = unbounded();
             let (context, texture) = (gpu.context.clone(), input.clone());
             let source = Input::Card { _owner: owner, events, needs: 0, context, texture };
@@ -121,7 +126,7 @@ impl Platform {
     ) -> Result<Self> {
         start_up()?;
         let transform = unsafe { CoCreateInstance(&WINDOWS_H264, None, CLSCTX_INPROC_SERVER) }
-            .context("Windows no trae su codificador")?;
+            .context(both("Windows no trae su codificador", "Windows doesn't have its own encoder"))?;
         let source = Input::Memory(Reader::new(gpu, input)?);
         Self::start(gpu, transform, source, config, rate, "H264 Encoder MFT".into())?.begin()
     }
@@ -135,7 +140,9 @@ impl Platform {
         rate: RateMode,
         name: String,
     ) -> Result<Self> {
-        let api: ICodecAPI = transform.cast().context("el codificador no se deja ajustar")?;
+        let api: ICodecAPI = transform
+            .cast()
+            .context(both("el codificador no se deja ajustar", "the encoder can't be configured"))?;
         let pixels = config.width * config.height;
         let floor = min_qp(config.codec);
         let rate = (rate == RateMode::Own).then(|| Rate::new(config.bitrate_bps, config.fps, pixels, floor));
@@ -159,42 +166,42 @@ impl Platform {
 
     fn tune(&mut self, vendor: u32) -> Result<()> {
         let config = self.config;
-        self.ask("baja latencia", &CODECAPI_AVLowLatencyMode, true);
+        self.ask(both("baja latencia", "low latency"), &CODECAPI_AVLowLatencyMode, true);
         let mode = match self.rate {
             Some(_) => eAVEncCommonRateControlMode_Quality,
             None => eAVEncCommonRateControlMode_CBR,
         };
         // Es lo único imprescindible: sin esto la tasa sería cualquiera.
         self.set(&CODECAPI_AVEncCommonRateControlMode, mode.0 as u32)
-            .context("no acepta el reparto de la tasa")?;
+            .context(both("no acepta el reparto de la tasa", "it doesn't accept the bitrate mode"))?;
         if let Some(rate) = &mut self.rate {
             let first = rate.choose(1.0, true, Duration::ZERO);
-            self.ask("QP", &CODECAPI_AVEncVideoEncodeQP, first as u64);
+            self.ask(both("QP", "QP"), &CODECAPI_AVEncVideoEncodeQP, first as u64);
         } else {
-            self.ask("tasa", &CODECAPI_AVEncCommonMeanBitRate, self.mean_bitrate());
-            self.ask("reserva", &CODECAPI_AVEncCommonBufferSize, self.bucket());
-            self.ask("QP mínimo", &CODECAPI_AVEncVideoMinQP, min_qp(config.codec));
+            self.ask(both("tasa", "bitrate"), &CODECAPI_AVEncCommonMeanBitRate, self.mean_bitrate());
+            self.ask(both("reserva", "buffer"), &CODECAPI_AVEncCommonBufferSize, self.bucket());
+            self.ask(both("QP mínimo", "minimum QP"), &CODECAPI_AVEncVideoMinQP, min_qp(config.codec));
         }
-        self.ask("claves periódicas", &CODECAPI_AVEncMPVGOPSize, u32::MAX);
-        self.ask("cuadros B", &CODECAPI_AVEncMPVDefaultBPictureCount, 0u32);
+        self.ask(both("claves periódicas", "periodic keyframes"), &CODECAPI_AVEncMPVGOPSize, u32::MAX);
+        self.ask(both("cuadros B", "B-frames"), &CODECAPI_AVEncMPVDefaultBPictureCount, 0u32);
         if config.codec == Codec::H264 {
-            self.ask("CABAC", &CODECAPI_AVEncH264CABACEnable, true);
+            self.ask(both("CABAC", "CABAC"), &CODECAPI_AVEncH264CABACEnable, true);
         }
         match self.input {
             Input::Card { .. } => {
                 // Compartir la pantalla. En NVIDIA baja de 2,2 a 1,5 ms; en AMD no se sabe qué hace.
                 if matches!(vendor, NVIDIA | INTEL) {
                     let remote = eAVScenarioInfo_DisplayRemoting.0 as u32;
-                    self.ask("pantalla remota", &CODECAPI_AVScenarioInfo, remote);
+                    self.ask(both("pantalla remota", "remote display"), &CODECAPI_AVScenarioInfo, remote);
                 }
                 // Los de Intel lo exigen aunque sea una sola.
                 if vendor == INTEL {
-                    self.ask("capas", &CODECAPI_AVEncVideoTemporalLayerCount, 1u32);
+                    self.ask(both("capas", "layers"), &CODECAPI_AVEncVideoTemporalLayerCount, 1u32);
                 }
             }
             Input::Memory(_) => {
                 let threads = (threads() / 2).clamp(2, MAX_THREADS) as u32;
-                self.ask("hilos", &CODECAPI_AVEncNumWorkerThreads, threads);
+                self.ask(both("hilos", "threads"), &CODECAPI_AVEncNumWorkerThreads, threads);
             }
         }
         Ok(())
@@ -226,7 +233,12 @@ impl Platform {
             let output = describe(&subtype(codec))?;
             output.SetUINT32(&MF_MT_AVG_BITRATE, self.mean_bitrate())?;
             output.SetUINT32(&MF_MT_MPEG2_PROFILE, profile as u32)?;
-            let what = || format!("no codifica {codec:?} de {width}x{height} a {fps}");
+            let what = || {
+                both(
+                    format!("no codifica {codec:?} de {width}x{height} a {fps}"),
+                    format!("it doesn't encode {codec:?} at {width}x{height} and {fps} fps"),
+                )
+            };
             self.transform.SetOutputType(0, &output, 0).with_context(what)?;
             self.transform.SetInputType(0, &describe(&MFVideoFormat_NV12)?, 0).with_context(what)?;
             let info = self.transform.GetOutputStreamInfo(0)?;
@@ -255,7 +267,7 @@ impl Platform {
     }
 
     /// Un ajuste que cada marca admite o no.
-    fn ask(&mut self, name: &'static str, key: &GUID, value: impl Into<VARIANT>) {
+    fn ask(&mut self, name: Both, key: &GUID, value: impl Into<VARIANT>) {
         if self.set(key, value).is_err() {
             self.refused.push(name);
         }
@@ -308,7 +320,8 @@ impl Platform {
     /// Le da un cuadro y espera a que salga.
     fn pass(&mut self, sample: &IMFSample, until: Instant) -> Result<Vec<u8>> {
         let enter = |transform: &IMFTransform| {
-            unsafe { transform.ProcessInput(0, sample, 0) }.context("el codificador no acepta el cuadro")
+            unsafe { transform.ProcessInput(0, sample, 0) }
+                .context(both("el codificador no acepta el cuadro", "the encoder doesn't accept the frame"))
         };
         if let Input::Memory(_) = self.input {
             enter(&self.transform)?;
@@ -317,7 +330,7 @@ impl Platform {
                 None => self.take()?,
                 data => data,
             };
-            return data.context("el codificador retiene los cuadros");
+            return data.context(both("el codificador retiene los cuadros", "the encoder holds frames back"));
         }
         while !self.ready_for_more() {
             self.wait(until)?;
@@ -344,9 +357,9 @@ impl Platform {
         let Input::Card { events, needs, .. } = &mut self.input else { return Ok(true) };
         let (kind, status) = events.recv_deadline(until).map_err(|error| match error {
             RecvTimeoutError::Timeout => anyhow!(Hung),
-            RecvTimeoutError::Disconnected => anyhow!("el codificador se cerró"),
+            RecvTimeoutError::Disconnected => anyhow!(both("el codificador se cerró", "the encoder closed")),
         })?;
-        status.ok().context("el codificador avisa de un fallo")?;
+        status.ok().context(both("el codificador avisa de un fallo", "the encoder reports a failure"))?;
         *needs += (kind == METransformNeedInput.0) as u32;
         Ok(kind == METransformHaveOutput.0)
     }
@@ -368,14 +381,18 @@ impl Platform {
                     self.transform.SetOutputType(0, &media, 0)?;
                     return Ok(None);
                 }
-                Err(error) => return Err(anyhow!(error).context("no se pudo recoger el cuadro")),
+                Err(error) => {
+                    return Err(anyhow!(error)
+                        .context(both("no se pudo recoger el cuadro", "couldn't collect the frame")))
+                }
             }
-            let sample = sample.context("el codificador no entregó nada")?;
+            let sample = sample
+                .context(both("el codificador no entregó nada", "the encoder didn't deliver anything"))?;
             // La última hora que se le puso; medio cuadro de margen, porque algunos la redondean.
             let expected = (self.count - 1) * SECOND / self.config.fps as i64;
             let late = |time| time < expected - SECOND / self.config.fps as i64 / 2;
             if sample.GetSampleTime().is_ok_and(late) {
-                bail!("el codificador entrega cuadros atrasados");
+                bail!(both("el codificador entrega cuadros atrasados", "the encoder delivers late frames"));
             }
             let buffer = sample.ConvertToContiguousBuffer()?;
             let (mut data, mut size) = (std::ptr::null_mut(), 0);
@@ -390,8 +407,9 @@ impl Platform {
     fn headers(&self) -> Result<Vec<u8>> {
         unsafe {
             let media = self.transform.GetOutputCurrentType(0)?;
-            let size =
-                media.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER).context("faltan las cabeceras del video")?;
+            let size = media
+                .GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER)
+                .context(both("faltan las cabeceras del video", "the video headers are missing"))?;
             let mut headers = vec![0; size as usize];
             media.GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut headers, None)?;
             Ok(headers)
@@ -415,7 +433,7 @@ impl Platform {
         // El primero lo es sin pedirlo.
         if keyframe && !first {
             self.set(&CODECAPI_AVEncVideoForceKeyFrame, 1u32)
-                .context("no acepta que se le pida una clave")?;
+                .context(both("no acepta que se le pida una clave", "it doesn't accept keyframe requests"))?;
         }
         let asked = self.rate.as_mut().map(|rate| rate.choose(changed, keyframe, since));
         if let Some(qp) = asked {
@@ -429,10 +447,13 @@ impl Platform {
 
         let (mut data, contents) = tidy(self.config.codec, data);
         if data.is_empty() {
-            bail!("el codificador devolvió un cuadro vacío");
+            bail!(both("el codificador devolvió un cuadro vacío", "the encoder returned an empty frame"));
         }
         if keyframe && !contents.keyframe {
-            bail!("el codificador no da la clave que se le pide");
+            bail!(both(
+                "el codificador no da la clave que se le pide",
+                "the encoder doesn't give the keyframe it's asked for"
+            ));
         }
         if contents.keyframe && !contents.headers {
             data.splice(..0, self.headers()?);
@@ -467,7 +488,8 @@ impl VideoEncoder for Platform {
             rate.set_bitrate(self.config.bitrate_bps);
             return Ok(());
         }
-        self.set(&CODECAPI_AVEncCommonMeanBitRate, self.mean_bitrate()).context("no acepta otra tasa")?;
+        self.set(&CODECAPI_AVEncCommonMeanBitRate, self.mean_bitrate())
+            .context(both("no acepta otra tasa", "it doesn't accept another bitrate"))?;
         let _ = self.set(&CODECAPI_AVEncCommonBufferSize, self.bucket());
         Ok(())
     }
@@ -477,11 +499,18 @@ impl VideoEncoder for Platform {
         Ok(false)
     }
 
-    fn describe(&self) -> String {
-        match &self.refused[..] {
-            [] => self.name.clone(),
-            refused => format!("{}, que no deja ajustar: {}", self.name, refused.join(", ")),
+    fn describe(&self) -> Both {
+        let name = &self.name;
+        if self.refused.is_empty() {
+            return both(name.clone(), name.clone());
         }
+        let refused = |language| {
+            self.refused.iter().map(|setting| setting.text(language)).collect::<Vec<_>>().join(", ")
+        };
+        both(
+            format!("{name}, que no deja ajustar: {}", refused(Language::Es)),
+            format!("{name}, which doesn't allow setting: {}", refused(Language::En)),
+        )
     }
 }
 
@@ -533,7 +562,8 @@ fn start_up() -> Result<()> {
                 .map_err(|_| MissingComponent)?;
             // Así la puede usar cualquier hilo, aunque el que la estrenó ya haya terminado.
             CoIncrementMTAUsage()?;
-            MFStartup(MF_VERSION, MFSTARTUP_LITE).context("Media Foundation no arranca")?;
+            MFStartup(MF_VERSION, MFSTARTUP_LITE)
+                .context(both("Media Foundation no arranca", "Media Foundation doesn't start"))?;
         }
         *started = true;
     }
@@ -547,7 +577,11 @@ fn find(codec: Codec, luid: LUID) -> Result<IMFActivate> {
         let others = enumerate(codec, None).unwrap_or_default();
         let names: Vec<String> =
             others.iter().filter_map(|other| text(other, &MFT_FRIENDLY_NAME_Attribute)).collect();
-        format!("esta tarjeta no ofrece codificador de {codec:?} (en este PC hay: {})", names.join(", "))
+        let names = names.join(", ");
+        both(
+            format!("esta tarjeta no ofrece codificador de {codec:?} (en este PC hay: {names})"),
+            format!("this graphics card has no {codec:?} encoder (this PC has: {names})"),
+        )
     })
 }
 
@@ -558,7 +592,7 @@ fn enumerate(codec: Codec, luid: Option<LUID>) -> Result<Vec<IMFActivate>> {
     let (mut list, mut count, mut attributes) = (std::ptr::null_mut(), 0, None);
     unsafe {
         MFCreateAttributes(&mut attributes, 1)?;
-        let attributes = attributes.context("sin atributos")?;
+        let attributes = attributes.context(both("sin atributos", "no attributes"))?;
         if let Some(luid) = luid {
             let bytes = std::slice::from_raw_parts((&raw const luid).cast::<u8>(), size_of::<LUID>());
             attributes.SetBlob(&MFT_ENUM_ADAPTER_LUID, bytes)?;
@@ -572,7 +606,10 @@ fn enumerate(codec: Codec, luid: Option<LUID>) -> Result<Vec<IMFActivate>> {
             &mut list,
             &mut count,
         )
-        .context("Windows no dice qué codificadores hay")?;
+        .context(both(
+            "Windows no dice qué codificadores hay",
+            "Windows doesn't say which encoders there are",
+        ))?;
         let found = (0..count as usize).filter_map(|at| list.add(at).read()).collect();
         CoTaskMemFree(Some(list.cast_const().cast()));
         Ok(found)
@@ -617,7 +654,8 @@ impl Reader {
         Ok(Self {
             context: gpu.context.clone(),
             texture: texture.clone(),
-            staging: staging.context("D3D11 no devolvió la textura")?,
+            staging: staging
+                .context(both("D3D11 no devolvió la textura", "D3D11 didn't return the texture"))?,
             width: desc.Width as usize,
             height: desc.Height as usize,
         })

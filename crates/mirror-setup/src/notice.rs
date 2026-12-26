@@ -76,9 +76,12 @@ pub struct Release {
     /// mínimo. Una que no se conozca es que no se cumple.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
-    /// Qué cambia, en frases para la persona.
+    /// Qué cambia, en frases para la persona. En español, que es lo único que leen las versiones 0.4.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub news: Vec<String>,
+    /// Lo mismo en inglés, frase por frase. Vacío en las versiones que se publicaron sin él.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub news_en: Vec<String>,
     pub package: Blob,
 }
 
@@ -272,7 +275,8 @@ pub(crate) mod tests {
 
     fn release(version: &str) -> Release {
         let package = Blob::split(version.as_bytes(), |_, _| Ok(())).unwrap();
-        Release { version: version.into(), requires: Vec::new(), news: Vec::new(), package }
+        let (requires, news, news_en) = (Vec::new(), Vec::new(), Vec::new());
+        Release { version: version.into(), requires, news, news_en, package }
     }
 
     pub fn notice(series: u64, versions: &[&str]) -> Notice {
@@ -413,6 +417,20 @@ pub(crate) mod tests {
         let unsigned = signed(&serde_json::to_vec(&json).unwrap());
         let bytes = seal(&unsigned, 1, &secret(1).sign(&unsigned).to_bytes()).unwrap();
         assert_eq!(open(&bytes, &Seen::default()).unwrap().0, notice(7, &["0.5.0"]));
+    }
+
+    /// El aviso de la 0.4.4 no trae el inglés, y el de la 0.5.0 lo tienen que entender también los PC con una 0.4.
+    #[test]
+    fn el_ingles_de_las_novedades_puede_faltar() {
+        let mut sent = notice(7, &["0.5.0"]);
+        sent.releases[0].news = vec!["Conecta más rápido.".into()];
+        let json = |notice: &Notice| serde_json::to_value(notice).unwrap()["releases"][0].clone();
+        assert_eq!(json(&sent).get("news_en"), None, "si no lo hay, el aviso no cambia");
+        assert_eq!(open(&sign(&sent, 1), &Seen::default()).unwrap().0, sent);
+
+        sent.releases[0].news_en = vec!["Connects faster.".into()];
+        assert_eq!(json(&sent)["news"][0], "Conecta más rápido.", "lo que lee una 0.4 sigue en su sitio");
+        assert_eq!(open(&sign(&sent, 1), &Seen::default()).unwrap().0, sent);
     }
 
     #[test]

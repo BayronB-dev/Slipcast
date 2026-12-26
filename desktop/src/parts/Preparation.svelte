@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CableStatus, CableStep, StepState } from "../lib/contract";
+  import { say } from "../lib/language.svelte";
   import { preparation } from "../lib/model";
   import Mark from "./Mark.svelte";
 
@@ -15,7 +16,9 @@
   }
   let { cable, titles, icons, confirm, retry, leave }: Props = $props();
 
-  const LABELS: Record<StepState, string> = { pending: "Pendiente", active: "En curso", done: "Listo", failed: "No se pudo" };
+  const labels: Record<StepState, string> = $derived({
+    pending: say("Pendiente", "Pending"), active: say("En curso", "In progress"), done: say("Listo", "Done"), failed: say("No se pudo", "Failed"),
+  });
   const now = $derived(preparation(cable));
 </script>
 
@@ -23,7 +26,7 @@
   {#each now.steps as [step, state] (step)}
     <li class={state} aria-atomic="true">
       <Mark icon={icons[step]} {state} />
-      <span>{titles[step]}<span class="oculto">: {LABELS[state]}</span></span>
+      <span>{titles[step]}<span class="oculto">: {labels[state]}</span></span>
     </li>
   {/each}
 </ol>
@@ -35,10 +38,10 @@
     {#if cable?.confirm}
       <button class="boton arcilla" onclick={confirm}>{cable.confirm}</button>
     {:else if now.finished}
-      <button class="boton arcilla" onclick={leave}>Terminar</button>
+      <button class="boton arcilla" onclick={leave}>{say("Terminar", "Finish")}</button>
     {:else}
-      <button class="boton arcilla" onclick={retry}>Reintentar</button>
-      {#if now.paired}<button class="accion" onclick={leave}>Dejarlo así</button>{/if}
+      <button class="boton arcilla" onclick={retry}>{say("Reintentar", "Try again")}</button>
+      {#if now.paired}<button class="accion" onclick={leave}>{say("Dejarlo así", "Leave it like this")}</button>{/if}
     {/if}
   </div>
 {/if}

@@ -3,7 +3,7 @@
 
 use super::access::{DATA, PROGRAM};
 use super::*;
-use crate::names::{APP_ID, TRAY_ARG};
+use crate::names::{ACTIVATOR, ACTIVATOR_ID, APP_ID, TRAY_ARG};
 use crate::package::{write_package, Package};
 use crate::setup::{Aftermath, Leftovers};
 use crate::{change, install, next_action, status, uninstall};
@@ -16,13 +16,14 @@ use windows::core::{Interface, HSTRING, PWSTR};
 use windows::Win32::Foundation::WIN32_ERROR;
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows::Win32::Security::{TokenUser, PSID, TOKEN_USER};
-use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_AppUserModel_ToastActivatorCLSID};
 use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ};
 use windows::Win32::System::Registry::{RegLoadAppKeyW, KEY_ALL_ACCESS, REG_PROCESS_APPKEY};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Services::{
     SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS_PROCESS, SERVICE_STOPPED, SERVICE_STOP_PENDING,
 };
+use windows::Win32::System::Variant::VT_CLSID;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 
@@ -475,14 +476,17 @@ fn espera_a_que_la_version_nueva_diga_que_esta_bien() {
     let change = Change { to: "0.5.0".into(), peers: 2, ..Change::default() };
     let wait = |ms, running: bool| {
         await_life(&file, &change, Duration::from_millis(ms), || Ok(running))
-            .map_err(|error| error.to_string())
+            .map_err(|error| (error.to_string(), format!("{error:+}")))
     };
-    assert_eq!(wait(1, true), Err("no dijo nada".into()));
+    let failed = |es: &str, en: &str| Err((es.to_owned(), en.to_owned()));
+    assert_eq!(wait(1, true), failed("no dijo nada", "it said nothing"));
     let life = |peers| Life { version: "0.5.0".into(), peers, port: true, ..Life::default() };
     life(1).tell(&file).unwrap();
-    assert_eq!(wait(1, true), Err("perdió dispositivos: tiene 1 de 2".into()));
+    let lost = ("perdió dispositivos: tiene 1 de 2", "it lost devices: it has 1 of 2");
+    assert_eq!(wait(1, true), failed(lost.0, lost.1));
     let begun = Instant::now();
-    assert!(wait(60_000, false).unwrap_err().starts_with("se detuvo"));
+    let stopped = (format!("se detuvo; antes, {}", lost.0), format!("it stopped; before that, {}", lost.1));
+    assert_eq!(wait(60_000, false), Err(stopped));
     assert!(begun.elapsed() < Duration::from_secs(2), "si se cayó no hay nada que esperar");
     let speaker = std::thread::spawn({
         let (file, life) = (file.clone(), life(2));
@@ -584,23 +588,49 @@ fn com_se_cierra_sin_objetos_vivos() {
     }
 }
 
+/// Quién dice un acceso directo que atiende los avisos.
+fn activator_of(path: &Path) -> Option<GUID> {
+    with_com(|| unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.cast::<IPersistFile>()?.Load(&HSTRING::from(path), STGM_READ)?;
+        let value = link.cast::<IPropertyStore>()?.GetValue(&PKEY_AppUserModel_ToastActivatorCLSID)?;
+        let inner = &value.Anonymous.Anonymous;
+        Ok((inner.vt == VT_CLSID).then(|| *inner.Anonymous.puuid))
+    })
+    .unwrap()
+}
+
 #[test]
 fn el_acceso_directo_lleva_el_identificador_de_la_app() {
     let temp = Temp::new("acceso");
     let path = temp.join("Slipcast.lnk");
     let target = system_dir().unwrap().join("ping.exe");
-    shortcut::write(&path, &target).unwrap();
-    shortcut::write(&path, &target).expect("se puede repetir");
+    let holds = |text: &str| {
+        let text: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        fs::read(&path).unwrap().windows(text.len()).any(|part| part == text)
+    };
+    let elsewhere = r"@C:\Program Files\Slipcast\slipcast-host.exe,-102";
+    shortcut::write(&path, &target, elsewhere, None).unwrap();
+    assert_eq!(activator_of(&path), None);
+    assert!(holds(elsewhere), "tal cual: lo busca cada cuenta al leerlo");
+    let written = reference(&target, &shown::SHORTCUT);
+    assert_eq!(written, shown::SHORTCUT.text.0, "ese programa no lo lleva");
+    shortcut::write(&path, &target, &written, Some(ACTIVATOR_ID)).expect("se puede repetir");
+    assert_eq!(activator_of(&path), Some(ACTIVATOR_ID));
     let read = || unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.cast::<IPersistFile>()?.Load(&HSTRING::from(path.as_path()), STGM_READ)?;
         let mut buffer = [0u16; 260];
         link.GetPath(&mut buffer, std::ptr::null_mut(), 0)?;
         let id = link.cast::<IPropertyStore>()?.GetValue(&PKEY_AppUserModel_ID)?;
-        Ok((String::from_utf16_lossy(&buffer), id.to_string()))
+        let mut description = [0u16; 1024];
+        link.GetDescription(&mut description)?;
+        let text = |buffer: &[u16]| String::from_utf16_lossy(buffer).trim_end_matches('\0').to_owned();
+        Ok((text(&buffer), id.to_string(), text(&description)))
     };
-    let (shown, id) = with_com(read).unwrap();
-    assert!(shown.trim_end_matches('\0').eq_ignore_ascii_case(&target.display().to_string()), "{shown}");
+    let (shown, id, description) = with_com(read).unwrap();
+    assert!(shown.eq_ignore_ascii_case(&target.display().to_string()), "{shown}");
+    assert_eq!(description, written);
     assert_eq!(id, APP_ID);
     assert_eq!(TRAY_ARG, "--bandeja");
 }
@@ -812,6 +842,9 @@ fn instala_actualiza_y_desinstala_en_una_carpeta_temporal() {
     install(&world, &old, quiet).unwrap();
     assert!(installed_apk() == apk(1));
     assert!(paths.shortcut.exists() && paths.desktop.exists());
+    let answers = || world.windows.read_value(ACTIVATOR).unwrap();
+    assert_eq!(activator_of(&paths.shortcut), Some(ACTIVATOR_ID));
+    assert_eq!(answers(), Some(Data::Text(format!("\"{}\" --bandeja", paths.app().display()))));
     let installed = status(&world).unwrap().unwrap();
     assert!(installed.complete);
     assert_eq!(next_action(Some(&installed), Some(&old)), crate::setup::Action::Uninstall);
@@ -851,13 +884,15 @@ fn instala_actualiza_y_desinstala_en_una_carpeta_temporal() {
     assert_eq!(files::size(&paths.doomed()), files::size(&system_dir().unwrap().join("ping.exe")));
     assert_eq!(status(&world).unwrap(), None);
     assert!(world.service.borrow().is_none() && world.rules.borrow().is_empty());
+    assert_eq!(world.read_value(ACTIVATOR).unwrap(), None);
 }
 
 /// Si falta el escritorio de todos, cualquier cuenta puede crearlo como un enlace a otra carpeta.
 #[test]
 fn en_un_escritorio_que_creo_otra_cuenta_no_se_toca_nada() {
     let temp = Temp::new("escritorio");
-    let mut windows = Sandbox::new(&temp).windows;
+    let mut world = Sandbox::new(&temp);
+    let windows = &mut world.windows;
     let Paths { shortcut, desktop, .. } = windows.paths.clone();
     windows.put_shortcut(&desktop).unwrap();
     windows.remove_shortcut(&desktop).unwrap();

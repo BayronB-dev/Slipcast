@@ -1,38 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- El PC lleva una versión más nueva -->
-    <string name="nueva">Tu PC tiene una versión más nueva de Slipcast</string>
-    <string name="nueva_detalle">Ponla también aquí. Tarda menos de un minuto.</string>
-    <string name="nueva_actualizar">Actualizar</string>
-    <string name="nueva_ahora_no">Ahora no</string>
-    <string name="nueva_trayendo">Trayendo la versión nueva desde tu PC</string>
-    <string name="nueva_trayendo_detalle">%1$d de %2$d MB</string>
-    <string name="nueva_instalando">Slipcast se cerrará un momento para actualizarse.</string>
+    <string name="nueva">Your PC has a newer version of Slipcast</string>
+    <string name="nueva_detalle">Get it here too. It takes less than a minute.</string>
+    <string name="nueva_actualizar">Update</string>
+    <string name="nueva_ahora_no">Not now</string>
+    <string name="nueva_trayendo">Getting the new version from your PC</string>
+    <string name="nueva_trayendo_detalle">%1$d of %2$d MB</string>
+    <string name="nueva_instalando">Slipcast will close for a moment to update.</string>
 
     <!-- El permiso de Android, que se da una sola vez -->
-    <string name="nueva_permiso">Falta un permiso</string>
-    <string name="nueva_permiso_detalle">Android pide permiso para que Slipcast instale su propia versión nueva. Solo hace falta una vez. En la pantalla que se abre, actívalo y vuelve.</string>
+    <string name="nueva_permiso">A permission is missing</string>
+    <string name="nueva_permiso_detalle">Android needs your permission for Slipcast to install its own new version. You only do this once. On the screen that opens, turn it on and come back.</string>
     <!-- Solo en Android 11 -->
-    <string name="nueva_permiso_cierra">Slipcast se cerrará al activarlo. Ábrelo otra vez y seguirá donde iba.</string>
-    <string name="nueva_permiso_abrir">Abrir el permiso</string>
+    <string name="nueva_permiso_cierra">Slipcast will close when you allow it. Open it again and it will pick up where it left off.</string>
+    <string name="nueva_permiso_abrir">Open the setting</string>
 
-    <!-- Por qué no pudo ser. En algunas marcas, qué hacer lo dice res/raw/marcas.json. -->
-    <string name="nueva_rechazada">No se instaló</string>
-    <string name="nueva_rechazada_detalle">Puedes hacerlo cuando quieras.</string>
-    <string name="nueva_bloqueada">Este celular no deja instalar apps de fuera de la tienda</string>
-    <string name="nueva_bloqueada_detalle">Para actualizar Slipcast, conéctalo por cable a tu PC.</string>
-    <string name="nueva_fallo">Android no dejó instalar la versión nueva</string>
-    <string name="nueva_fallo_detalle">Conecta el celular por cable a tu PC para actualizarlo.</string>
-    <string name="nueva_sin_espacio">Falta espacio en el celular</string>
-    <string name="nueva_sin_espacio_detalle">Libera 100 MB y vuelve a intentarlo.</string>
-    <string name="nueva_pc_calla">Tu PC dejó de responder</string>
-    <string name="nueva_pc_calla_detalle">Inténtalo cuando esté encendido.</string>
-    <string name="nueva_cortada">Se cortó la conexión con tu PC</string>
-    <string name="nueva_cortada_detalle">La versión nueva no llegó. Toca Actualizar para traerla otra vez.</string>
-    <string name="nueva_entendido">Entendido</string>
+    <!-- Por qué no pudo ser. En algunas marcas, qué hacer lo dice marcas.json. -->
+    <string name="nueva_rechazada">It wasn\'t installed</string>
+    <string name="nueva_rechazada_detalle">You can do it whenever you like.</string>
+    <string name="nueva_bloqueada">This phone doesn\'t allow apps from outside the store</string>
+    <string name="nueva_bloqueada_detalle">To update Slipcast, connect the phone to your PC with a cable.</string>
+    <string name="nueva_fallo">Android didn\'t allow installing the new version</string>
+    <string name="nueva_fallo_detalle">Connect the phone to your PC with a cable to update it.</string>
+    <string name="nueva_sin_espacio">There isn\'t enough space on the phone</string>
+    <string name="nueva_sin_espacio_detalle">Free up 100 MB and try again.</string>
+    <string name="nueva_pc_calla">Your PC stopped responding</string>
+    <string name="nueva_pc_calla_detalle">Try again when it\'s on.</string>
+    <string name="nueva_cortada">The connection to your PC was lost</string>
+    <string name="nueva_cortada_detalle">The new version didn\'t arrive. Tap Update to get it again.</string>
+    <string name="nueva_entendido">Got it</string>
 
     <!-- El aviso de después -->
-    <string name="nueva_canal">Versiones nuevas</string>
-    <string name="nueva_lista">Slipcast está al día</string>
-    <string name="nueva_lista_detalle">Toca para abrirlo.</string>
+    <string name="nueva_canal">New versions</string>
+    <string name="nueva_lista">Slipcast is up to date</string>
+    <string name="nueva_lista_detalle">Tap to open it.</string>
 </resources>

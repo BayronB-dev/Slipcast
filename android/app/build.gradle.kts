@@ -56,6 +56,11 @@ android {
         }
     }
 
+    androidResources {
+        // Los de values y values-es. Sin esto, las bibliotecas traen cien más, y un celular en francés mezclaría el suyo con el inglés.
+        localeFilters += listOf("en", "es")
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -127,11 +132,12 @@ dependencies {
 tasks.withType<Test>().configureEach {
     inputs.file("../../design/escena.pruebas.json").withPathSensitivity(PathSensitivity.NONE)
     inputs.files(
-        fileTree("src/main") { include("AndroidManifest.xml", "plantillas/*", "res/values*/*.xml", "res/raw/*.json", "res/drawable/icono_fondo.xml") },
+        fileTree("src/main") { include("AndroidManifest.xml", "plantillas/*", "res/values*/*.xml", "res/raw*/*.json", "res/drawable/icono_fondo.xml") },
     ).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Capturas de las pantallas sin celular: gradle :app:testDebugUnitTest -Pcapturas --tests '*Capturas*'
+// Con -Pidioma=en, las mismas en inglés.
 // Aparte, porque Robolectric descarga un Android entero y alargaría las pruebas de siempre.
 if (providers.gradleProperty("capturas").isPresent) {
     android {
@@ -144,6 +150,7 @@ if (providers.gradleProperty("capturas").isPresent) {
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.systemProperty("maven.repo.local", "${gradle.gradleUserHomeDir}/m2")
                 it.systemProperty("capturas", providers.gradleProperty("capturas").get())
+                it.systemProperty("idioma", providers.gradleProperty("idioma").getOrElse("es"))
             }
         }
     }

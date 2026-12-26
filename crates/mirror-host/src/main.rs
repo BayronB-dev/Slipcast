@@ -24,7 +24,8 @@ const USAGE: &str = "\
 slipcast-host servicio            lo arranca Windows
 slipcast-host agente              lo arranca el servicio
 slipcast-host consola --datos <carpeta> [--puerto N] [--local]
-                                  lo mismo que el servicio, sin privilegios, para desarrollo
+                                  lo mismo que el servicio, sin privilegios, para desarrollo. Lo que
+                                  envíen los celulares queda en la carpeta «recibidos» de esos datos
     --local                       solo dentro de este equipo (127.0.0.1)
     --interfaz <tubería>          otro nombre para la tubería de la interfaz
     --entrada-real                mueve de verdad el ratón y el teclado; sin esto, solo se anota
@@ -303,7 +304,7 @@ mod tests {
     use super::*;
     use mirror_host::service::consent::Newcomer;
     use mirror_proto::ipc::{RateMode, VideoStep};
-    use mirror_proto::DeviceKind;
+    use mirror_proto::{DeviceKind, Language};
 
     fn args(line: &str) -> Args {
         Args(line.split_whitespace().map(str::to_owned).collect())
@@ -384,7 +385,8 @@ mod tests {
 
     #[test]
     fn en_la_consola_nadie_se_une_si_no_se_pide() {
-        let phone = Newcomer { name: "x".into(), kind: DeviceKind::Phone, by_cable: false };
+        let language = Language::Es;
+        let phone = Newcomer { name: "x".into(), kind: DeviceKind::Phone, by_cable: false, language };
         let answer = |option| consent_for(option).unwrap().ask(&phone);
         assert_eq!(answer(None), Answer::No);
         assert_eq!(answer(Some("si")), Answer::Yes);

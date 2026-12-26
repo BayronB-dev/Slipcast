@@ -17,6 +17,7 @@ import dev.mirror.app.ui.pair.ScanFilter.Reading.REPEATED
 import dev.mirror.app.ui.pair.ScanFilter.Reading.STRANGE
 import dev.mirror.app.ui.settings.Licenses
 import dev.mirror.app.ui.settings.missingHere
+import dev.mirror.app.ui.settings.sortedByName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -92,6 +93,16 @@ class ScreensTest {
         assertEquals(listOf("Una\nde dos renglones", "Otra", "  con sangría"), Licenses.paragraphs(text))
     }
 
+    // --- Qué apps avisan ---
+
+    @Test
+    fun las_apps_van_por_nombre_y_las_que_se_llaman_igual_se_distinguen() {
+        val apps = mapOf("com.b" to "Mensajes", "com.x" to "WhatsApp", "com.a" to "Mensajes", "com.e" to "Álbum", "com.z" to "banco")
+        val sorted = sortedByName(apps)
+        assertEquals(listOf("com.e", "com.z", "com.a", "com.b", "com.x"), sorted.map { it.id })
+        assertEquals(listOf("com.a", "com.b"), sorted.filter { it.repeated }.map { it.id })
+    }
+
     // --- Permisos ---
 
     @Test
@@ -100,7 +111,7 @@ class ScreensTest {
         val none = PermissionsState(windows = false, stay = false)
         assertEquals(
             "ni lo opcional: a un celular ya listo no debe faltarle nada",
-            Permission.entries - Permission.SECURE_SETTINGS - Permission.SOUND, missingHere(none, Permission.entries, fixable),
+            Permission.entries - Permission.SECURE_SETTINGS - Permission.SOUND - Permission.ALERTS, missingHere(none, Permission.entries, fixable),
         )
         val byHand = PermissionsState(capture = true, accessibility = true, ime = true, battery = true, notifications = true)
         assertEquals(emptyList<Permission>(), missingHere(byHand, Permission.entries, fixable))

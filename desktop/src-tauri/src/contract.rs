@@ -6,7 +6,7 @@
 use mirror_proto::ipc::{PairingProblem, Settings, UiState, UpdateOrder, UpdateState};
 use mirror_proto::session::{InputEvent, PhoneSound, PhoneState, StreamEndReason, TouchPoint};
 use mirror_proto::signal::PowerAction;
-use mirror_proto::DeviceId;
+use mirror_proto::{DeviceId, Language};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +24,12 @@ pub enum ServiceStatus {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum AppEvent {
+    /// En qué idioma se habla. Llega antes que nada al abrir la página, y en cada cambio.
+    Language {
+        /// El que eligió la persona; `None`, el de Windows.
+        chosen: Option<Language>,
+        now: Language,
+    },
     /// Todo lo que se sabe. Llega al abrir la página y en cada cambio.
     Snapshot {
         service: ServiceStatus,
@@ -53,6 +59,8 @@ pub enum AppEvent {
     },
     Diagnostics {
         lines: Vec<(String, String)>,
+        /// La prueba de video está en marcha.
+        testing: bool,
     },
     Error {
         text: String,
@@ -106,6 +114,10 @@ pub enum AppRequest {
     },
     SetSettings {
         settings: Settings,
+    },
+    /// `None`: el de Windows. Contesta [`AppEvent::Language`].
+    SetLanguage {
+        language: Option<Language>,
     },
     OpenPhone {
         id: DeviceId,
@@ -170,6 +182,8 @@ pub struct FileProgress {
     pub sent: u64,
     pub size: u64,
     pub failed: bool,
+    /// Viene del celular.
+    pub incoming: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,6 +260,16 @@ pub enum ToViewer {
     Saved {
         name: String,
     },
+    /// Los segundos que lleva la grabación, o nada si no se está grabando. Llega al empezar, al terminar y al abrir la
+    /// página; la cuenta la sigue ella.
+    Recording {
+        seconds: Option<u32>,
+    },
+    /// El video quedó en Videos con ese nombre. Si el celular giró son varios archivos, y este es el primero.
+    VideoSaved {
+        name: String,
+        parts: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,8 +309,12 @@ pub enum FromViewer {
     Sound {
         volume: u8,
     },
-    /// Abrir la carpeta de la última captura.
+    /// Abrir la carpeta de lo último que se guardó: una captura o un video.
     ShowSaved,
+    /// Empezar a grabar en video lo que se ve, o terminar y guardarlo.
+    Record {
+        on: bool,
+    },
 }
 
 #[cfg(test)]
@@ -318,9 +346,9 @@ mod tests {
     #[test]
     fn los_ejemplos_coinciden_y_cubren_todo() {
         // Quien añada una variante debe añadir también su ejemplo.
-        assert_eq!(check::<AppEvent>("appEvents").len(), 15);
-        assert_eq!(check::<AppRequest>("appRequests").len(), 23);
-        assert_eq!(check::<ToViewer>("toViewer").len(), 6);
-        assert_eq!(check::<FromViewer>("fromViewer").len(), 8);
+        assert_eq!(check::<AppEvent>("appEvents").len(), 16);
+        assert_eq!(check::<AppRequest>("appRequests").len(), 24);
+        assert_eq!(check::<ToViewer>("toViewer").len(), 8);
+        assert_eq!(check::<FromViewer>("fromViewer").len(), 9);
     }
 }

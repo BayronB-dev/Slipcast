@@ -3,6 +3,7 @@ package dev.mirror.app.ui
 import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import dev.mirror.app.R
@@ -193,19 +194,31 @@ internal fun pairingErrorText(error: PairingError): Int = when (error) {
 
 @Composable
 private fun sinceText(then: Long, now: Long): String {
-    val context = LocalContext.current
-    // Los textos están en español aunque el celular use otro idioma: la fecha no debe mezclarse.
-    val locale = Locale.getDefault().takeIf { it.language == "es" } ?: Locale.forLanguageTag("es")
-    val (text, value) = since(then, now, ZoneId.systemDefault(), DateFormat.is24HourFormat(context), locale)
+    val hours24 = DateFormat.is24HourFormat(LocalContext.current)
+    val (text, value) = since(then, now, ZoneId.systemDefault(), hours24, spokenLocale(), stringResource(R.string.desde_dia))
     return stringResource(text, value)
 }
 
-/** Completa "Apagado desde …": la 1:05, las 22:40, ayer a las 22:40 o el 20 de diciembre. */
-internal fun since(then: Long, now: Long, zone: ZoneId, hours24: Boolean, locale: Locale): Pair<Int, String> {
+/**
+ * El idioma de los textos, con el país que diga el celular. No basta con el primero de su lista: quien lo tiene en francés lee
+ * el inglés, y la fecha no debe mezclarse.
+ */
+@Composable
+private fun spokenLocale(): Locale {
+    val language = stringResource(R.string.idioma_de_los_textos)
+    val known = LocalConfiguration.current.locales
+    return List(known.size(), known::get).find { it.language == language } ?: Locale.forLanguageTag(language)
+}
+
+/**
+ * Completa «Apagado desde …»: la 1:05, las 22:40, ayer a las 22:40 o el 20 de diciembre. [day]: cómo se escribe un día en
+ * ese idioma.
+ */
+internal fun since(then: Long, now: Long, zone: ZoneId, hours24: Boolean, locale: Locale, day: String): Pair<Int, String> {
     val time = Instant.ofEpochMilli(then).atZone(zone)
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val days = ChronoUnit.DAYS.between(time.toLocalDate(), today)
-    if (days !in 0..1) return R.string.desde_el to DateTimeFormatter.ofPattern("d 'de' MMMM", locale).format(time)
+    if (days !in 0..1) return R.string.desde_el to DateTimeFormatter.ofPattern(day, locale).format(time)
     val hour = DateTimeFormatter.ofPattern(if (hours24) "H:mm" else "h:mm a", locale).format(time)
     val one = if (hours24) time.hour == 1 else time.hour % 12 == 1
     return when {

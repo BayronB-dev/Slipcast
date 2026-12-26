@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Un PC sin permiso quiere ver este celular o enviarle algo -->
+    <string name="permiso_pc_ver">%1$s quiere ver y manejar este celular</string>
+    <string name="permiso_pc_ver_detalle">Podrá hacerlo cuando quiera, también desde fuera de casa. Permítelo solo si lo acabas de pedir tú.</string>
+    <string name="permiso_pc_archivo">%1$s quiere enviar un archivo a este celular</string>
+    <string name="permiso_pc_archivo_detalle">Si lo permites, también podrá ver y manejar este celular cuando quiera, incluso desde fuera de casa. Hazlo solo si lo acabas de pedir tú.</string>
+    <string name="permiso_pc_si">Permitir</string>
+    <string name="permiso_pc_no">No</string>
+
+    <!-- Respuestas por el cable: las muestra un PC anterior a la 0.5.0 -->
+    <string name="cable_falta_aceptar">Falta aceptar el aviso de Windows en este PC.</string>
+    <string name="cable_no_aceptado">No se aceptó en este PC.</string>
+    <!-- El cable pone en el celular la versión del PC, salvo que ya tenga una mayor. -->
+    <string name="cable_actualizar">Este PC tiene una versión anterior de Slipcast. Actualízala y repite.</string>
+</resources>

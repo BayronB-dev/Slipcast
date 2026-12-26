@@ -1,4 +1,5 @@
 use super::*;
+use crate::language_tests::is_spanish;
 use ed25519_dalek::{Signer, SigningKey};
 use mirror_setup::notice::{hex, seal, Blob};
 use mirror_setup::setup::Aftermath;
@@ -29,6 +30,7 @@ pub fn release(version: &str, package: &[u8]) -> Release {
         version: version.into(),
         requires: Vec::new(),
         news: vec![format!("Lo que trae la {version}.")],
+        news_en: vec![format!("What's new in {version}.")],
         package: Blob::split(package, |_, _| Ok(())).unwrap(),
     }
 }
@@ -248,7 +250,7 @@ fn trial() -> Change {
 }
 
 fn outcome(version: &str, how: How) -> Option<Outcome> {
-    Some(Outcome { version: version.into(), how, detail: None, told: false })
+    Some(Outcome { version: version.into(), how, detail: None, told: false, detail_en: None })
 }
 
 fn failed(error: SetupError) -> News {
@@ -287,6 +289,7 @@ fn pregunta_una_vez_al_dia_y_no_descarga_nada() {
     let state = bench.state();
     assert_eq!((&state.step, state.version.as_deref()), (&UpdateStep::Available, Some(NEW)));
     assert_eq!(state.news, ["Lo que trae la 0.5.0."]);
+    assert_eq!(state.news_en, ["What's new in 0.5.0."]);
     assert_eq!((state.checked_at_ms, state.problem), (Some(bench.ms), None));
     assert!(!state.told && !state.later);
     assert_eq!(bench.saved().unwrap().asked_ms, Some(bench.ms), "también tras reiniciar");
@@ -913,23 +916,65 @@ fn si_al_recoger_se_ve_que_no_funciona_vuelve_la_anterior() {
     assert!(!bench.jobs.iter().any(|job| matches!(job, Job::Reopen { .. })));
 }
 
+/// La fila que se llama así, en ese idioma.
+fn row(bench: &Bench, language: Language, name: &str) -> Option<String> {
+    let lines = bench.updates.lines(language);
+    lines.into_iter().find(|(found, _)| found == name).map(|(_, value)| value)
+}
+
 #[test]
 fn el_informe_dice_como_acabo_el_ultimo_cambio() {
-    assert!(Bench::new().updates.lines().is_empty());
-    let row = |bench: &Bench, name: &str| {
-        bench.updates.lines().into_iter().find(|(found, _)| found == name).map(|(_, value)| value)
-    };
+    use Language::{En, Es};
+    assert!(Bench::new().updates.lines(Es).is_empty());
     let bench = Bench::on_trial_with(Change { minutes: 90, ..trial() });
-    let told = row(&bench, "Versión a prueba").unwrap();
+    let told = row(&bench, Es, "Versión a prueba").unwrap();
     assert!(told.contains("90 de 1440 minutos") && told.contains(OLD), "{told}");
-    let why = Outcome { detail: Some("no abrió su puerto".into()), ..outcome(NEW, How::Undone).unwrap() };
-    let bench =
-        Bench::with(OLD, State { outcome: Some(why), rejected: vec![NEW.into()], ..State::default() });
-    let told = row(&bench, "Último cambio de versión").unwrap();
-    assert!(told.contains(NEW) && told.contains("no abrió su puerto"), "{told}");
-    assert_eq!(row(&bench, "Versiones descartadas").as_deref(), Some(NEW));
+    let told = row(&bench, En, "Version on trial").unwrap();
+    assert!(told.contains("90 of 1440 minutes") && told.contains(OLD), "{told}");
+
+    let detail = Some("no abrió su puerto".to_owned());
+    let detail_en = Some("it didn't open its port".to_owned());
+    let why = Outcome { detail, detail_en, ..outcome(NEW, How::Undone).unwrap() };
+    let state = State { outcome: Some(why.clone()), rejected: vec![NEW.into()], ..State::default() };
+    let bench = Bench::with(OLD, state.clone());
+    let told = row(&bench, Es, "Último cambio de versión").unwrap();
+    assert_eq!(told, format!("{NEW}, se quitó y volvió la de antes: no abrió su puerto"));
+    let told = row(&bench, En, "Last version change").unwrap();
+    assert_eq!(told, format!("{NEW}, removed, and the previous one came back: it didn't open its port"));
+    assert_eq!(row(&bench, Es, "Versiones descartadas").as_deref(), Some(NEW));
+    assert_eq!(row(&bench, En, "Rejected versions").as_deref(), Some(NEW));
+
+    // Lo anotó una versión que solo sabía español: en inglés se dice lo demás.
+    let bench = Bench::with(OLD, State { outcome: Some(Outcome { detail_en: None, ..why }), ..state });
+    assert!(row(&bench, Es, "Último cambio de versión").unwrap().ends_with("no abrió su puerto"));
+    let told = row(&bench, En, "Last version change").unwrap();
+    assert_eq!(told, format!("{NEW}, removed, and the previous one came back"));
+
     // Compilada sin dirección, por ejemplo para un ensayo.
     let mut bench = Bench::new();
     bench.updates.terms.base = None;
-    assert!(row(&bench, "Versiones nuevas").is_some());
+    assert!(row(&bench, Es, "Versiones nuevas").is_some() && row(&bench, En, "New versions").is_some());
+}
+
+/// Sea cual sea la fila, ninguna palabra del otro idioma.
+#[test]
+fn lo_de_las_versiones_sale_entero_en_ingles() {
+    let (detail, detail_en) = (Some("se caía".to_owned()), Some("it crashed".to_owned()));
+    for how in [How::Installed, How::NotStarted, How::Undone] {
+        let told =
+            Outcome { detail: detail.clone(), detail_en: detail_en.clone(), ..outcome(NEW, how).unwrap() };
+        let state = State {
+            change: Some(trial()),
+            outcome: Some(told),
+            rejected: vec!["0.1.0".into()],
+            ..State::default()
+        };
+        let mut bench = Bench::started(NEW, state);
+        bench.updates.terms.base = None;
+        let (spanish, english) = (bench.updates.lines(Language::Es), bench.updates.lines(Language::En));
+        assert_eq!((spanish.len(), english.len()), (4, 4));
+        for (name, value) in &english {
+            assert!(!is_spanish(name) && !is_spanish(value), "{name}: {value}");
+        }
+    }
 }

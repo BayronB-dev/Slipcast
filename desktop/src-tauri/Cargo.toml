@@ -37,33 +37,45 @@ getrandom.workspace = true
 base64.workspace = true
 tauri = { version = "2.13.1", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2.5.5"
-tauri-plugin-notification = "2.8.1"
 # Solo el lado servidor del saludo: el video del celular llega a la página por 127.0.0.1.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Diálogo de Windows para elegir archivos.
 rfd = { version = "0.18", default-features = false }
 # La misma versión que mirror-host.
 wasapi = "=0.28.0"
+# La nombra el código que genera `#[implement]`.
+windows-core = "0.62"
+# El sonido de lo que se graba llega en Opus.
+opus = "0.4"
 
 [dependencies.windows]
 workspace = true
 features = [
+    "Data_Xml_Dom",
+    "Foundation_Collections",
+    "UI_Notifications",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
     "Win32_System_IO",
+    "Win32_System_LibraryLoader",
     "Win32_System_Performance",
     "Win32_System_Pipes",
+    "Win32_System_Power",
     "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
     "Win32_System_Services",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
+    "Win32_UI_Notifications",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
@@ -71,3 +83,10 @@ features = [
 
 [dev-dependencies]
 tauri = { version = "2.13.1", features = ["test"] }
+# Solo en las pruebas: de aquí sale el H.264 que se graba. La misma versión que mirror-sim.
+openh264 = "0.9"
+
+# Y con esto se vuelve a leer, como lo leería cualquier programa de Windows.
+[dev-dependencies.windows]
+workspace = true
+features = ["Win32_System_Variant"]

@@ -3,6 +3,7 @@
   import { slide } from "svelte/transition";
   import { focus, onEscape } from "./focus";
   import type { AppRequest, DeviceView } from "../lib/contract";
+  import { say } from "../lib/language.svelte";
   import { facesFor, situation } from "../lib/scene";
   import { helperText, statusText } from "../lib/texts";
   import ClayIcon from "./ClayIcon.svelte";
@@ -41,23 +42,25 @@
   </div>
   {#if forgetting}
     <div class="text">
-      <p class="name">¿Olvidar {device.name}?</p>
-      <p class="nota">{helper ? "Ya no podrá encender este PC cuando estés fuera de casa." : "No podrá volver a entrar hasta que lo unas de nuevo."}</p>
+      <p class="name">{say(`¿Olvidar ${device.name}?`, `Forget ${device.name}?`)}</p>
+      <p class="nota">{helper
+        ? say("Ya no podrá encender este PC cuando estés fuera de casa.", "It will no longer be able to turn on this PC when you're away from home.")
+        : say("No podrá volver a entrar hasta que lo unas de nuevo.", "It won't be able to enter again until you pair it again.")}</p>
     </div>
-    <button class="boton arcilla chico peligro" onclick={() => request({ t: "forget", id: device.id })}>Olvidar</button>
-    <button class="accion" {@attach focus} onclick={() => (forgetting = false)}>Conservar</button>
+    <button class="boton arcilla chico peligro" onclick={() => request({ t: "forget", id: device.id })}>{say("Olvidar", "Forget")}</button>
+    <button class="accion" {@attach focus} onclick={() => (forgetting = false)}>{say("Conservar", "Keep")}</button>
   {:else if name !== null}
     <form onsubmit={rename}>
-      <input class="campo" {@attach focus} maxlength={MAX_NAME} bind:value={name} aria-label="Nombre del dispositivo" />
-      <button class="accion" disabled={!name.trim()}>Guardar</button>
+      <input class="campo" {@attach focus} maxlength={MAX_NAME} bind:value={name} aria-label={say("Nombre del dispositivo", "Device name")} />
+      <button class="accion" disabled={!name.trim()}>{say("Guardar", "Save")}</button>
     </form>
   {:else}
     <div class="text">
       <p class="name">{device.name}</p>
       <p class="nota">{helper ? helperText(device, now) : statusText(current, device, now)}</p>
     </div>
-    <button class="accion" title="Renombrar" aria-label="Renombrar {device.name}" {@attach from === "rename" && focus} onclick={() => { from = "rename"; name = device.name; }}><ClayIcon name="lapiz" size={28} /><span>Renombrar</span></button>
-    <button class="accion" title="Olvidar" aria-label="Olvidar {device.name}" {@attach from === "forget" && focus} onclick={() => { from = "forget"; forgetting = true; }}><ClayIcon name="olvidar" size={28} /><span>Olvidar</span></button>
+    <button class="accion" title={say("Renombrar", "Rename")} aria-label={say(`Renombrar ${device.name}`, `Rename ${device.name}`)} {@attach from === "rename" && focus} onclick={() => { from = "rename"; name = device.name; }}><ClayIcon name="lapiz" size={28} /><span>{say("Renombrar", "Rename")}</span></button>
+    <button class="accion" title={say("Olvidar", "Forget")} aria-label={say(`Olvidar ${device.name}`, `Forget ${device.name}`)} {@attach from === "forget" && focus} onclick={() => { from = "forget"; forgetting = true; }}><ClayIcon name="olvidar" size={28} /><span>{say("Olvidar", "Forget")}</span></button>
   {/if}
 </div>
 

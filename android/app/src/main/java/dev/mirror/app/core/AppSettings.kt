@@ -30,6 +30,11 @@ data class AppSettings(
     /** Al abrir la app, entrar al PC sin tocar nada más si está despierto. */
     val enterOnOpen: Boolean = false,
 
+    // Las notificaciones de este celular en el PC
+    val alerts: Boolean = false,
+    /** Las apps que la persona quitó, por su identificador. Las demás avisan todas. */
+    val mutedApps: Set<String> = emptySet(),
+
     /** Este equipo se queda en casa para encender el PC desde fuera. */
     val helper: Boolean = false,
 )

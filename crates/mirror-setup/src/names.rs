@@ -5,6 +5,7 @@
 
 use crate::system::Value;
 use std::path::{Path, PathBuf};
+use windows::core::GUID;
 
 /// Servicio de Windows.
 pub const SERVICE: &str = "Slipcast";
@@ -17,6 +18,14 @@ pub const FIREWALL_GROUP: &str = "Slipcast";
 /// Identificador de la app de escritorio: da nombre a sus carpetas de usuario y a sus avisos. El mismo que en
 /// `desktop/src-tauri/tauri.conf.json`.
 pub const APP_ID: &str = "com.getslipcast.app";
+
+/// Con este número conoce Windows a quien atiende los clics en los avisos de la app: así funcionan también desde el centro
+/// de notificaciones y con ella cerrada. El mismo que en `desktop/src-tauri/src/toast.rs`.
+pub(crate) const ACTIVATOR_ID: GUID = GUID::from_u128(0x110f7eca_1db2_4c73_823e_66574429a37f);
+pub(crate) const ACTIVATOR_KEY: &str = r"SOFTWARE\Classes\CLSID\{110F7ECA-1DB2-4C73-823E-66574429A37F}";
+/// Lo que ejecuta Windows al pulsar uno si la app no está abierta.
+pub(crate) const ACTIVATOR: Value =
+    Value { key: r"SOFTWARE\Classes\CLSID\{110F7ECA-1DB2-4C73-823E-66574429A37F}\LocalServer32", name: "" };
 
 /// La app arranca con Windows en la cuenta de cada usuario.
 pub(crate) const RUN: Value =
@@ -230,6 +239,20 @@ mod tests {
             let expected = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\{expected}");
             assert_eq!(format!(r"{key}\{name}"), expected);
         }
+        let activator = r"SOFTWARE\Classes\CLSID\{110F7ECA-1DB2-4C73-823E-66574429A37F}";
+        assert_eq!(ACTIVATOR_KEY, activator);
+        assert_eq!((ACTIVATOR.key, ACTIVATOR.name), (&*format!(r"{activator}\LocalServer32"), ""));
+    }
+
+    /// El acceso directo lleva el número, el registro dice a quién llama Windows con él, y la app se presenta con el
+    /// suyo. Con uno distinto en cualquiera de los tres, los clics en los avisos se pierden.
+    #[test]
+    fn los_avisos_los_atiende_la_app_que_dice_el_acceso_directo() {
+        let id = format!("{ACTIVATOR_ID:?}");
+        assert_eq!(ACTIVATOR_KEY, format!(r"SOFTWARE\Classes\CLSID\{{{id}}}"));
+        let app = include_str!("../../../desktop/src-tauri/src/toast.rs");
+        let literal = format!("GUID::from_u128(0x{})", id.to_lowercase().replace('-', "_"));
+        assert!(app.contains(&literal), "{literal}");
     }
 
     /// Windows solo enseña los avisos de la app si el acceso directo lleva su mismo identificador, y al desinstalar

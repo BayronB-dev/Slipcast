@@ -20,8 +20,8 @@ class SessionLink(
     val peer: String,
     /** El PC está viendo este celular por la misma conexión. */
     private val watched: () -> Boolean,
-    /** Por la misma conexión está llegando la versión nueva de la app. */
-    private val updating: () -> Boolean,
+    /** Por la misma conexión va o viene algo: un archivo, o la versión nueva de la app. */
+    private val carrying: () -> Boolean,
     private val request: (maxFps: Int) -> ViewRequest,
 ) {
     private val current = MutableStateFlow(SessionState())
@@ -103,11 +103,11 @@ class SessionLink(
         core.send(CoreCommand.StopView(peer, StreamKind.PC_SCREEN))
     }
 
-    /** Termina. La conexión se queda si el PC está viendo este celular o enviándole la versión nueva. */
+    /** Termina. La conexión se queda si el PC está viendo este celular o si va algo por ella. */
     fun leave() {
         core.setAudioEnabled(false)
         core.send(
-            if (watched() || updating()) CoreCommand.StopView(peer, StreamKind.PC_SCREEN) else CoreCommand.Disconnect(peer),
+            if (watched() || carrying()) CoreCommand.StopView(peer, StreamKind.PC_SCREEN) else CoreCommand.Disconnect(peer),
         )
         asked = null
         core.setActivePeer(null)

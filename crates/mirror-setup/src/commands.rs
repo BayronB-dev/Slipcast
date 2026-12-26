@@ -6,7 +6,7 @@
 
 use crate::names::SERVICE;
 use crate::package::Package;
-use crate::setup::{change, Aftermath, During, Failure, Progress, SetupError, Step};
+use crate::setup::{change, Aftermath, During, Failure, Progress, Said, SetupError, Step};
 use crate::windows::{harden, service, Windows};
 use sha2::{Digest, Sha256};
 use std::io;
@@ -22,7 +22,10 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// cuando la de antes funciona otra vez.
 pub fn update(package: &Path, digest: [u8; 32]) -> ExitCode {
     obey("actualizar", |system| {
-        const WHAT: &str = "No se pudo abrir el paquete de la versión nueva";
+        const WHAT: Said = (
+            "No se pudo abrir el paquete de la versión nueva",
+            "The new version's package couldn't be opened",
+        );
         let bytes = std::fs::read(package).during(WHAT).map_err(untouched)?;
         let package = open(&bytes, digest).during(WHAT).map_err(untouched)?;
         log::info!("se va a poner la {}", package.version());
@@ -51,7 +54,9 @@ pub fn rescue() -> ExitCode {
 }
 
 fn obey(order: &str, work: impl FnOnce(&Windows) -> Result<(), Failure>) -> ExitCode {
-    let ready = harden().and_then(|()| Windows::new()).during("No se pudo consultar Windows");
+    let ready = harden()
+        .and_then(|()| Windows::new())
+        .during(("No se pudo consultar Windows", "Windows couldn't be checked"));
     let result = ready.map_err(untouched).and_then(|system| work(&system));
     match &result {
         Ok(()) => log::info!("«{order}» terminó bien"),

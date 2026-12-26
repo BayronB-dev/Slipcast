@@ -71,7 +71,8 @@ class HistoriasCompletasDeLaVersionNueva : HistoriasConPantalla() {
         gone(OFFER)
         press("Ajustes")
         see(OFFER)
-        assertNull(find("Ahora no"))
+        // El inicio, que se está yendo, ofrece otra cosa con esas mismas palabras.
+        gone("Ahora no")
     }
 
     /** «Cortar» corta también lo que venía por esa conexión. El PC sigue ahí, y lo que se lee no puede decir otra cosa. */

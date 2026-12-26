@@ -11,10 +11,12 @@ Ve y maneja tu PC con Windows desde tu celular Android, y tu celular desde el PC
 | Usar el PC desde el celular | Usar el celular desde el PC |
 |---|---|
 | ![El escritorio del PC en un celular](design/fotos/desde-celular.webp) | ![El celular en una ventana del PC](design/fotos/desde-pc.webp) |
-| La pantalla del celular es un panel táctil, con teclado, teclas especiales y el sonido del PC. | Con el ratón y el teclado, oyendo su sonido. También puedes hacer capturas y soltar archivos en la ventana. |
+| La pantalla del celular es un panel táctil, con teclado, teclas especiales y el sonido del PC. | Con el ratón y el teclado, oyendo su sonido. También puedes hacer capturas, grabarlo en video y soltar archivos en la ventana. |
 
 - **Encender el PC** desde el celular, si estás en el Wi-Fi de tu casa y el PC va al router con cable. Bloquearlo, reiniciarlo o apagarlo, desde cualquier sitio.
 - **Copiar en un equipo y pegar en el otro** mientras están conectados.
+- **Enviar al PC** fotos, archivos y enlaces con el botón Compartir de cualquier app del celular.
+- **Ver en el PC las notificaciones** del celular, si las enciendes en él.
 - **Entrar con un toque**, con un widget o desde los ajustes rápidos de Android.
 
 ![Unir el celular, despertar el PC y el modo oscuro](design/fotos/pantallas.webp)
@@ -23,13 +25,13 @@ Ve y maneja tu PC con Windows desde tu celular Android, y tu celular desde el PC
 
 1. **En el PC**, descarga `Slipcast-Instalador.exe`, ábrelo, pulsa **Instalar** y acepta el permiso de Windows.
 2. **Une el celular** de una de estas formas, con los dos en la misma red:
-   - **Sin cable:** pulsa **Unir sin cable** y escanea el código con la cámara del celular. Se abre una página para descargar Slipcast; instálala (Android te pedirá permitirlo), ábrela y toca tu PC o escanea el código otra vez. Con eso ya manejas el PC. Para ver el celular desde el PC, permítelo en el celular cuando lo pida y activa lo que falte en **Ajustes**, **Permisos**.
+   - **Sin cable:** pulsa **Unir sin cable** y escanea el código con la cámara del celular. Se abre una página para descargar Slipcast; instálala (Android te pedirá permitirlo), ábrela y toca tu PC o escanea el código otra vez. Con eso ya manejas el PC. Para ver y manejar también el celular desde el PC, toca **Prepararlo** en el celular y sigue sus pasos.
    - **Con cable USB:** pulsa **Preparar por cable** y sigue los pasos. Es lo más completo: instala Slipcast en el celular y deja listos los permisos. Hay que activar antes la depuración por USB, y ahí te dice cómo.
 3. **En el celular**, abre Slipcast y toca **Entrar**. Para verlo desde el PC, pulsa **Ver celular**.
 
 Si al abrir el instalador sale «Windows protegió su PC», pulsa **Más información** y **Ejecutar de todas formas**, solo si lo descargaste de aquí. Después, Windows dirá «editor desconocido». Pasa porque Slipcast todavía no lleva una firma digital de pago.
 
-Los gestos, las teclas, cómo preparar el encendido y qué hacer si algo falla están en la **[guía](GUIA.md)**.
+Slipcast está en español y en inglés, según el idioma de cada equipo. Los gestos, las teclas, cómo preparar el encendido y qué hacer si algo falla están en la **[guía](GUIA.md)**.
 
 ## Seguridad
 

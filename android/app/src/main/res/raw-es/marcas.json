@@ -1,0 +1,158 @@
+{
+  "motorola": { "fabricantes": ["motorola"], "usb": ["22B8"] },
+  "google": { "fabricantes": ["google"] },
+  "samsung": {
+    "fabricantes": ["samsung"],
+    "usb": ["04E8"],
+    "depurar": [
+      "Abre Ajustes > Acerca del teléfono > Información de software y toca siete veces «Número de compilación».",
+      "Vuelve a Ajustes, baja hasta el final, abre «Opciones de desarrollador» y activa «Depuración por USB».",
+      "Si sale en gris, apaga antes «Bloqueador automático», en Ajustes > Seguridad y privacidad."
+    ],
+    "controlador": [
+      "En este PC, abre la página developer.samsung.com/android-usb-driver, descarga «Samsung Android USB Driver for Windows» e instálalo.",
+      "Vuelve a conectar el cable."
+    ],
+    "instalar": [
+      "Desbloquea el celular, pulsa Reintentar y acepta el aviso que aparezca en él.",
+      "Si no aparece ninguno, apaga antes «Bloqueador automático», en Ajustes > Seguridad y privacidad."
+    ],
+    "al_terminar": "Si apagaste el Bloqueador automático, ya puedes encenderlo otra vez. Para actualizar Slipcast habrá que volver a apagarlo.",
+    "actualizar": "En Ajustes > Seguridad y privacidad, apaga «Bloqueador automático», vuelve aquí y toca Actualizar. Después puedes encenderlo otra vez.",
+    "seguir": {
+      "texto": "Este celular pone a dormir las aplicaciones que no abres. En la lista «Aplicaciones sin autosuspensión», toca + y añade Slipcast. Está en los ajustes de Batería, en «Límites de uso en segundo plano».",
+      "abrir": [
+        { "accion": "com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY", "paquete": "com.samsung.android.lool", "numeros": { "activity_type": 2 } }
+      ]
+    }
+  },
+  "xiaomi": {
+    "fabricantes": ["xiaomi", "redmi", "poco"],
+    "usb": ["2717"],
+    "depurar": [
+      "Para preparar este celular hacen falta una tarjeta SIM y una cuenta de Xiaomi. Abre Ajustes > Acerca del teléfono y toca siete veces la versión del sistema: «Versión de OS», «Versión del SO» o «Versión de MIUI».",
+      "Abre Ajustes > Ajustes adicionales > Opciones de desarrollador y activa «Depuración USB», «Instalar vía USB» y «Depuración USB (ajustes de seguridad)».",
+      "Las dos últimas piden esa cuenta, la tarjeta SIM e internet. Cuando estén, reinicia el celular y vuelve a conectarlo."
+    ],
+    "instalar": [
+      "Abre Ajustes > Ajustes adicionales > Opciones de desarrollador y activa «Instalar vía USB». Pide una cuenta de Xiaomi, una tarjeta SIM e internet. Si ya lo estaba, reinicia el celular.",
+      "Desbloquea el celular, pulsa Reintentar y acepta enseguida el aviso que aparezca en él: se cierra solo."
+    ],
+    "permitir": [
+      "Abre Ajustes > Ajustes adicionales > Opciones de desarrollador y activa «Depuración USB (ajustes de seguridad)». Pide una cuenta de Xiaomi, una tarjeta SIM e internet.",
+      "Reinicia el celular, vuelve a conectar el cable y pulsa Reintentar."
+    ],
+    "seguir": {
+      "texto": "Este celular no deja que Slipcast arranque solo ni que siga en marcha. En la lista que se abre, activa Slipcast. Se llama «Inicio automático» o «Autoencendido en segundo plano».",
+      "abrir": [
+        { "accion": "miui.intent.action.OP_AUTO_START" },
+        { "paquete": "com.miui.securitycenter", "clase": "com.miui.permcenter.autostart.AutoStartManagementActivity" }
+      ]
+    },
+    "ventana": {
+      "texto": "Para mostrar la pantalla en el PC, Slipcast abre una ventana un instante, y este celular no lo permite de fábrica. Activa «Abrir nuevas ventanas mientras se ejecuta en segundo plano» y «Mostrar en pantalla de bloqueo».",
+      "abrir": [
+        { "accion": "miui.intent.action.APP_PERM_EDITOR", "paquete": "com.miui.securitycenter", "app": "extra_pkgname" }
+      ]
+    },
+    "restringido": [
+      "Toca el botón e intenta activar Slipcast. Si no lo ves, mira en «Aplicaciones descargadas». Si Android dice que está restringido, cierra ese aviso y vuelve aquí.",
+      "En la información de Slipcast, baja hasta el final y toca «Permitir configuración restringida». Si no sale esa opción, vuelve e intenta activarlo primero.",
+      "Vuelve a intentarlo: ahora ya deja activarlo."
+    ]
+  },
+  "oppo": {
+    "fabricantes": ["oppo", "realme", "oneplus"],
+    "usb": ["22D9", "2A70"],
+    "depurar": [
+      "Abre Ajustes > Acerca del dispositivo > Versión y toca siete veces «Número de compilación» o «Número de versión». Puede pedirte tu contraseña.",
+      "Abre Ajustes > Sistema y actualizaciones > Opciones de desarrollador y activa «Depuración USB». En algunos está en Ajustes adicionales.",
+      "Al final de esa lista, activa también «Desactivar supervisión de permisos», si aparece."
+    ],
+    "instalar": [
+      "En Opciones de desarrollador, activa «Instalar vía USB», si aparece.",
+      "Desbloquea el celular, pulsa Reintentar y acepta el aviso que aparezca en él."
+    ],
+    "permitir": [
+      "Al final de Opciones de desarrollador, activa «Desactivar supervisión de permisos». Si no aparece, pon el celular en inglés un momento: ahí se llama «Disable permission monitoring» o «Disable system optimization».",
+      "Apaga y enciende «Depuración USB», y pulsa Reintentar. Después puedes dejar todo como estaba."
+    ],
+    "al_terminar": "Si activaste «Desactivar supervisión de permisos», ya puedes apagarla: Slipcast conserva los suyos.",
+    "seguir": {
+      "texto": "Este celular cierra las aplicaciones que no usas. Abre «Uso de batería» y activa «Permitir actividad en segundo plano» y «Permitir inicio automático»."
+    }
+  },
+  "vivo": {
+    "fabricantes": ["vivo", "iqoo"],
+    "usb": ["2D95"],
+    "depurar": [
+      "Abre Ajustes > Acerca del teléfono > Información del software y toca siete veces «Número de compilación» o «Versión de software».",
+      "Abre Ajustes > Sistema > Opciones para desarrolladores y activa «Depuración por USB»."
+    ],
+    "seguir": {
+      "texto": "Este celular cierra las aplicaciones que no usas. En Ajustes, busca «Alto consumo de energía en segundo plano» y actívalo para Slipcast. Haz lo mismo con «Inicio automático».",
+      "abrir": [{ "accion": "android.settings.SETTINGS" }]
+    }
+  },
+  "honor": {
+    "fabricantes": ["honor"],
+    "usb": ["339B"],
+    "depurar": [
+      "Abre Ajustes > Acerca del teléfono y toca siete veces «Número de compilación». Puede pedirte tu PIN.",
+      "Abre Ajustes > Sistema y actualizaciones > Opciones de desarrollador y activa «Depuración por USB»."
+    ],
+    "seguir": {
+      "texto": "Este celular cierra las aplicaciones que no usas. En Ajustes, busca «Inicio de aplicaciones», apaga el interruptor de Slipcast y deja activados «Inicio automático» y «Ejecutar en segundo plano».",
+      "abrir": [{ "accion": "android.settings.SETTINGS" }]
+    }
+  },
+  "huawei": {
+    "fabricantes": ["huawei"],
+    "usb": ["12D1"],
+    "depurar": [
+      "Abre Ajustes > Acerca del teléfono y toca siete veces «Número de compilación» o «Versión de software».",
+      "En Ajustes, busca «Opciones del desarrollador», y activa «Permitir depuración ADB en modo solo carga» y «Depuración por USB»."
+    ],
+    "seguir": {
+      "texto": "Este celular cierra las aplicaciones que no usas. En Ajustes, busca «Inicio de aplicaciones», apaga el interruptor de Slipcast y deja activados «Inicio automático» y «Ejecutar en segundo plano».",
+      "abrir": [
+        { "paquete": "com.huawei.systemmanager", "clase": "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity" },
+        { "accion": "android.settings.SETTINGS" }
+      ]
+    }
+  },
+  "transsion": {
+    "fabricantes": ["tecno", "infinix", "itel", "transsion"],
+    "depurar": [
+      "Abre Ajustes > Mi teléfono, o Acerca del teléfono, y toca siete veces «Número de compilación».",
+      "Abre Ajustes > Sistema > Opciones de desarrollador y activa «Depuración USB»."
+    ],
+    "seguir": {
+      "texto": "Este celular cierra las aplicaciones que no usas. Abre la aplicación Phone Master, busca «Inicio automático» y activa Slipcast.",
+      "abrir": [{ "paquete": "com.transsion.phonemaster", "clase": "com.cyin.himgr.autostart.AutoStartActivity" }]
+    }
+  },
+  "otra": {
+    "fabricantes": [],
+    "depurar": [
+      "Abre Ajustes o Configuración, entra en Acerca del teléfono y toca siete veces «Número de compilación» o la versión del sistema.",
+      "Busca «Opciones de desarrollador» con la lupa de Ajustes y activa ahí «Depuración por USB»."
+    ],
+    "instalar": [
+      "Desbloquea el celular, pulsa Reintentar y acepta el aviso que aparezca en él.",
+      "Si no aparece ninguno, en Opciones de desarrollador desactiva «Verificar aplicaciones por USB» y activa «Instalar vía USB», si la ves."
+    ],
+    "permitir": [
+      "En Opciones de desarrollador, activa «Depuración USB (ajustes de seguridad)» o «Desactivar supervisión de permisos», la que aparezca.",
+      "Reinicia el celular, vuelve a conectar el cable y pulsa Reintentar."
+    ],
+    "seguir": {
+      "texto": "Este celular cierra las aplicaciones que no usas. Abre «Batería» y elige «Sin restricciones». Si en Ajustes hay una opción de inicio automático, actívala para Slipcast."
+    },
+    "restringido": [
+      "Toca el botón e intenta activar Slipcast. Si no lo ves, mira en «Aplicaciones instaladas» o «descargadas». Si Android dice que está restringido, cierra ese aviso y vuelve aquí.",
+      "En la información de Slipcast, toca ⋮ o baja hasta el final, y elige «Permitir configuración restringida». Si no sale esa opción, vuelve e intenta activarlo primero.",
+      "Vuelve a intentarlo: ahora ya deja activarlo."
+    ]
+  }
+}

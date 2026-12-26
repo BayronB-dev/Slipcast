@@ -1,16 +1,20 @@
 package dev.mirror.app
 
+import android.app.Notification
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsProperties
 import dev.mirror.app.core.CoreCommand
 import dev.mirror.app.core.CoreEvent
 import dev.mirror.app.core.NearPc
 import dev.mirror.app.core.Pairing
 import dev.mirror.app.core.PcStatus
+import dev.mirror.app.core.PhoneNotice
 import dev.mirror.app.quick.QuickActivity
 import dev.mirror.app.service.MirrorService
 import dev.mirror.app.session.SessionActivity
 import java.io.File
 import java.nio.file.Files
+import java.time.Duration
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -24,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * La app tal como la ve quien la usa: se abre, se lee lo que hay en pantalla y se toca. Detrás están el núcleo
@@ -319,6 +324,88 @@ class HistoriasCompletasDeLasPantallas : HistoriasConPantalla() {
         assertEquals(emptySet<String>(), MirrorService.unanswered.value)
     }
 
+    // --- Manejar también el celular, y ver sus notificaciones ---
+
+    /** Unirse sin cable no da permiso ni lo pide a la fuerza: se ofrece, se consiente y se acaba donde se prepara. */
+    @Test
+    fun recien_unidos_se_ofrece_preparar_tambien_el_celular() {
+        startService()
+        val computer = Computer()
+        val peer = pair(computer)
+        open()
+        see(CONTROL)
+        press("Prepararlo")
+        see("PC de la sala quiere ver y manejar este celular")
+        assertEquals("todavía no", emptySet<String>(), graph.allowed.value)
+        show(1_200)
+        press("Permitir")
+        assertEquals(setOf(peer), graph.allowed.value)
+        see("Repararse solo")
+        see("Activa Slipcast en Accesibilidad. Solo se usa para tocar y escribir cuando lo haces desde tu PC.")
+        press("Volver")
+        see("Entrar")
+        gone(CONTROL)
+        // Lo que le falte se sigue diciendo donde siempre.
+        see(ACCESSIBILITY)
+    }
+
+    @Test
+    fun a_quien_dice_que_no_quiere_manejarlo_no_se_le_vuelve_a_ofrecer() {
+        startService()
+        val computer = Computer()
+        pair(computer)
+        open()
+        see(CONTROL)
+        assertEquals("cerrar la app no es contestar", graph.peers.value.single().id, afterRestart().controlOffer.due.value)
+        press("Ahora no")
+        gone(CONTROL)
+        assertEquals(emptySet<String>(), graph.allowed.value)
+        assertNull("ni al volver a abrir la app", afterRestart().controlOffer.due.value)
+    }
+
+    /** Desde encenderlas en Ajustes hasta que el núcleo del PC recibe una. */
+    @Test
+    fun las_notificaciones_se_explican_se_permiten_y_llegan_al_pc() {
+        startService()
+        val computer = Computer()
+        val peer = pair(computer)
+        computer.order("version 0.5.0")
+        open()
+        press("Ajustes")
+        press("Notificaciones en el PC")
+        see("¿Ver en tu PC las notificaciones de este celular?")
+        show(1_200)
+        press("Continuar")
+        // Solo van a quien puede ver este celular.
+        see("PC de la sala quiere ver y manejar este celular")
+        assertEquals(false, graph.settings.value.alerts)
+        show(1_200)
+        press("Permitir")
+        assertEquals(setOf(peer) to true, graph.allowed.value to graph.settings.value.alerts)
+        // Y falta que Android deje leerlas: es lo primero que se ve, aunque también falte lo demás.
+        see("Para enseñar en tu PC las notificaciones de este celular.")
+
+        val alerts = graph.alerts!!
+        val hello = PhoneNotice("0|com.ejemplo|1|null|1", "com.ejemplo", "Mensajes", "Ana", "Hola")
+        computer.after("Signal", "Alert") { alerts.posted { hello } }
+        until("que el PC lo confirme") { events.any { it is CoreEvent.AlertEnded && it.ok } }
+        computer.after("Signal", "AlertGone") { alerts.removed(hello.key) }
+        assertEquals("nada de lo que dice sale en ningún registro", 0, computer.count("Signal", "Ana"))
+        press("Volver")
+        see("Qué apps avisan")
+        press("Qué apps avisan")
+        press("Mensajes")
+        assertEquals(setOf("com.ejemplo"), graph.settings.value.mutedApps)
+        press("Volver")
+        see("Todas menos una")
+        // Apagarlas no pregunta nada, y la segunda vez no se explican.
+        press("Notificaciones en el PC")
+        assertEquals(false, graph.settings.value.alerts)
+        gone("Qué apps avisan")
+        press("Notificaciones en el PC")
+        assertEquals(true, graph.settings.value.alerts)
+    }
+
     // --- Entrar al abrir ---
 
     @Test
@@ -382,9 +469,37 @@ class HistoriasCompletasDeLasPantallas : HistoriasConPantalla() {
         assertNull("con el PC apagado se queda en el inicio", opened(6_000))
     }
 
+    /** Con la app abierta y el servicio en marcha. En Android 16, donde lo lleva el sistema, se prueba en IdiomaEnVivo. */
+    @Test
+    fun el_idioma_se_elige_en_ajustes_y_se_sigue_donde_se_estaba() {
+        startService()
+        pair(Computer())
+        open(Intent())
+        see("Entrar")
+        press("Ajustes")
+        see("Automático es el del celular.")
+        // Aquí la pantalla vuelve a nacer, y para eso hace falta un cuadro enseguida. En Ajustes nada se mueve sin fin.
+        ShadowChoreographer.setPaused(false)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
+        pass(100)
+        tap("English")
+        pass(200)
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        see("Automatic follows the phone.")
+        assertEquals("la ficha corrió hasta él", true, find("English")!!.config[SemanticsProperties.Selected])
+        val spanish = Regex("[áéíóúñ¿¡«»]|\\b(el|la|los|con|sin|que|para|por|tu|su|celular)\\b")
+        assertEquals("sigue en Ajustes, y entero en inglés", emptyList<String>(), texts().filter { it != "Español" && spanish.containsMatchIn(it.replace("PC de la sala", "")) })
+        assertEquals("Available to your PC", shadowOf(service()).lastForegroundNotification.extras.getString(Notification.EXTRA_TITLE))
+        press("Back")
+        see("Enter")
+        see("Awake, at home")
+    }
+
     private companion object {
         const val ACCESSIBILITY = "Para manejar este celular desde el PC, activa Slipcast en Accesibilidad."
         const val BUSY = "Tu PC está atendiendo a otro celular. Mira\u00A0su\u00A0pantalla."
+        const val CONTROL = "¿Manejar también este celular desde PC de la sala?"
         const val OFFER = "Slipcast puede entrar a tu PC en cuanto lo abras. Se cambia en Ajustes."
     }
 }

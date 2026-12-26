@@ -57,6 +57,9 @@ internal object NativeCore {
     /** El núcleo pasa a ser dueño de [fd] y lo cierra. */
     external fun acceptFile(handle: Long, peer: String, id: Long, fd: Int)
 
+    /** Lo mismo con el que se envía. */
+    external fun sendFile(handle: Long, peer: String, id: Long, name: String, size: Long, fd: Int)
+
     /**
      * Quita de un informe los nombres, las direcciones y las claves: la misma limpieza que usa el PC. [names]:
      * lista JSON de parejas, cada nombre que se conozca y con qué cambiarlo. Null si no se pudo: sin limpiar no

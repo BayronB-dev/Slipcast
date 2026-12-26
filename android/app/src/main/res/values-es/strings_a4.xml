@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ajustes">Ajustes</string>
+    <string name="volver">Volver</string>
+    <string name="cancelar">Cancelar</string>
+
+    <!-- Unir -->
+    <string name="unir_titulo">Une tu PC con tu celular</string>
+    <!-- «Unir sin cable» es lo que enseña un PC que aún no tiene ningún equipo. -->
+    <string name="unir_texto">En el PC, abre Slipcast y elige «Unir sin cable» o «Añadir dispositivo».</string>
+    <string name="unir_tarda">¿No aparece tu PC? Los dos deben estar en la misma red.</string>
+    <string name="unir_sin_red">Conecta este celular al Wi-Fi de tu casa.</string>
+    <string name="unir_abrir_wifi">Conectar al Wi-Fi</string>
+    <string name="unir_encontrado">%s está en tu red.</string>
+    <string name="unir_varios">Hay varios PC en tu red. Toca el tuyo.</string>
+    <string name="unir_con">Unir con %s</string>
+    <string name="unir_escanear">Escanear el código</string>
+    <string name="unir_cable">Usar el cable USB</string>
+    <string name="unir_perdida">Se perdió la clave que unía este celular con tu PC. Únelos otra vez para volver a entrar.</string>
+    <string name="unir_uniendo">Uniendo los dos equipos</string>
+    <string name="unir_ocupado">Tu PC está atendiendo a otro celular. Mira\u00A0su\u00A0pantalla.</string>
+    <string name="unir_numero">Escribe este número en %s</string>
+    <string name="unir_no_coincidio">No coincidió. Escríbelo otra vez.</string>
+    <plurals name="unir_intentos">
+        <item quantity="one">Te queda %d intento.</item>
+        <item quantity="other">Te quedan %d intentos.</item>
+    </plurals>
+    <string name="unir_aceptar">Falta aceptar en el PC</string>
+    <string name="unir_aceptar_texto">Windows pregunta si este celular puede unirse. Pulsa\u00A0Sí.</string>
+    <string name="unir_listo">Unidos</string>
+
+    <!-- La cámara -->
+    <string name="emparejar_titulo">Une tu PC</string>
+    <string name="emparejar_texto">Abre Slipcast en el PC, elige «Unir sin cable» o «Añadir dispositivo» y escanea el código.</string>
+    <string name="emparejar_cable">También puedes usar el cable USB</string>
+    <string name="emparejar_sin_codigo">Unir con %s sin código</string>
+    <string name="emparejar_elegir">Elegir un PC de tu red</string>
+    <string name="emparejar_camara">Cámara para leer el código del PC</string>
+    <string name="camara_permiso">Para leer el código hace falta la cámara. No se guarda ninguna imagen.</string>
+    <string name="camara_permitir">Permitir la cámara</string>
+    <string name="camara_negada">La cámara está bloqueada para Slipcast. Actívala en los permisos de la app o usa el cable USB.</string>
+    <string name="camara_ajustes">Abrir los permisos</string>
+    <string name="camara_fallo">No se pudo abrir la cámara. Cierra las apps que la estén usando o usa el cable USB.</string>
+    <string name="camara_reintentar">Reintentar</string>
+    <string name="error_no_es_mirror">Ese código no es de Slipcast. Escanea el que aparece en el PC.</string>
+    <string name="error_codigo_danado">El código no se leyó completo. Acerca el celular a la pantalla.</string>
+    <!-- Nadie contestó a Windows, se cerró la pantalla del PC o dos celulares usaron el mismo código. -->
+    <string name="error_sin_aceptar">No se llegó a aceptar en el PC. Inténtalo otra vez y pulsa Sí cuando Windows pregunte.</string>
+    <string name="error_no_aceptado">No se aceptó en el PC. Inténtalo otra vez y pulsa Sí cuando Windows pregunte.</string>
+    <string name="error_intentos">Hubo demasiados intentos. Pide otro código en el PC y vuelve a probar.</string>
+    <string name="error_numero">El número no coincidió ninguna de las tres veces. Inténtalo otra vez: saldrá uno nuevo.</string>
+    <string name="error_sin_respuesta">El PC no respondió. Comprueba que siga enseñando el código y que los dos estén en la misma red.</string>
+    <string name="error_otra_red">El PC está en otra red. Conecta este celular a la misma y vuelve a intentarlo.</string>
+    <string name="error_version">Ese PC tiene otra versión de Slipcast. Pon la última en los dos equipos y escanea el código nuevo.</string>
+    <string name="cable_titulo">Unir con el cable USB</string>
+    <string name="cable_texto">También deja listos los permisos para manejar este celular desde el PC.</string>
+    <string name="cable_paso_1">En Ajustes, abre Acerca del teléfono y toca siete veces Número de compilación.</string>
+    <string name="cable_paso_2">En Opciones para desarrolladores, activa Depuración por USB.</string>
+    <string name="cable_paso_3">Conecta el cable al PC. Allí, abre Slipcast y pulsa Preparar por cable. Si ya tiene otro equipo unido, está en Añadir dispositivo.</string>
+    <string name="cable_paso_4">Acepta el aviso que aparecerá aquí y, después, el de Windows en el PC.</string>
+    <string name="cable_ajustes">Abrir los ajustes</string>
+    <string name="cable_escanear">Prefiero escanear el código</string>
+
+    <!-- Inicio: cómo está el PC -->
+    <string name="pc_buscando">Buscando tu PC</string>
+    <string name="pc_despierto_casa">Despierto, en casa</string>
+    <string name="pc_despierto_fuera">Despierto, por internet</string>
+    <string name="pc_bloqueado_casa">Despierto y bloqueado, en casa</string>
+    <string name="pc_bloqueado_fuera">Despierto y bloqueado, por internet</string>
+    <string name="pc_sin_sesion">Despierto. Nadie ha iniciado sesión en Windows</string>
+    <string name="pc_ocupado">Despierto. Otro equipo lo está usando</string>
+    <string name="pc_apagado">Apagado desde %s</string>
+    <string name="pc_suspendido">Suspendido desde %s</string>
+    <string name="pc_reiniciando">Reiniciando</string>
+    <string name="pc_reiniciando_detalle">Volverá en un par de minutos.</string>
+    <string name="pc_no_responde">Tu PC no responde. Puede estar apagado o sin conexión.</string>
+    <string name="pc_no_responde_solo_casa">Tu PC no responde en esta red. Tienes activado Solo en casa.</string>
+    <string name="pc_no_responde_hay_corriente">Tu PC no responde, pero hay corriente en casa. Puede estar apagado de golpe.</string>
+    <string name="pc_casa_sin_senal">No hay señal de tu casa. Puede faltar internet o corriente.</string>
+    <string name="pc_celular_sin_red">Este celular no tiene conexión. Activa el Wi-Fi o los datos.</string>
+    <string name="pc_mirror_cerrado">Slipcast se cerró en el PC. Ábrelo allí para volver a entrar.</string>
+    <string name="pc_reinicio_largo">Tarda más de lo normal en reiniciar. Puede estar instalando actualizaciones.</string>
+    <string name="version_pc_antigua">Tu PC tiene una versión antigua de Slipcast. Actualízala allí para volver a entrar.</string>
+    <string name="version_celular_antigua">Tu PC tiene una versión más nueva de Slipcast. Conecta este celular con el cable y actualízalo desde el PC.</string>
+    <string name="pc_mirando">Tu PC está viendo este celular</string>
+
+    <string name="enlace_casa">Conexión directa en casa</string>
+    <string name="enlace_directo">Conexión directa</string>
+    <string name="enlace_rele">Conexión por relé, algo más lenta</string>
+    <string name="enlace_cortado">Se cortó. Volviendo a conectar</string>
+
+    <!-- Completan "Apagado desde …" -->
+    <string name="desde_la">la %s</string>
+    <string name="desde_las">las %s</string>
+    <string name="desde_ayer_la">ayer a la %s</string>
+    <string name="desde_ayer_las">ayer a las %s</string>
+    <string name="desde_el">el %s</string>
+    <!-- Cómo se escribe un día: «20 de diciembre». Las letras son las de DateTimeFormatter. -->
+    <string name="desde_dia">d \'de\' MMMM</string>
+
+    <!-- Acciones -->
+    <string name="entrar">Entrar</string>
+    <string name="despertar">Despertar</string>
+    <string name="reintentar">Reintentar</string>
+    <string name="activar_conexion">Activar la conexión</string>
+    <string name="bloquear">Bloquear</string>
+    <string name="reiniciar">Reiniciar</string>
+    <string name="apagar">Apagar</string>
+    <string name="cortar">Cortar</string>
+    <string name="estoy_en_casa">Estoy en casa</string>
+
+    <string name="apagar_pregunta">¿Apagar %s?</string>
+    <string name="apagar_aviso">Se cerrará lo que tenga abierto. Guarda antes tu trabajo.</string>
+    <string name="apagar_sin_vuelta">Si lo apagas ahora, no podrás encenderlo hasta volver a casa.</string>
+    <string name="apagar_sin_ayudante">Si lo apagas ahora, no podrás encenderlo hasta volver a casa: no tienes un ayudante que lo haga por ti.</string>
+    <string name="apagar_ayudante_ausente">Si lo apagas ahora, no podrás encenderlo hasta volver a casa: tu ayudante no está en línea.</string>
+    <string name="apagar_ayudante_no_puede">Si lo apagas ahora, no podrás encenderlo hasta volver a casa: tu ayudante no puede hacerlo.</string>
+    <string name="apagar_sin_probar">Se cerrará lo que tenga abierto. Todavía no lo has encendido desde aquí: pruébalo la primera vez estando en casa.</string>
+    <string name="apagar_windows_no_listo">Se cerrará lo que tenga abierto. Además, su Windows no tiene activado el encendido por red: quizá tengas que encenderlo a mano.</string>
+    <string name="reiniciar_pregunta">¿Reiniciar %s?</string>
+    <string name="reiniciar_aviso">Se cerrará lo que tenga abierto. Podrás entrar otra vez en un par de minutos.</string>
+
+    <string name="pidiendo_apagar">Pidiendo que se apague</string>
+    <string name="pidiendo_reiniciar">Pidiendo que se reinicie</string>
+    <string name="pidiendo_suspender">Pidiendo que se suspenda</string>
+    <string name="pidiendo_bloquear">Pidiendo que se bloquee</string>
+    <string name="se_apagara">Se apagará en unos segundos.</string>
+    <string name="se_reiniciara">Se reiniciará en unos segundos.</string>
+    <string name="se_bloqueara">Se bloqueará en unos segundos.</string>
+    <string name="se_suspendera">Se suspenderá en unos segundos.</string>
+    <string name="cancelando">Cancelando</string>
+    <string name="cancelando_detalle">Falta que el PC conteste.</string>
+    <string name="energia_sin_respuesta">El PC no contestó. Inténtalo otra vez y, si sigue igual, revisa que los dos tengan bien la hora.</string>
+    <string name="energia_no_permitido">Este PC no lo permite.</string>
+    <string name="energia_fallo">El PC no pudo hacerlo. Entra para ver qué lo impide.</string>
+    <string name="energia_tarde">Ya era tarde para cancelarlo.</string>
+    <string name="energia_cancelar_sin_respuesta">El PC no contestó. Puede que siga adelante.</string>
+
+    <!-- Encender -->
+    <string name="despertando_segundos">Despertando, %d s</string>
+    <string name="despertando_enviando">Enviando la señal para encenderlo.</string>
+    <string name="despertando_local">La señal salió por tu Wi-Fi. Falta que el PC conteste.</string>
+    <string name="despertando_ayudante">Tu ayudante la envió desde casa. Falta que el PC conteste.</string>
+    <string name="despertando_tarde">Tarda más de lo normal. Puede estar instalando actualizaciones.</string>
+    <string name="no_desperto">Todavía no contesta. Si el PC no arranca, revisa esto:</string>
+    <string name="revisar_corriente">Que tenga corriente: la regleta y el interruptor de atrás, encendidos.</string>
+    <string name="revisar_corte">Si hubo un corte de luz, enciéndelo una vez con su botón.</string>
+    <string name="revisar_cable">Que el cable de red esté bien conectado al PC y al router.</string>
+    <string name="revisar_red">Que este celular esté en el Wi-Fi de tu casa.</string>
+    <string name="revisar_windows">Que Windows lo permita. En el PC, abre Slipcast, Ajustes, Encendido.</string>
+    <string name="revisar_bios">Que su BIOS lo permita. Enciéndelo con su botón y mira los pasos en Slipcast, Ajustes, Encendido.</string>
+    <string name="senal_sin_wifi">La señal para encenderlo no salió. Revisa el Wi-Fi de este celular y, si usas una VPN, apágala.</string>
+    <string name="senal_sin_ayudante">La señal para encenderlo no salió: tu ayudante no contestó o no pudo enviarla. Revisa que siga encendido y en el Wi-Fi de tu casa.</string>
+    <string name="encender_sin_direccion">Para encenderlo desde aquí, el PC tiene que estar conectado al router con un cable de red. Si ya lo está, abre Slipcast una vez mientras esté despierto.</string>
+    <string name="encender_desde_casa">Para encenderlo, conéctate al Wi-Fi de tu casa.</string>
+    <string name="encender_otra_red">Este no parece el Wi-Fi de tu casa, y el PC solo se puede encender desde allí.</string>
+    <string name="encender_solo_casa">Tienes activado Solo en casa: conéctate a tu Wi-Fi para encenderlo.</string>
+    <string name="encender_sin_ayudante">Para encenderlo, conéctate al Wi-Fi de tu casa. Desde fuera hace falta un ayudante: un celular viejo o un televisor con Slipcast que se quede allí.</string>
+    <string name="encender_otra_red_sin_ayudante">Este no parece el Wi-Fi de tu casa. Para encenderlo desde fuera hace falta un ayudante: un celular viejo o un televisor con Slipcast que se quede allí.</string>
+    <string name="encender_buscando_ayudante">Buscando a tu ayudante para poder encenderlo.</string>
+    <string name="encender_ayudante_ausente">Tu ayudante no está en línea: puede faltarle corriente o internet. Sin él, solo podrás encenderlo desde el Wi-Fi de tu casa.</string>
+    <string name="encender_ayudante_no_puede">Tu ayudante contesta, pero ahora no puede encenderlo. Revisa que esté en el Wi-Fi de tu casa y con la hora bien puesta.</string>
+
+    <!-- Avisos -->
+    <string name="aviso_ayudante_ausente">Tu ayudante no está en línea. Fuera de casa no podrías encender el PC.</string>
+    <string name="aviso_ayudante_no_puede">Tu ayudante no puede encender el PC. Revisa que esté en el Wi-Fi de tu casa y con la hora bien puesta.</string>
+    <string name="falta_accesibilidad">Para manejar este celular desde el PC, activa Slipcast en Accesibilidad.</string>
+    <string name="falta_ventana">Para ver este celular desde el PC falta un permiso. Toca aquí para darlo.</string>
+    <string name="aviso_cerrado">Este celular cerró Slipcast y tu PC no podía encontrarlo. Toca aquí para evitarlo.</string>
+    <string name="ofrecer_entrar">Slipcast puede entrar a tu PC en cuanto lo abras. Se cambia en Ajustes.</string>
+    <string name="ofrecer_entrar_si">Activar</string>
+    <string name="ofrecer_entrar_no">No</string>
+    <string name="aviso_sin_guardar">No se pudo guardar la unión con tu PC. Si cierras Slipcast, tendrás que unirlos otra vez.</string>
+
+    <!-- Ajustes -->
+    <string name="grupo_entrar">Entrar con un toque</string>
+    <string name="entrar_al_abrir">Entrar al abrir</string>
+    <string name="entrar_al_abrir_detalle">Al abrir Slipcast, entra a tu PC si está despierto.</string>
+    <string name="entrar_boton">Botón en los ajustes rápidos</string>
+    <string name="entrar_boton_detalle">Dice cómo está tu PC y entra desde cualquier app.</string>
+    <string name="entrar_boton_a_mano">Abre los ajustes rápidos, toca el lápiz y arrastra Slipcast hasta tus botones.</string>
+    <string name="entrar_widget">Widget en la pantalla de inicio</string>
+    <string name="entrar_widget_detalle">Tu PC y cómo está, a un toque de entrar.</string>
+    <string name="entrar_widget_a_mano">Mantén pulsada la pantalla de inicio, toca Widgets y elige Slipcast.</string>
+    <string name="entrar_puesto">Ya está puesto.</string>
+
+    <string name="grupo_ver">Ver y manejar el PC</string>
+    <string name="imagen">Imagen</string>
+    <string name="imagen_automatica">Automática</string>
+    <string name="imagen_fluida">Fluida</string>
+    <string name="imagen_nitida">Nítida</string>
+    <string name="imagen_automatica_detalle">Se adapta a tu red.</string>
+    <string name="imagen_fluida_detalle">Más movimiento y menos detalle.</string>
+    <string name="imagen_nitida_detalle">Texto más claro. Gasta más datos.</string>
+    <string name="cursor">Cursor</string>
+    <string name="cursor_panel">Panel táctil</string>
+    <string name="cursor_directo">Toque directo</string>
+    <string name="cursor_panel_detalle">El dedo lo mueve como en un portátil.</string>
+    <string name="cursor_directo_detalle">Tocas justo donde quieres pulsar.</string>
+    <string name="velocidad">Velocidad del cursor</string>
+    <string name="velocidad_lenta">Lenta</string>
+    <string name="velocidad_normal">Normal</string>
+    <string name="velocidad_rapida">Rápida</string>
+    <string name="sonido">Sonido del PC</string>
+    <string name="desplazamiento">Desplazamiento natural</string>
+    <string name="desplazamiento_detalle">El contenido sigue a tus dedos.</string>
+    <string name="vibracion">Vibración</string>
+    <string name="vibracion_detalle">Al hacer clic y al arrastrar.</string>
+    <string name="portapapeles">Portapapeles compartido</string>
+    <string name="portapapeles_detalle">Lo que copias en un equipo se pega en el otro.</string>
+    <string name="datos_conexion">Datos de la conexión</string>
+    <string name="datos_conexion_detalle">Muestra el retardo y los cuadros por segundo.</string>
+
+    <string name="grupo_dejar">Desde el PC</string>
+    <string name="dejar_pc">Puede ver y manejar este celular</string>
+    <string name="permisos">Permisos</string>
+    <string name="permisos_listos">Todo listo</string>
+    <plurals name="permisos_faltan">
+        <item quantity="one">Falta %d</item>
+        <item quantity="other">Faltan %d</item>
+    </plurals>
+
+    <string name="grupo_equipos">Equipos</string>
+    <string name="este_celular">Este celular</string>
+    <string name="nombre_nuevo">Cambiar el nombre</string>
+    <string name="nombre_guardar">Guardar</string>
+    <string name="unir_otro">Unir otro PC</string>
+    <string name="unir_otra_vez">Unir otra vez</string>
+    <string name="equipo_pc_elegido">PC que aparece en el inicio</string>
+    <string name="equipo_pc_elegir">Mostrar en el inicio</string>
+    <string name="equipo_ayudante">Ayudante. Se quita desde el PC.</string>
+    <string name="equipo_ayudante_en_linea">Ayudante, en línea. Se quita desde el PC.</string>
+    <string name="equipo_ayudante_ausente">Ayudante, sin conexión. Se quita desde el PC.</string>
+    <string name="equipo_ayudante_no_puede">Ayudante, ahora no puede encender el PC. Se quita desde el PC.</string>
+    <string name="equipo_celular">Celular</string>
+    <string name="olvidar">Olvidar</string>
+    <string name="olvidar_equipo">Olvidar %s</string>
+    <string name="olvidar_pregunta">¿Olvidar %s?</string>
+    <string name="olvidar_aviso">Dejarán de conocerse. Para volver a entrar tendrás que unirlos otra vez.</string>
+
+    <string name="grupo_conexion">Conexión</string>
+    <string name="solo_casa">Solo en casa</string>
+    <string name="solo_casa_detalle">No usa internet. Fuera de casa no podrás entrar.</string>
+    <string name="ayudante">Usar como ayudante</string>
+    <string name="ayudante_detalle">Este equipo se queda en casa y enciende tu PC cuando estás fuera.</string>
+    <string name="ayudante_pregunta">¿Usar este equipo como ayudante?</string>
+    <string name="ayudante_aviso">Se quedará en casa para encender tu PC y dejará de servir para manejarlo. Déjalo enchufado y con Wi-Fi.</string>
+    <string name="ayudante_usar">Usar como ayudante</string>
+    <string name="informe">Guardar informe</string>
+    <string name="informe_detalle">Para contar un problema. No lleva nombres, direcciones ni lo que ves o escribes.</string>
+    <string name="informe_guardado">Guardado. Puedes leerlo antes de enviarlo.</string>
+    <string name="informe_fallo">No se pudo guardar. Elige otra carpeta.</string>
+    <!-- El nombre que se propone al guardarlo, con la fecha -->
+    <string name="informe_archivo">Informe de Slipcast %s.txt</string>
+    <string name="licencias">Licencias</string>
+
+    <!-- Permisos -->
+    <string name="permisos_titulo">Manejar este celular desde el PC</string>
+    <string name="permisos_completos">Todo listo. No falta ningún permiso.</string>
+    <string name="permisos_activar">Activar</string>
+    <string name="permisos_informacion">Abrir la información de Slipcast</string>
+    <string name="permiso_concedido">Listo</string>
+    <string name="permiso_pendiente">Falta</string>
+    <string name="permiso_opcional">Opcional</string>
+
+    <!-- Ayudante -->
+    <string name="ayudante_cuida">Ayudante de %s</string>
+    <string name="ayudante_en_linea">Listo para encenderlo cuando estés fuera.</string>
+    <string name="ayudante_conectando">Conectando.</string>
+    <string name="ayudante_sin_red">Sin conexión. Así no puede encenderlo: revisa el Wi-Fi.</string>
+    <string name="ayudante_sin_internet">Sin internet. Desde fuera nadie podrá pedirle que lo encienda.</string>
+    <string name="ayudante_sin_celular">Falta un paso: con el PC encendido, abre Slipcast en tu celular para que se conozcan.</string>
+    <string name="ayudante_unir">Une este ayudante con tu PC</string>
+    <string name="ayudante_unir_texto">Hazlo desde el PC, con la depuración inalámbrica de este equipo.</string>
+    <string name="ayudante_unir_paso_1">En Configuración, abre Sistema, Acerca de, y pulsa siete veces la compilación del sistema.</string>
+    <string name="ayudante_unir_paso_2">En Sistema, Opciones para desarrolladores, activa Depuración inalámbrica.</string>
+    <string name="ayudante_unir_paso_3">En el PC, abre Slipcast, elige Añadir dispositivo y sigue los pasos.</string>
+
+    <!-- Sin punto al final: la hora puede acabar en «p. m.» -->
+    <string name="ayudante_pc_buscando">Buscando el PC</string>
+    <string name="ayudante_pc_despierto">El PC está despierto</string>
+    <string name="ayudante_pc_apagado">El PC está apagado desde %s</string>
+    <string name="ayudante_pc_suspendido">El PC está suspendido desde %s</string>
+    <string name="ayudante_pc_reiniciando">El PC se está reiniciando</string>
+    <string name="ayudante_pc_calla">El PC no responde. Puede estar apagado</string>
+
+    <string name="ayudante_bateria">Android puede cerrar Slipcast para ahorrar energía. Permite que siga en marcha.</string>
+    <string name="ayudante_bloqueo">Tras un reinicio no funcionará hasta que alguien lo desbloquee. Quítale el bloqueo de pantalla.</string>
+    <string name="ayudante_reposo">En reposo, este televisor corta la red y no podría encender el PC. En Configuración, Sistema, Encendido y energía, permite usar la red en espera.</string>
+    <string name="ayudante_sin_uso">Si nadie abre Slipcast en meses, Android lo detiene. En sus ajustes, apaga Pausar la app si no se usa.</string>
+
+    <string name="ayudante_dejar">Dejar de ser ayudante</string>
+    <string name="ayudante_dejar_pregunta">¿Dejar de ser ayudante?</string>
+    <string name="ayudante_dejar_aviso">Ya no podrás encender tu PC desde fuera con este equipo. Para volver a usarlo tendrás que unirlos otra vez.</string>
+
+    <string name="televisor_titulo">Este televisor puede encender tu PC</string>
+    <string name="televisor_texto">Déjalo enchufado y con Wi-Fi. Cuando estés fuera, tu celular le pedirá que lo encienda.</string>
+</resources>

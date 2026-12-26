@@ -9,23 +9,40 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import dev.mirror.app.MainActivity
 import dev.mirror.app.R
 import dev.mirror.app.control.ProjectionActivity
+import dev.mirror.app.core.Delivery
 import dev.mirror.app.core.Glance
 import dev.mirror.app.core.HelperNeed
 import dev.mirror.app.core.Mood
+import dev.mirror.app.core.SendStep
 import dev.mirror.app.core.Tap
 import dev.mirror.app.quick.Quick
 import dev.mirror.app.quick.text
+import dev.mirror.app.share.ShareActivity
+import dev.mirror.app.share.detail
+import dev.mirror.app.share.percent
+import dev.mirror.app.share.title
+import dev.mirror.app.share.what
+import dev.mirror.app.spoken
 import dev.mirror.app.ui.helperText
 
 /** Los avisos de Slipcast: el discreto de siempre, lo que hay que permitir y los archivos. */
-internal class Notices(private val context: Context) {
-    private val manager = context.getSystemService(NotificationManager::class.java)
+internal class Notices(private val base: Context) {
+    private val manager = base.getSystemService(NotificationManager::class.java)
+
+    /** El idioma puede cambiar con el servicio en marcha: cada aviso se escribe con el que haya entonces. */
+    private val context get() = base.spoken()
 
     init {
+        nameChannels()
+    }
+
+    /** Android los guarda con el nombre que se les dio: al cambiar de idioma hay que dárselo otra vez. */
+    fun nameChannels() {
         fun channel(id: String, name: Int, importance: Int) =
             NotificationChannel(id, context.getString(name), importance).apply { setShowBadge(false) }
         manager.createNotificationChannels(
@@ -167,6 +184,40 @@ internal class Notices(private val context: Context) {
             .build(),
     )
 
+    /**
+     * Lo que se envía a un PC, mientras va y cuando acaba. Al tocarlo se abre su hoja, y al apartar el de uno que no pudo ser,
+     * se olvida.
+     */
+    fun sending(delivery: Delivery) {
+        val step = delivery.step
+        val sheet = open(ShareActivity.follow(context, delivery.id))
+        val stop = PendingIntent.getService(context, 0, MirrorService.dropDelivery(context, delivery.id), FLAGS)
+        val text = delivery.detail()?.read(context) ?: delivery.what.read(context)
+        val notice = builder(FILES).setContentTitle(delivery.title().read(context)).setContentText(text)
+        when (step) {
+            // Aquí ya no hay nada que ver: el archivo está en el PC.
+            SendStep.Done -> notice.setContentIntent(open(Quick.home(context))).setAutoCancel(true)
+            is SendStep.Failed -> notice.setContentIntent(sheet).setDeleteIntent(stop).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            else -> notice.setContentIntent(sheet).setOngoing(true).setSilent(true).addExtras(Bundle().apply { putString(TO, delivery.pc) })
+                .setProgress(100, (step as? SendStep.Going)?.percent ?: 0, step !is SendStep.Going)
+                .addAction(0, context.getString(R.string.cancelar), stop)
+        }
+        manager.notify(SENDING, delivery.id, notice.build())
+    }
+
+    fun sendingOver(id: Int) = manager.cancel(SENDING, id)
+
+    fun canTell() = canTell(context)
+
+    /** Lo que se enviaba cuando Android cerró Slipcast ya no va a terminar: si su aviso solo desapareciera, parecería que llegó. */
+    fun tellUnsent() = manager.activeNotifications.filter { it.tag == SENDING && it.isOngoing }.forEach { left ->
+        val pc = left.notification.extras.getString(TO) ?: return@forEach sendingOver(left.id)
+        val text = context.getString(R.string.compartir_interrumpido)
+        val notice = builder(FILES).setContentTitle(context.getString(R.string.compartir_fallo, pc)).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open(Quick.home(context))).setAutoCancel(true)
+        manager.notify(SENDING, left.id, notice.build())
+    }
+
     private fun builder(channel: String) = NotificationCompat.Builder(context, channel)
         .setSmallIcon(R.drawable.ic_aviso_mirror)
         .setColor(context.getColor(R.color.aviso_acento))
@@ -201,6 +252,17 @@ internal class Notices(private val context: Context) {
         private const val REQUESTS = "solicitudes"
         private const val FILES = "archivos"
         private const val VERSIONS = "versiones"
+
+        /** Con ella, los números de los envíos no se confunden con los de arriba. */
+        private const val SENDING = "envio"
+
+        /** En el aviso de un envío en marcha, cómo se llama su PC: lo único que queda de él si Android cierra Slipcast. */
+        private const val TO = "dev.mirror.PC"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+
+        /** Si el de un envío llegaría a verse: la persona puede tener apagados todos los de Slipcast, o solo esos. */
+        fun canTell(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).run {
+            areNotificationsEnabled() && getNotificationChannel(FILES)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
     }
 }

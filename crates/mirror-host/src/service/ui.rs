@@ -3,9 +3,11 @@
 use super::consent::Consent;
 use super::launch::{is_active, session_of, Stranger};
 use super::orders::{Input, UiId};
+use super::untold::Arrived;
 use crate::ipc::{read_all, Access, Listener, Pipe, Sender, Sent};
 use crate::win::{current_user_sid, raise_priority, wait_any, Event};
 use mirror_proto::ipc::{UiEvent, UiRequest};
+use mirror_proto::DeviceId;
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::io;
@@ -53,13 +55,24 @@ fn same_path(one: &Path, other: &Path) -> bool {
 struct Client {
     pipe: Arc<Pipe>,
     sender: Sender<UiEvent>,
+    /// La sesión de Windows en la que está.
+    session: u32,
 }
 
 type Clients = Arc<Mutex<BTreeMap<UiId, Client>>>;
 
+/// Lo que no es para todas las ventanas, y a cuáles se les contaría.
+enum Private {
+    /// Lo de unas notificaciones de los celulares.
+    Alerts(Vec<UiId>, Vec<UiEvent>),
+    /// Llegó algo de un celular.
+    Arrived(Vec<UiId>, Box<Arrived>),
+}
+
 /// Al soltarlo corta a todos.
 pub struct UiServer {
     clients: Clients,
+    private: crossbeam_channel::Sender<Private>,
     stop: Arc<Event>,
     thread: Option<JoinHandle<()>>,
 }
@@ -73,13 +86,51 @@ impl UiServer {
     ) -> io::Result<Self> {
         let (clients, stop) = (Clients::default(), Arc::new(Event::manual()?));
         let (name, shared) = (name.into(), clients.clone());
+        let (private, errands) = crossbeam_channel::unbounded();
+        let (seen_by, watch, back) = (clients.clone(), consent.clone(), inbox.clone());
+        // En su propio hilo, y uno solo para que no se adelanten: Windows puede tardar en decir quién está delante, sobre
+        // todo mientras cambia de una cuenta a otra, y el estado central no puede esperar.
+        std::thread::Builder::new().name("avisos".into()).spawn(move || {
+            for errand in errands {
+                let missed = match errand {
+                    Private::Alerts(uis, events) => {
+                        let missed = tell_attended(&seen_by, &watch, &uis, &events);
+                        (!missed.is_empty()).then_some(Input::Unseen(missed))
+                    }
+                    Private::Arrived(uis, arrived) => {
+                        let told = tell_arrived(&seen_by, &watch, &uis, &arrived);
+                        (!told).then_some(Input::Untold(arrived))
+                    }
+                };
+                if missed.is_some_and(|input| back.send(input).is_err()) {
+                    return;
+                }
+            }
+        })?;
         let server = Server { name, trust, consent, inbox, clients: shared, stop: stop.clone() };
         let thread = std::thread::Builder::new().name("interfaz".into()).spawn(move || server.run())?;
-        Ok(Self { clients, stop, thread: Some(thread) })
+        Ok(Self { clients, private, stop, thread: Some(thread) })
     }
 
     pub fn send(&self, ui: UiId, event: &UiEvent) -> Sent {
         send(&self.clients, ui, event)
+    }
+
+    /// Lo que dice una notificación solo llega a las ventanas de la sesión que está delante: lo demás, que no dice nada,
+    /// a todas. Vuelve enseguida; lo que no reciba ninguna vuelve con [`Input::Unseen`].
+    pub fn send_attended(&self, uis: Vec<UiId>, events: Vec<UiEvent>) {
+        let _ = self.private.send(Private::Alerts(uis, events));
+    }
+
+    /// Solo a las que estén en esa sesión de Windows.
+    pub fn send_in_session(&self, session: u32, uis: &[UiId], event: &UiEvent) {
+        in_session(&self.clients, session, uis).into_iter().for_each(|ui| _ = self.send(ui, event));
+    }
+
+    /// Lo que llegó de un celular solo se le cuenta a quien lo recibió, y si está delante. Vuelve enseguida; si no lo
+    /// oye ninguna ventana, vuelve con [`Input::Untold`].
+    pub fn send_arrived(&self, uis: Vec<UiId>, arrived: Arrived) {
+        let _ = self.private.send(Private::Arrived(uis, arrived.into()));
     }
 
     /// Para actuar con la identidad de quien está al otro lado.
@@ -105,6 +156,50 @@ impl Drop for UiServer {
 fn send(clients: &Clients, ui: UiId, event: &UiEvent) -> Sent {
     let sender = clients.lock().get(&ui).map(|client| client.sender.clone());
     sender.map_or(Sent::Closed, |sender| sender.send(event))
+}
+
+/// Devuelve las notificaciones que no recibió nadie.
+fn tell_attended(
+    clients: &Clients,
+    consent: &Consent,
+    uis: &[UiId],
+    events: &[UiEvent],
+) -> Vec<(DeviceId, u64)> {
+    let session = |ui: &&UiId| clients.lock().get(ui).map(|client| client.session);
+    let mut here: Option<Vec<UiId>> = None;
+    let mut missed = Vec::new();
+    for event in events {
+        let UiEvent::PhoneAlert { id, alert, .. } = event else {
+            uis.iter().for_each(|ui| _ = send(clients, *ui, event));
+            continue;
+        };
+        // Una vez para todas: llegan juntas al desbloquear, y son hasta cien.
+        let here = here.get_or_insert_with(|| {
+            let may = |ui: &&UiId| session(ui).is_some_and(|session| consent.may_show(session));
+            uis.iter().filter(may).copied().collect()
+        });
+        let told = here.iter().filter(|ui| send(clients, **ui, event) != Sent::Closed).count();
+        if told == 0 {
+            missed.push((*id, alert.key));
+        }
+    }
+    missed
+}
+
+/// Si lo oyó alguna ventana de la sesión en la que llegó.
+fn tell_arrived(clients: &Clients, consent: &Consent, uis: &[UiId], arrived: &Arrived) -> bool {
+    if !consent.is_in_front(arrived.session) {
+        return false;
+    }
+    let there = in_session(clients, arrived.session, uis);
+    there.iter().filter(|ui| send(clients, **ui, &arrived.event) != Sent::Closed).count() > 0
+}
+
+/// De esas ventanas, las que están en esa sesión.
+fn in_session(clients: &Clients, session: u32, uis: &[UiId]) -> Vec<UiId> {
+    let clients = clients.lock();
+    let there = |ui: &&UiId| clients.get(ui).is_some_and(|client| client.session == session);
+    uis.iter().filter(there).copied().collect()
 }
 
 struct Server {
@@ -165,7 +260,7 @@ impl Server {
             return Err(io::Error::other("ya hay demasiadas conexiones"));
         }
         let sender = Sender::spawn(pipe.clone(), "interfaz")?;
-        clients.insert(id, Client { pipe: pipe.clone(), sender });
+        clients.insert(id, Client { pipe: pipe.clone(), sender, session });
         drop(clients);
 
         let (inbox, clients, consent) = (self.inbox.clone(), self.clients.clone(), self.consent.clone());
@@ -200,9 +295,11 @@ mod tests {
     use super::*;
     use crate::ipc::{connect, random_name};
     use crossbeam_channel::{unbounded, Receiver};
+    use mirror_proto::signal::Alert;
 
     const LONG: Duration = Duration::from_secs(5);
     const NOBODY: Consent = Consent::Always(Answer::Nobody);
+    const PHONE: DeviceId = DeviceId([1; 16]);
 
     fn next(inbox: &Receiver<Input>) -> Input {
         inbox.recv_timeout(LONG).expect("no llegó nada")
@@ -266,6 +363,106 @@ mod tests {
         assert_eq!(pipe.read::<UiEvent>(&mut Vec::new()).unwrap(), UiEvent::Account { admin: false });
         assert!(matches!(next(&received), Input::Ui(1, UiRequest::Subscribe)));
         assert!(matches!(next(&received), Input::NotAdmin(1)));
+    }
+
+    fn alert(key: u64) -> UiEvent {
+        let (app, title, text) = ("Mensajes".into(), "Ana".into(), "Ya voy".into());
+        let alert = Alert { key, package: String::new(), app, title, text };
+        UiEvent::PhoneAlert { id: PHONE, alert, quiet: false }
+    }
+
+    /// Con quién está delante según `answer`, qué recibe una ventana y qué vuelve por no haberlo visto nadie.
+    fn told(answer: Answer) -> (Vec<UiEvent>, Vec<(DeviceId, u64)>) {
+        let name = random_name().unwrap();
+        let (inbox, received) = unbounded();
+        let server = UiServer::start(&name, Trust::SameUser, Consent::Always(answer), inbox).unwrap();
+        let pipe = connect_soon(&name);
+        let client = Sender::<UiRequest>::spawn(pipe.clone(), "prueba").unwrap();
+        client.send(&UiRequest::Diagnostics);
+        assert!(matches!(next(&received), Input::Ui(1, UiRequest::Diagnostics)));
+        // La ventana 9 se acaba de ir.
+        let gone = UiEvent::PhoneAlertGone { id: PHONE, key: 1 };
+        server.send_attended(vec![1, 9], vec![alert(1), alert(2), gone]);
+        let mut heard = Vec::new();
+        while !matches!(heard.last(), Some(UiEvent::PhoneAlertGone { .. })) {
+            heard.push(pipe.read::<UiEvent>(&mut Vec::new()).unwrap());
+        }
+        let missed = received.recv_timeout(Duration::from_millis(200)).map(|input| match input {
+            Input::Unseen(missed) => missed,
+            _ => panic!("no se esperaba nada más"),
+        });
+        (heard, missed.unwrap_or_default())
+    }
+
+    /// Que una se quitó no dice nada de ella, y hay que retirarla también donde ya no haya nadie delante.
+    #[test]
+    fn lo_que_dicen_las_notificaciones_solo_llega_a_quien_puede_verlas() {
+        let gone = UiEvent::PhoneAlertGone { id: PHONE, key: 1 };
+        assert_eq!(told(Answer::Yes), (vec![alert(1), alert(2), gone.clone()], Vec::new()));
+        for nobody in [Answer::Nobody, Answer::NotAdmin] {
+            let missed = vec![(PHONE, 1), (PHONE, 2)];
+            assert_eq!(told(nobody), (vec![gone.clone()], missed), "{nobody:?}");
+        }
+    }
+
+    /// Dice en qué carpeta de una persona quedó algo, y eso no es para la ventana de otra cuenta. La sesión bloqueada o la
+    /// cuenta corriente no importan: no dice qué llegó, y es suyo.
+    #[test]
+    fn lo_que_llega_solo_se_le_cuenta_a_quien_lo_recibio() {
+        let own = session_of(std::process::id()).unwrap();
+        for (answer, session, told) in [
+            (Answer::Yes, own, true),
+            (Answer::NotAdmin, own, true),
+            (Answer::Yes, own + 1, false),
+            (Answer::Nobody, own, false),
+        ] {
+            let name = random_name().unwrap();
+            let (inbox, received) = unbounded();
+            let server = UiServer::start(&name, Trust::SameUser, Consent::Always(answer), inbox).unwrap();
+            let pipe = connect_soon(&name);
+            let client = Sender::<UiRequest>::spawn(pipe.clone(), "prueba").unwrap();
+            client.send(&UiRequest::Diagnostics);
+            assert!(matches!(next(&received), Input::Ui(1, UiRequest::Diagnostics)));
+            let event = UiEvent::FilesReceived { id: PHONE, count: 2, path: r"C:\Users\Ana\foto.jpg".into() };
+            let arrived = Arrived { session, event: event.clone() };
+            // La ventana 9 se acaba de ir.
+            server.send_arrived(vec![1, 9], arrived.clone());
+            if told {
+                assert_eq!(pipe.read::<UiEvent>(&mut Vec::new()).unwrap(), event);
+                assert!(received.recv_timeout(Duration::from_millis(200)).is_err(), "ya se oyó");
+            } else {
+                assert!(matches!(next(&received), Input::Untold(back) if *back == arrived), "{answer:?}");
+                // Lo siguiente que oye es otra cosa.
+                server.send(1, &UiEvent::Error { text: "otra".into() });
+                let heard = pipe.read::<UiEvent>(&mut Vec::new()).unwrap();
+                assert_eq!(heard, UiEvent::Error { text: "otra".into() });
+            }
+        }
+    }
+
+    /// El nombre de lo que va llegando tampoco es para otra cuenta. Aquí da igual quién esté delante: si se cambia de cuenta
+    /// a mitad, la ventana de quien lo recibe tiene que enterarse de cómo acabó.
+    #[test]
+    fn como_va_un_archivo_no_sale_de_la_sesion_de_quien_lo_recibe() {
+        let (name, own) = (random_name().unwrap(), session_of(std::process::id()).unwrap());
+        let (inbox, received) = unbounded();
+        let server = UiServer::start(&name, Trust::SameUser, NOBODY, inbox).unwrap();
+        let pipe = connect_soon(&name);
+        let client = Sender::<UiRequest>::spawn(pipe.clone(), "prueba").unwrap();
+        client.send(&UiRequest::Diagnostics);
+        assert!(matches!(next(&received), Input::Ui(1, UiRequest::Diagnostics)));
+        let progress = |name: &str| UiEvent::FileProgress {
+            transfer: 1,
+            id: PHONE,
+            name: name.into(),
+            sent: 1,
+            size: 2,
+            failed: false,
+            incoming: true,
+        };
+        server.send_in_session(own + 1, &[1], &progress("de otra cuenta.pdf"));
+        server.send_in_session(own, &[9, 1], &progress("propio.pdf"));
+        assert_eq!(pipe.read::<UiEvent>(&mut Vec::new()).unwrap(), progress("propio.pdf"));
     }
 
     /// Una vez instalado no basta con ser el mismo usuario: cualquier programa suyo

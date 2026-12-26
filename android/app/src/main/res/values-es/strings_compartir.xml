@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- La hoja que sale al compartir algo con Slipcast desde otra app. %1$s suele ser el nombre del PC. -->
+    <string name="compartir_titulo">Enviar a tu PC</string>
+    <string name="compartir_enviando">Enviando a %1$s</string>
+    <string name="compartir_enviado">Enviado a %1$s</string>
+    <string name="compartir_copiado">Copiado en %1$s</string>
+    <string name="compartir_ocultar">Ocultar</string>
+    <string name="compartir_listo">Listo</string>
+    <string name="compartir_cerrar">Cerrar</string>
+
+    <!-- Qué va -->
+    <string name="compartir_archivos">%1$d archivos</string>
+    <string name="compartir_cual">%1$d de %2$d</string>
+    <string name="compartir_enlace">Enlace</string>
+    <string name="compartir_texto">Texto</string>
+    <!-- Un texto muy largo va como archivo, con la fecha y la hora: «Texto 2026-12-26 05.55.txt» -->
+    <string name="compartir_texto_archivo">Texto %1$s.txt</string>
+    <string name="compartir_donde">Está en Descargas, carpeta Slipcast.</string>
+    <string name="compartir_donde_varios">Están en Descargas, carpeta Slipcast.</string>
+    <string name="compartir_pegar">Pégalo donde quieras.</string>
+
+    <!-- Cómo va, dentro de la barra que se llena -->
+    <string name="compartir_preparando">Preparando</string>
+    <string name="compartir_conectando">Conectando</string>
+    <string name="compartir_espera">Esperando su turno</string>
+    <string name="compartir_volviendo">Volviendo a conectar</string>
+    <string name="compartir_avance">%1$d\u00A0%%</string>
+    <!-- Por qué todavía no se puede ocultar -->
+    <string name="compartir_entrega">Esperando a que la otra app entregue el archivo.</string>
+    <string name="compartir_entrega_varios">Esperando a que la otra app entregue los archivos.</string>
+    <string name="compartir_sin_avisos">Slipcast no puede avisarte cuando termine: deja esto abierto hasta entonces.</string>
+
+    <!-- A quién -->
+    <string name="compartir_a_cual">¿A qué PC?</string>
+    <string name="compartir_ultimo">El último que usaste</string>
+    <string name="compartir_sin_pc">Todavía no has unido ningún PC</string>
+    <string name="compartir_sin_pc_detalle">Abre Slipcast y une el tuyo. Después podrás enviarle archivos, textos y enlaces desde aquí.</string>
+    <string name="compartir_abrir">Abrir Slipcast</string>
+    <string name="compartir_nada">Esto no se puede enviar</string>
+    <string name="compartir_nada_detalle">La app de la que viene no deja leerlo. Guárdalo en el celular y compártelo desde la app de archivos.</string>
+
+    <!-- Por qué no pudo ser, y qué hacer -->
+    <string name="compartir_fallo">No se pudo enviar a %1$s</string>
+    <string name="compartir_a_medias">No llegaron todos: %1$d de %2$d</string>
+    <string name="compartir_sin_respuesta">%1$s no responde. Comprueba que esté encendido y conectado.</string>
+    <string name="compartir_interrumpido">Slipcast se cerró a mitad. Vuelve a compartirlo.</string>
+    <string name="compartir_cortado">Se cerró la conexión con %1$s. Vuelve a intentarlo.</string>
+    <string name="compartir_pc_antiguo">Actualiza Slipcast en %1$s para enviarle archivos.</string>
+    <string name="compartir_celular_antiguo">%1$s tiene una versión más nueva de Slipcast. Actualiza también la de este celular.</string>
+    <string name="compartir_sin_espacio">No queda espacio en %1$s. Libera un poco y vuelve a intentarlo.</string>
+    <string name="compartir_sin_nadie">Nadie ha iniciado sesión en Windows. Entra con tu cuenta en %1$s y vuelve a intentarlo.</string>
+    <string name="compartir_sin_permiso">Windows no dejó guardar en Descargas, carpeta Slipcast. Comprueba en %1$s que se pueda escribir en ella.</string>
+    <string name="compartir_sin_copiar">Windows no dejó copiarlo. Espera un momento y vuelve a intentarlo.</string>
+    <string name="compartir_demasiados">%1$s está recibiendo demasiados archivos a la vez. Espera un momento y vuelve a intentarlo.</string>
+    <string name="compartir_detenido">Se detuvo en %1$s.</string>
+    <string name="compartir_ilegible">La app de la que viene no dejó leerlo. Guárdalo en el celular y compártelo desde la app de archivos.</string>
+    <string name="compartir_sin_espacio_aqui">Falta espacio en este celular para prepararlo. Libera un poco y vuelve a compartirlo.</string>
+</resources>

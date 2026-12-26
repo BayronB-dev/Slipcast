@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { AppRequest, CableStep } from "../lib/contract";
+  import { say } from "../lib/language.svelte";
   import { preparation, type Model } from "../lib/model";
   import { pairingText } from "../lib/texts";
   import Icon from "../parts/Icon.svelte";
@@ -14,12 +15,12 @@
   }
   let { model, request, go }: Props = $props();
 
-  const TITLES: Record<CableStep, string> = {
-    find: "Encontrar el celular",
-    install: "Instalar Slipcast",
-    grant: "Dar los permisos",
-    pair: "Unir los dos",
-  };
+  const titles: Record<CableStep, string> = $derived({
+    find: say("Encontrar el celular", "Find the phone"),
+    install: say("Instalar Slipcast", "Install Slipcast"),
+    grant: say("Dar los permisos", "Grant permissions"),
+    pair: say("Unir los dos", "Pair them"),
+  });
   const ICONS: Record<CableStep, string> = { find: "cable", install: "mas", grant: "permisos", pair: "wifi" };
   const now = $derived(preparation(model.cable));
   /** El celular al que solo le falta el sí. */
@@ -39,19 +40,20 @@
   link={denied ? "none" : now.failed ? "broken" : now.found ? "local" : "searching"} />
 
 <main class="data">
-  <h1>{denied ? denied.title : now.finished ? "El celular está listo" : now.failed ? "El celular no quedó listo" : waiting ? "Acepta el aviso de Windows" : "Prepara el celular por cable"}</h1>
+  <h1>{denied ? denied.title : now.finished ? say("El celular está listo", "The phone is ready") : now.failed ? say("El celular no quedó listo", "The phone isn't ready")
+    : waiting ? say("Acepta el aviso de Windows", "Accept the Windows message") : say("Prepara el celular por cable", "Set up the phone with a cable")}</h1>
   <!-- La frase y sus pasos, juntos: un lector de pantalla los dice de una vez. -->
   <div class="told" aria-live="polite">
     <p class="nota large">
       {#if waiting}
         <!-- El título ya lo dice, pero un lector de pantalla solo se entera de lo que cambia aquí. -->
-        <span class="oculto">Acepta el aviso de Windows.</span> “{waiting}” espera tu respuesta.
+        <span class="oculto">{say("Acepta el aviso de Windows.", "Accept the Windows message.")}</span> {say(`“${waiting}” espera tu respuesta.`, `“${waiting}” is waiting for your answer.`)}
       {:else}
         {denied?.help ?? model.cable?.help ?? (now.finished
-          ? "Ya puedes desconectar el cable. No hará falta otra vez."
+          ? say("Ya puedes desconectar el cable. No hará falta otra vez.", "You can unplug the cable now. You won't need it again.")
           : now.found
-            ? "Tarda alrededor de un minuto. No desconectes el cable hasta que termine."
-            : "Conéctalo por USB. Slipcast se instala, recibe sus permisos y queda unido a este PC.")}
+            ? say("Tarda alrededor de un minuto. No desconectes el cable hasta que termine.", "It takes about a minute. Don't unplug the cable until it's done.")
+            : say("Conéctalo por USB. Slipcast se instala, recibe sus permisos y queda unido a este PC.", "Connect it by USB. Slipcast gets installed, receives its permissions, and is paired with this PC."))}
       {/if}
     </p>
     {#if guide.length}
@@ -59,13 +61,13 @@
     {/if}
   </div>
   {#if !denied}
-    <Preparation cable={model.cable} titles={TITLES} icons={ICONS} confirm={() => request({ t: "confirm_cable" })}
+    <Preparation cable={model.cable} {titles} icons={ICONS} confirm={() => request({ t: "confirm_cable" })}
       retry={() => request({ t: "prepare_by_cable" })} leave={() => go("home")} />
   {/if}
 </main>
 
 <footer>
-  <button class="accion" onclick={() => go(denied ? "home" : "pair")}><Icon name="back" />{denied ? "Volver" : "Usar el código"}</button>
+  <button class="accion" onclick={() => go(denied ? "home" : "pair")}><Icon name="back" />{denied ? say("Volver", "Back") : say("Usar el código", "Use the code")}</button>
 </footer>
 
 <style>

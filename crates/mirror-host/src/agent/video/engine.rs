@@ -2,16 +2,17 @@
 
 use super::convert::{self, Converter};
 use super::cursor::{to_point, CursorTracker};
-use super::encoder::{self, EncoderConfig, Frame, Ladder, Limits, VideoEncoder};
+use super::encoder::{self, EncoderConfig, Frame, Ladder, Limits, MissingComponent, VideoEncoder};
 use super::gpu::Gpu;
 use super::pacer::{Pacer, Shot};
 use super::screens::Place;
 use super::source::{Source, Surface, Trouble, Update};
-use super::{FrameTrace, VideoCommand, VideoOptions, VideoOutput};
-use anyhow::Context;
+use super::{explain, FrameTrace, VideoCommand, VideoOptions, VideoOutput};
+use anyhow::{anyhow, Context};
 use crossbeam_channel::{Receiver, RecvTimeoutError, TryRecvError};
 use mirror_core::clock::mono_us;
 use mirror_proto::ipc::{EncodeParams, EncoderStats, VideoAbility, VideoPacket, VideoStep};
+use mirror_proto::language::{both, Both};
 use mirror_proto::session::{DesktopState, MonitorInfo, NoPicture, StreamInfo, StreamKind};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Power::{
@@ -84,7 +85,7 @@ pub(super) struct Engine {
     failing_since_us: u64,
     /// Hasta cuándo pedir a la GPU que no baje sus relojes.
     boost_until_us: Option<u64>,
-    reported: Option<(NoPicture, String, u64)>,
+    reported: Option<(NoPicture, Both, u64)>,
 
     pacer: Pacer,
     /// Número del próximo cuadro. Los de 32 bits que viajan son su parte baja.
@@ -126,6 +127,10 @@ struct Answer {
     first: u64,
     frame: u64,
     at_us: u64,
+}
+
+fn no_card() -> Both {
+    both("sin tarjeta gráfica", "no graphics card")
 }
 
 impl Engine {
@@ -224,12 +229,12 @@ impl Engine {
         self.ladder.forgive();
         let place = self.place(0)?;
         self.use_gpu(place)?;
-        let gpu = self.gpu.as_ref().context("sin tarjeta gráfica")?;
+        let gpu = self.gpu.as_ref().with_context(no_card)?;
         let converter = Converter::new(gpu, SIZE, Default::default(), SIZE)?;
         loop {
             let (step, _) = self.ladder.first().ok_or(Trouble::NoEncoder)?;
             self.announce(step);
-            let gpu = self.gpu.as_ref().context("sin tarjeta gráfica")?;
+            let gpu = self.gpu.as_ref().with_context(no_card)?;
             let config = EncoderConfig {
                 codec: step.codec,
                 width: SIZE.0,
@@ -247,7 +252,7 @@ impl Engine {
             }
             self.blame(step, error, false);
         }
-        let gpu = self.gpu.as_ref().context("sin tarjeta gráfica")?;
+        let gpu = self.gpu.as_ref().with_context(no_card)?;
         gpu.boost_clocks(false);
         let opened = self.source.open(gpu, 0);
         if let Err(trouble) = &opened {
@@ -446,7 +451,7 @@ impl Engine {
         let params = self.wanted.ok_or(Trouble::Lost)?;
         let place = self.place(params.monitor)?;
         self.use_gpu(place)?;
-        let gpu = self.gpu.as_ref().context("sin tarjeta gráfica")?;
+        let gpu = self.gpu.as_ref().with_context(no_card)?;
         let surface = self.source.open(gpu, params.monitor)?;
         self.open = true;
         if self.surface.replace(surface).is_some_and(|last| last != surface) {
@@ -479,7 +484,7 @@ impl Engine {
     fn build(&mut self, surface: Surface, params: EncodeParams) -> Result<bool, Trouble> {
         let (step, limits) = self.ladder.pick(params.codec).ok_or(Trouble::NoEncoder)?;
         self.announce(step);
-        let gpu = self.gpu.as_ref().context("sin tarjeta gráfica")?;
+        let gpu = self.gpu.as_ref().with_context(no_card)?;
         let size = limits.fit(surface.seen_size(), &params);
         let fps = (params.fps as u32).min(limits.fps);
         let converter = Converter::new(gpu, surface.texture_size(), surface.rotation, size)?;
@@ -576,51 +581,60 @@ impl Engine {
         match trouble {
             Trouble::Lost => {
                 if lasts {
-                    self.report(NoPicture::Broken, "Windows corta la captura cada vez que se abre".into());
+                    let text = both(
+                        "Windows corta la captura cada vez que se abre",
+                        "Windows ends the capture every time it starts",
+                    );
+                    self.report(NoPicture::Broken, anyhow!(text));
                 }
             }
             Trouble::Denied => {
                 self.tell_surroundings();
                 if lasts {
-                    self.report(NoPicture::Broken, "Windows no da permiso para ver la pantalla".into());
+                    let text = both(
+                        "Windows no da permiso para ver la pantalla",
+                        "Windows doesn't allow viewing the screen",
+                    );
+                    self.report(NoPicture::Broken, anyhow!(text));
                 }
             }
             Trouble::NoScreen => {
                 // Pide a Windows que encienda la pantalla, por si solo dormía.
                 unsafe { SetThreadExecutionState(ES_DISPLAY_REQUIRED) };
-                self.report(NoPicture::NoScreen, "no hay ninguna pantalla encendida".into());
+                let text = both("no hay ninguna pantalla encendida", "no screen is turned on");
+                self.report(NoPicture::NoScreen, anyhow!(text));
             }
             Trouble::OtherGpu(error) => {
                 if self.failures > OTHER_GPU_RETRIES {
                     self.stage = None;
-                    self.report(NoPicture::OtherGpu, format!("{error:#}"));
+                    self.report(NoPicture::OtherGpu, error);
                 }
             }
             Trouble::NoEncoder => {
                 let why = self.ladder.why();
-                let text = match why {
-                    NoPicture::MissingComponent => "a este Windows le falta Media Foundation",
-                    _ => "ningún codificador funciona",
+                let error = match why {
+                    NoPicture::MissingComponent => anyhow!(MissingComponent),
+                    _ => anyhow!(both("ningún codificador funciona", "no encoder works")),
                 };
-                self.report(why, text.into());
+                self.report(why, error);
                 self.ladder.forgive();
             }
             Trouble::Failed(error) => {
                 self.stage = None;
-                self.report(NoPicture::Broken, format!("{error:#}"));
+                self.report(NoPicture::Broken, error);
             }
         }
     }
 
     /// Primero el motivo y después, si es para largo, que este PC no puede.
-    fn report(&mut self, why: NoPicture, text: String) {
-        let now = mono_us();
+    fn report(&mut self, why: NoPicture, error: anyhow::Error) {
+        let (now, text) = (mono_us(), explain(&error));
         let repeated = self
             .reported
             .as_ref()
             .is_some_and(|(last, detail, at)| (*last, detail) == (why, &text) && now < at + REPORT_EVERY_US);
         if !repeated {
-            log::warn!("video: {text}");
+            log::warn!("video: {error:#}");
             self.reported = Some((why, text.clone(), now));
             self.tell(VideoOutput::NoPicture { why, text });
         }

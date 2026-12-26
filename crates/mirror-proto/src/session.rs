@@ -519,6 +519,36 @@ pub enum BulkMsg {
         version: String,
         size: u64,
     },
+    /// El PC no puede recibir lo que le ofrece el celular, y por qué. Contesta también a [`Self::Text`]. Los
+    /// celulares que no lo entienden tampoco envían nada, así que nunca les llega.
+    Declined {
+        id: u32,
+        why: Declined,
+    },
+    /// Texto que la persona comparte desde el celular: el PC lo deja en su portapapeles y contesta
+    /// [`Self::Accept`]. Cabe en un mensaje: ver [`MAX_SHARED_TEXT`].
+    Text {
+        id: u32,
+        text: String,
+    },
+}
+
+/// Lo más largo que se envía con [`BulkMsg::Text`], en bytes. Si pasa de ahí, va como archivo.
+pub const MAX_SHARED_TEXT: usize = 48 * 1024;
+/// Los envíos del celular llevan este bit en su número: los de cada lado empiezan en 1, y `Cancel` vale para los dos.
+pub const PHONE_TRANSFER: u32 = 1 << 31;
+
+/// Por qué un PC no recibe un archivo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Declined {
+    NoSpace,
+    /// Nadie ha iniciado sesión en Windows: no hay carpeta donde dejarlo.
+    NobodyThere,
+    /// Windows no dejó escribir en la carpeta.
+    CannotWrite,
+    /// Demasiados a la vez.
+    TooMany,
 }
 
 #[cfg(test)]
@@ -567,6 +597,8 @@ mod tests {
         let offer = BulkMsg::OfferApp { id: 7, version: "0.5.0".into(), size: 13_830_000 };
         assert_eq!(crate::encode(&offer)[0], 8);
         assert_eq!(crate::decode::<BulkMsg>(&crate::encode(&offer)).unwrap(), offer);
+        assert_eq!(crate::encode(&BulkMsg::Declined { id: 1, why: Declined::NobodyThere }), [9, 1, 1]);
+        assert_eq!(crate::encode(&BulkMsg::Text { id: 1, text: "ñ".into() })[0], 10);
     }
 
     #[test]

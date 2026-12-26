@@ -20,20 +20,29 @@ body {
   color: var(--tinta);
   font: var(--t-cuerpo);
   -webkit-text-size-adjust: 100%;
+  overflow-wrap: break-word;
 }
 
-main, footer { width: 100%; max-width: 420px; margin: 0 auto; }
+nav, main, footer { width: 100%; max-width: 420px; margin: 0 auto; }
 main { flex: 1; }
 h1, h2, p, ol { margin: 0; }
 h1 { font: var(--t-titulo); letter-spacing: -0.01em; text-wrap: balance; }
-h2 { margin-top: var(--e6); font: var(--t-seccion); }
-h1 + p { margin-top: var(--e2); color: var(--tinta-suave); }
+h2 { margin-top: var(--e6); font: var(--t-seccion); text-wrap: balance; }
+h1 + p, h2 + p { margin-top: var(--e2); color: var(--tinta-suave); }
 strong { font-weight: 680; }
 a { color: inherit; text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
 
 section { display: none; }
 [data-equipo="android"] .android, [data-equipo="iphone"] .iphone, [data-equipo="pc"] .pc { display: block; }
+/* De los dos idiomas se ve uno: el que diga equipo.js en data-idioma. Sin JavaScript nadie lo pone: empieza en español, y
+   el enlace «English» lleva a la marca #en. */
+[data-idioma="en"] body .es, [data-idioma="es"] body .en { display: none; }
+:root:not([data-idioma]) #en:not(:target) ~ * .en, :root:not([data-idioma]) #en:target ~ * .es { display: none; }
+
+/* El otro idioma, arriba y sin quitarle sitio a la imagen, que ahí es aire. */
+nav { position: relative; z-index: 1; height: 0; text-align: right; }
+nav a { display: inline-block; padding: var(--e2) 0 var(--e3) var(--e4); color: var(--tinta-suave); font: var(--t-nota); }
 
 /* La imagen trae aire arriba y abajo. */
 .figuras { display: block; width: min(256px, 62vw); height: auto; margin: -12px auto -8px; }
@@ -88,6 +97,15 @@ footer a { display: inline-block; padding: var(--e2) var(--e4); }
 }
 /* Un celular tumbado: las figuras, al lado, y el botón sin desplazarse. */
 @media (orientation: landscape) and (max-height: 480px) {
-  main { max-width: 760px; display: grid; grid-template-columns: min(38vw, 256px) 1fr; column-gap: var(--e6); }
-  .figuras { width: 100%; }
+  nav, main { max-width: 760px; }
+  nav { text-align: left; }
+  nav a { padding: var(--e2) var(--e4) var(--e3) 0; }
+  main { display: grid; grid-template-columns: min(38vw, 256px) 1fr; column-gap: var(--e6); }
+  .figuras { width: 100%; margin-top: var(--e2); }
+}
+/* Con la letra muy grande cabe la mitad: menos orilla, para que las palabras largas quepan enteras. */
+@media (max-width: 260px) {
+  body { padding-left: var(--e3); padding-right: var(--e3); }
+  .hoja { padding: var(--e3); }
+  h1 { font-size: 24px; line-height: 28px; }
 }

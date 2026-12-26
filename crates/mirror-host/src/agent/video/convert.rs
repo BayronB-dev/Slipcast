@@ -3,9 +3,11 @@
 //! NVENC acepta BGRA, pero lo convierte con CUDA y en BT.601. Hacerlo aquí deja
 //! elegir BT.709, escalar y enderezar pantallas giradas en la misma pasada.
 
+use super::explain;
 use super::gpu::Gpu;
 use super::screens::NVIDIA;
 use anyhow::{anyhow, bail, Context, Result};
+use mirror_proto::language::{both, Both};
 use std::ffi::CStr;
 use std::sync::OnceLock;
 use windows::core::PCSTR;
@@ -122,9 +124,9 @@ impl Converter {
                 }
             }
             anyhow::Ok(Pass {
-                shader: shader.context("sin sombreador")?,
+                shader: shader.context(both("sin sombreador", "no shader"))?,
                 source: from,
-                target: into.context("sin vista de salida")?,
+                target: into.context(both("sin vista de salida", "no output view"))?,
                 viewport: D3D11_VIEWPORT {
                     Width: size.0 as f32,
                     Height: size.1 as f32,
@@ -190,10 +192,10 @@ impl Converter {
             )?;
         }
         Ok(Self {
-            vertex: vertex.context("sin sombreador de vértices")?,
+            vertex: vertex.context(both("sin sombreador de vértices", "no vertex shader"))?,
             passes,
-            geometry: constants.context("sin constantes")?,
-            sampler: sampler.context("sin muestreador")?,
+            geometry: constants.context(both("sin constantes", "no constants"))?,
+            sampler: sampler.context(both("sin muestreador", "no sampler"))?,
             output,
         })
     }
@@ -255,9 +257,13 @@ fn render_target(
         MiscFlags: 0,
     };
     let mut texture = None;
-    unsafe { gpu.device.CreateTexture2D(&desc, None, Some(&mut texture)) }
-        .with_context(|| format!("no se pudo crear la imagen de {width}x{height}"))?;
-    texture.context("D3D11 no devolvió la textura")
+    unsafe { gpu.device.CreateTexture2D(&desc, None, Some(&mut texture)) }.with_context(|| {
+        both(
+            format!("no se pudo crear la imagen de {width}x{height}"),
+            format!("couldn't create the {width}x{height} image"),
+        )
+    })?;
+    texture.context(both("D3D11 no devolvió la textura", "D3D11 didn't return the texture"))
 }
 
 struct Shaders {
@@ -273,7 +279,7 @@ struct Shaders {
 impl Shaders {
     /// Se compilan una vez por proceso.
     fn get() -> Result<&'static Self> {
-        static SHADERS: OnceLock<Result<Shaders, String>> = OnceLock::new();
+        static SHADERS: OnceLock<Result<Shaders, Both>> = OnceLock::new();
         let compiled = SHADERS.get_or_init(|| {
             let shaders = || -> Result<Self> {
                 Ok(Self {
@@ -286,9 +292,9 @@ impl Shaders {
                     chroma_scaled: compile(c"chroma_scaled_ps", c"ps_5_0")?,
                 })
             };
-            shaders().map_err(|error| format!("{error:#}"))
+            shaders().map_err(|error| explain(&error))
         });
-        compiled.as_ref().map_err(|error| anyhow!("{error}"))
+        compiled.as_ref().map_err(|error| anyhow!(error.clone()))
     }
 }
 
@@ -312,9 +318,13 @@ fn compile(entry: &CStr, target: &CStr) -> Result<Vec<u8>> {
     };
     if let Err(error) = result {
         let detail = errors.as_ref().map(|blob| String::from_utf8_lossy(bytes(blob)).into_owned());
-        bail!("{entry:?} no compila: {}", detail.unwrap_or_else(|| error.to_string()));
+        let detail = detail.unwrap_or_else(|| error.code().to_string());
+        bail!(both(
+            format!("{entry:?} no compila: {detail}"),
+            format!("{entry:?} doesn't compile: {detail}")
+        ));
     }
-    Ok(bytes(&code.context("sin código compilado")?).to_vec())
+    Ok(bytes(&code.context(both("sin código compilado", "no compiled code"))?).to_vec())
 }
 
 fn bytes(blob: &ID3DBlob) -> &[u8] {

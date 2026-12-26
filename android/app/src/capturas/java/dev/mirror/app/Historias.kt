@@ -186,7 +186,12 @@ abstract class Historias {
 
     /** Lo que quedaría en disco si el equipo se apagara ahora: otro proceso lo lee de cero. */
     protected fun afterRestart(helpers: Boolean = Features.HELPERS): Graph {
-        pass(300)
+        // Se guarda en otro hilo, que con el equipo ocupado tarda: hasta que diga lo mismo que la app, o se vea que no.
+        repeat(20) {
+            pass(300)
+            val read = Graph(context, helpers)
+            if (read.peers.value.map { it.id } == graph.peers.value.map { it.id }) return read
+        }
         return Graph(context, helpers)
     }
 

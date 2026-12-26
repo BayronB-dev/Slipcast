@@ -8,8 +8,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.widget.TextView
+import dev.mirror.app.Language
 import dev.mirror.app.R
 import dev.mirror.app.service.Permissions
+import dev.mirror.app.spoken
 
 /**
  * Teclado propio para escribir desde el PC en Android 11 y 12, donde la accesibilidad no puede.
@@ -29,6 +32,8 @@ class RemoteIme : InputMethodService() {
         fun copied(text: String)
     }
 
+    /** El idioma de la franja, que se conserva de una vez para otra. */
+    private var spoken: Language? = null
     private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
     private val copied = ClipboardManager.OnPrimaryClipChangedListener {
         val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull()
@@ -54,6 +59,7 @@ class RemoteIme : InputMethodService() {
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
+        if (spoken != Language.chosen(this)) setInputView(onCreateInputView())
         // Quedó puesto de una sesión anterior: nadie más que el PC puede escribir con él.
         if (client == null || !inUse) leave()
     }
@@ -61,7 +67,13 @@ class RemoteIme : InputMethodService() {
     @SuppressLint("InflateParams") // Android coloca la franja después: aquí no hay dónde medirla.
     override fun onCreateInputView(): View {
         val strip = LayoutInflater.from(this).inflate(R.layout.teclado_del_pc, null)
-        strip.findViewById<View>(R.id.teclado_salir).setOnClickListener { leave() }
+        val words = spoken()
+        spoken = Language.chosen(this)
+        strip.findViewById<TextView>(R.id.teclado_en_uso).text = words.getString(R.string.teclado_en_uso)
+        strip.findViewById<TextView>(R.id.teclado_salir).run {
+            text = words.getString(R.string.teclado_salir)
+            setOnClickListener { leave() }
+        }
         val base = strip.paddingBottom
         strip.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(WindowInsets.Type.navigationBars())

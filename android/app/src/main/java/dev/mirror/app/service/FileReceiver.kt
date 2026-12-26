@@ -9,10 +9,12 @@ import android.os.StatFs
 import android.provider.MediaStore.Downloads
 import android.util.Log
 import android.webkit.MimeTypeMap
+import dev.mirror.app.R
 import dev.mirror.app.core.CoreCommand
 import dev.mirror.app.core.CoreEvent
 import dev.mirror.app.core.LOG_TAG
 import dev.mirror.app.core.MirrorCore
+import dev.mirror.app.spoken
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +52,7 @@ internal class FileReceiver(
     val senders: StateFlow<Set<String>> = busy.asStateFlow()
 
     fun offered(offer: CoreEvent.FileOffer) {
-        val name = FileNames.clean(offer.name)
+        val name = FileNames.clean(offer.name, context.spoken().getString(R.string.archivo_sin_nombre))
         val id = failed?.takeIf { it.first == offer.peer to name }?.second ?: notice++
         failed = null
         scope.launch {

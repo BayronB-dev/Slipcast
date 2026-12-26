@@ -4,16 +4,21 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import dev.mirror.app.core.Alerts
 import dev.mirror.app.core.AppGraph
 import dev.mirror.app.core.AppSettings
 import dev.mirror.app.core.Closures
+import dev.mirror.app.core.ControlOffer
 import dev.mirror.app.core.CoreCommand
 import dev.mirror.app.core.CoreConfig
 import dev.mirror.app.core.CoreEvent
 import dev.mirror.app.core.CoreHost
 import dev.mirror.app.core.DeviceKind
 import dev.mirror.app.core.EnterOffer
+import dev.mirror.app.core.FileSender
 import dev.mirror.app.core.HelperNeed
 import dev.mirror.app.core.HelperRole
 import dev.mirror.app.core.KeystoreSeal
@@ -32,6 +37,8 @@ import dev.mirror.app.core.Updater
 import dev.mirror.app.core.WakeOnLan
 import dev.mirror.app.core.helperNeeds
 import dev.mirror.app.quick.QuickWidget
+import dev.mirror.app.service.AlertListener
+import dev.mirror.app.service.AlertLock
 import dev.mirror.app.service.AppInstaller
 import dev.mirror.app.service.Brand
 import dev.mirror.app.service.MirrorService
@@ -39,6 +46,8 @@ import dev.mirror.app.service.Notices
 import dev.mirror.app.service.appOpened
 import dev.mirror.app.service.appStarted
 import dev.mirror.app.service.phoneName
+import dev.mirror.app.share.SendNotices
+import dev.mirror.app.share.dropCopies
 import java.io.File
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +57,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -75,8 +87,17 @@ class MirrorApp : Application(), GraphOwner {
 
     override fun onCreate() {
         super.onCreate()
-        thread(name = "mirror-inicio") { graph }
+        Language.review(this)
+        thread(name = "mirror-inicio") {
+            Language.inherit(this)
+            graph
+        }
         MirrorService.start(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        Language.review(this)
     }
 }
 
@@ -108,8 +129,16 @@ class Graph(private val app: Application, helpers: Boolean = Features.HELPERS) :
     val repository: Repository
     val enterOffer = EnterOffer(notes, saved, scope)
     val soundOffer = SoundOffer(notes, scope)
+    val controlOffer = ControlOffer(notes, allowed, scope)
     override val closures = Closures(notes, scope, System::currentTimeMillis)
     override val updater: Updater
+    override val sender: FileSender
+    override val alerts: Alerts?
+
+    /** Ya se explicó qué pasa con las notificaciones que van al PC. */
+    var alertsTold: Boolean
+        get() = notes.value.alertsTold
+        set(told) = notes.update { it.copy(alertsTold = told) }
 
     init {
         // Lo primero que la pide es el hilo que dibuja: que la encuentre leída.
@@ -128,21 +157,34 @@ class Graph(private val app: Application, helpers: Boolean = Features.HELPERS) :
         updater = Updater(
             core, repository.pc, BuildConfig.VERSION_NAME, notes, AppInstaller(app), File(app.filesDir, Updater.FOLDER), ::receive, scope, disk,
         )
+        // Antes de que nadie comparta nada: ahora solo puede haber lo de otra vez.
+        dropCopies(app)
+        sender = FileSender(core, notes, scope, Dispatchers.Default.limitedParallelism(1), Dispatchers.IO.limitedParallelism(4))
+        SendNotices(Notices(app), sender, scope)
         helper = if (config.kind != DeviceKind.WATCHER) null
         else HelperRole(waker, helperNeeds(repository.connection, peers).stateIn(scope, SharingStarted.Eagerly, HelperNeed.CONNECTING))
+
+        alerts = if (helper != null) null
+        else Alerts(core, app.packageName, settings, saved::update, allowed, notes, scope, SystemClock::elapsedRealtime, AlertLock(app))
 
         // Sin saltar de hilo: nadie se suscribe antes, así que no se pierde ningún evento.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             core.events.collect { event ->
-                if (event is CoreEvent.PeerUpdated) book.remember(event.peer, event.record, event.newlyPaired, event.byCable)
+                if (event is CoreEvent.PeerUpdated) {
+                    book.remember(event.peer, event.record, event.newlyPaired, event.byCable)
+                    if (event.newlyPaired) controlOffer.joined(event.peer, event.byCable)
+                }
                 repository.on(event)
                 updater.on(event)
+                alerts?.on(event)
+                sender.on(event)
             }
         }
         // También sin saltar de hilo: «Despertar», en el icono o en el widget, puede ser lo primero que se pide, y sin
         // saber en qué redes está no haría nada.
         scope.launch(start = CoroutineStart.UNDISPATCHED) { networks.state.collect { repository.network(online = it.active != null, it.local) } }
-        scope.launch { repository.glance.collect { QuickWidget.show(app, it) } }
+        scope.launch { combine(repository.glance, Language.now) { glance, _ -> glance }.collect { QuickWidget.show(app, it) } }
+        if (alerts != null) scope.launch { alerts.view.map { it.on }.distinctUntilChanged().collect { AlertListener.follow(app, it) } }
         scope.launch {
             var lanOnly = config.lanOnly
             settings.collect { now ->
@@ -169,6 +211,7 @@ class Graph(private val app: Application, helpers: Boolean = Features.HELPERS) :
     override fun allow(peer: String, yes: Boolean) = book.allow(peer, yes)
     override fun joinByCable(invite: String) = repository.pair(invite, cable = true)
     override fun isWatching(peer: String) = MirrorService.asking.value == peer
+    override fun isCarrying(peer: String) = super.isCarrying(peer) || peer in MirrorService.receiving.value
 
     /**
      * Prepara el cambio de papel, que vale al volver a abrir la app: el núcleo dice qué clase de equipo

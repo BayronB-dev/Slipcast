@@ -6,6 +6,8 @@
 pub mod api;
 pub mod clock;
 pub mod endpoint;
+pub mod files;
+pub mod sending;
 
 // Tarea C1
 pub mod cloud;

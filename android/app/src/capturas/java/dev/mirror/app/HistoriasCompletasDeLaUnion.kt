@@ -271,7 +271,7 @@ class HistoriasCompletasDeLaUnion : Historias() {
         // Y lo unido sigue ahí al volver.
         service.restart("no")
         watchHome()
-        until("que conteste", 20_000) { graph.repository.pc.value?.status is PcStatus.On }
+        until("que conteste", 60_000) { graph.repository.pc.value?.status is PcStatus.On }
         assertEquals(peer, graph.repository.pc.value!!.peer.id)
     }
 

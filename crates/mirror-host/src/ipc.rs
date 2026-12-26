@@ -7,7 +7,9 @@
 //! Lo que espera a salir está en una cola acotada. Si el otro lado se atrasa se
 //! descarta el video, que envejece; la entrada y las órdenes, nunca.
 
-use crate::win::{current_user_sid, os_error, own, raw, wait_any, Event, SecurityDescriptor, SYSTEM_SID};
+use crate::win::{
+    current_user_sid, os_error, own, raw, wait_any, with_identity, Event, SecurityDescriptor, SYSTEM_SID,
+};
 use mirror_proto::ipc::{FromAgent, ToAgent, UiEvent, UiRequest, MAX_IPC_LEN};
 use parking_lot::{Condvar, Mutex};
 use serde::de::DeserializeOwned;
@@ -20,7 +22,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::HSTRING;
 use windows::Win32::Foundation::*;
-use windows::Win32::Security::RevertToSelf;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Pipes::*;
 use windows::Win32::System::Threading::THREAD_PRIORITY_HIGHEST;
@@ -114,18 +115,7 @@ impl Pipe {
     /// Hace algo con la identidad y los permisos de quien está al otro lado, que
     /// debe haber enviado ya algún mensaje. Afecta solo al hilo actual.
     pub fn as_client<T>(&self, action: impl FnOnce() -> T) -> io::Result<T> {
-        struct Revert;
-        impl Drop for Revert {
-            fn drop(&mut self) {
-                // Seguir con la identidad de otro sería peor que terminar.
-                if unsafe { RevertToSelf() }.is_err() {
-                    std::process::abort();
-                }
-            }
-        }
-        unsafe { ImpersonateNamedPipeClient(raw(&self.handle)) }.map_err(os_error)?;
-        let _revert = Revert;
-        Ok(action())
+        with_identity(|| unsafe { ImpersonateNamedPipeClient(raw(&self.handle)) }, action)
     }
 }
 

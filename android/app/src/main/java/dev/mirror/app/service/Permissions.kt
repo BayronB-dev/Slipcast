@@ -6,6 +6,7 @@ import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -46,10 +47,13 @@ import kotlinx.serialization.Transient
 
 /**
  * Lo que Android debe conceder para que el PC pueda ver y manejar este celular. [detail] en null: lo dice su marca.
- * [optional]: sin él todo lo demás funciona, así que no se cuenta entre los que faltan.
+ * [optional]: sin él todo lo demás funciona, así que no se cuenta entre los que faltan. [restricted]: desde Android 13
+ * puede estar bloqueado para una app que no viene de una tienda, y la persona tiene que desbloquearlo antes.
  */
-enum class Permission(@param:StringRes val title: Int, @param:StringRes val detail: Int?, val optional: Boolean = false) {
-    ACCESSIBILITY(R.string.permiso_accesibilidad, R.string.permiso_accesibilidad_detalle),
+enum class Permission(
+    @param:StringRes val title: Int, @param:StringRes val detail: Int?, val optional: Boolean = false, val restricted: Boolean = false,
+) {
+    ACCESSIBILITY(R.string.permiso_accesibilidad, R.string.permiso_accesibilidad_detalle, restricted = true),
 
     /**
      * Que el celular no cierre Slipcast. No se puede preguntar si lo permite: falta cuando ya lo cerró. Va delante porque, a
@@ -64,11 +68,14 @@ enum class Permission(@param:StringRes val title: Int, @param:StringRes val deta
 
     /** Android llama «grabar audio» a tomar lo que suena en el celular. El micrófono no se usa. */
     SOUND(R.string.permiso_sonido, R.string.permiso_sonido_detalle, optional = true),
+
+    /** Leer las de las demás apps. Deja de ser opcional cuando la persona las enciende: ver [PermissionsState.needs]. */
+    ALERTS(R.string.permiso_notificaciones, R.string.permiso_notificaciones_detalle, optional = true, restricted = true),
     NOTIFICATIONS(R.string.permiso_avisos, R.string.permiso_avisos_detalle),
     BATTERY(R.string.permiso_bateria, R.string.permiso_bateria_detalle),
 
     /** Solo lo puede dar el PC por el cable. Sirve para reactivar los demás sin ayuda. */
-    SECURE_SETTINGS(R.string.permiso_ajustes, R.string.permiso_ajustes_detalle),
+    SECURE_SETTINGS(R.string.permiso_ajustes, R.string.permiso_ajustes_detalle, optional = true),
 }
 
 /** También viaja tal cual al PC por el cable. */
@@ -90,6 +97,11 @@ data class PermissionsState(
     @Transient val shielded: Boolean = false,
     /** Se puede oír en el PC lo que suena aquí. El PC lo sabe cuando lo pide. */
     @Transient val sound: Boolean = false,
+    /** Se pueden leer las notificaciones de las demás apps, y la persona las quiere en el PC. */
+    @Transient val alerts: Boolean = false,
+    @Transient val alertsWanted: Boolean = false,
+    /** Falso si [capture] se aceptó a mano: Android volverá a preguntar. */
+    @Transient val lasting: Boolean = true,
 ) {
     operator fun get(permission: Permission): Boolean = when (permission) {
         Permission.ACCESSIBILITY -> accessibility
@@ -98,12 +110,16 @@ data class PermissionsState(
         Permission.WINDOWS -> windows
         Permission.KEYBOARD -> ime
         Permission.SOUND -> sound
+        Permission.ALERTS -> alerts
         Permission.NOTIFICATIONS -> notifications
         Permission.BATTERY -> battery
         Permission.SECURE_SETTINGS -> secureSettings
     }
 
-    val missing: List<Permission> get() = Permission.entries.filterNot { it.optional || get(it) }
+    /** Falta, y no solo por comodidad. */
+    fun needs(permission: Permission) = !get(permission) && (!permission.optional || permission == Permission.ALERTS && alertsWanted)
+
+    val missing: List<Permission> get() = Permission.entries.filter(::needs)
 
     /** A un ayudante nadie lo ve ni lo maneja: lo que solo sirve para eso no le falta. */
     fun forHelper() = copy(capture = true, secureSettings = true, accessibility = true, ime = true, windows = true)
@@ -130,7 +146,7 @@ object Permissions {
 
     private val needsKeyboard get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
 
-    /** Desde Android 13, el interruptor de accesibilidad de una app que no viene de una tienda puede estar bloqueado. */
+    /** Este Android puede tener bloqueados los [Permission.restricted]. Si lo están no se puede preguntar. */
     val canBeLocked: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     fun refresh(context: Context): PermissionsState {
@@ -145,6 +161,7 @@ object Permissions {
             windows = Brand.of(app).windows == null || windowsAllowed(app),
             shielded = shielded(app),
             sound = granted(app, RECORD_AUDIO),
+            alerts = alertsAllowed(app),
         ).also { current.value = it }
     }
 
@@ -170,6 +187,7 @@ object Permissions {
             Permission.CAPTURE -> activity.open(ProjectionActivity.intent(activity))
             Permission.KEYBOARD -> activity.open(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
             Permission.SOUND -> if (!ask(activity, RECORD_AUDIO)) openInfo(activity)
+            Permission.ALERTS -> openAlertAccess(activity)
             Permission.NOTIFICATIONS -> askForNotifications(activity)
             Permission.BATTERY -> askForBattery(activity)
             Permission.WINDOWS -> activity.openFirst(Brand.of(activity).windows)
@@ -181,6 +199,13 @@ object Permissions {
     /** La primera pantalla del fabricante que exista en esta versión. Si no hay ninguna, lo que Android sabe de Slipcast. */
     private fun Activity.openFirst(fix: Brand.Fix?) {
         if (fix?.doors.orEmpty().none { door -> runCatching { startActivity(door.intent(this)) }.isSuccess }) openInfo(this)
+    }
+
+    /** La fila de Slipcast o, si este celular no la abre suelta, la lista de todas. */
+    private fun openAlertAccess(activity: Activity) {
+        val own = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, AlertListener.id(activity).flattenToString())
+        if (runCatching { activity.startActivity(own) }.isFailure) activity.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
     /** La información de Slipcast en los ajustes de Android. */
@@ -226,6 +251,13 @@ object Permissions {
     /** Activada en los ajustes, aunque Android todavía no la haya puesto en marcha. */
     fun accessibilityRequested(context: Context): Boolean =
         ComponentList.contains(read(context, Secure.ENABLED_ACCESSIBILITY_SERVICES), InputService.id(context))
+
+    private fun alertsAllowed(context: Context) =
+        context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(AlertListener.id(context))
+
+    /** La persona ya lo activó, aunque Android todavía no lo haya puesto en marcha. */
+    fun activated(context: Context, permission: Permission): Boolean =
+        if (permission == Permission.ACCESSIBILITY) accessibilityRequested(context) else refresh(context)[permission]
 
     fun captureAllowed(context: Context): Boolean =
         context.getSystemService(AppOpsManager::class.java)
@@ -296,13 +328,29 @@ object Permissions {
         activity.open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
     }
 
-    /** Con la pregunta de Android. Falso si ya no la muestra, porque se negó dos veces: entonces toca ir a sus ajustes. */
-    private fun ask(activity: Activity, permission: String): Boolean {
+    /** Nunca se le ha preguntado a la persona si quiere avisos, y Android no los enseñará hasta que diga que sí. */
+    fun canOfferNotifications(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        return asked(context).run { !contains(POST_NOTIFICATIONS) && !contains(OFFERED) }
+    }
+
+    /** Lo pregunta una sola vez, y conteste lo que conteste no la lleva a los ajustes: está haciendo otra cosa. Falso si no toca. */
+    fun offerNotifications(activity: Activity): Boolean {
+        if (!canOfferNotifications(activity)) return false
+        asked(activity).edit { putBoolean(OFFERED, true) }
+        return ask(activity, POST_NOTIFICATIONS, insist = false)
+    }
+
+    /**
+     * Con la pregunta de Android. Falso si ya no la muestra, porque se negó dos veces: entonces toca ir a sus ajustes. [insist]: ir
+     * también si contesta que no sin haberla enseñado.
+     */
+    private fun ask(activity: Activity, permission: String, insist: Boolean = true): Boolean {
         val refused = activity.shouldShowRequestPermissionRationale(permission)
         val canAsk = !granted(activity, permission) && (refused || !asked(activity).contains(permission))
         if (canAsk) {
             asked(activity).edit { putBoolean(permission, true) }
-            question = Question(permission, refused, SystemClock.elapsedRealtime())
+            question = Question(permission, refused, insist, SystemClock.elapsedRealtime())
             activity.requestPermissions(arrayOf(permission), 1)
         }
         return canAsk
@@ -312,7 +360,7 @@ object Permissions {
     private fun asked(context: Context) = context.getSharedPreferences("permisos", Context.MODE_PRIVATE)
 
     /** La pregunta de Android que está a la vista. [refused]: ya se había negado una vez. */
-    private class Question(val permission: String, val refused: Boolean, val at: Long)
+    private class Question(val permission: String, val refused: Boolean, val insist: Boolean, val at: Long)
 
     private var question: Question? = null
 
@@ -327,7 +375,7 @@ object Permissions {
             granted(activity, permission) -> asked(activity).edit { remove(permission) }
             !undecided -> Unit
             // Contestó que no sin preguntar: la persona lo tiene apagado en los ajustes.
-            SystemClock.elapsedRealtime() - last.at < UNSEEN_MS -> openInfo(activity)
+            SystemClock.elapsedRealtime() - last.at < UNSEEN_MS -> if (last.insist) openInfo(activity)
             // Se cerró sin contestar, y eso no es una negativa.
             else -> asked(activity).edit { remove(permission) }
         }
@@ -352,6 +400,9 @@ object Permissions {
 
     internal fun shortId(context: Context, service: Class<*>): String =
         ComponentName(context, service).flattenToShortString()
+
+    /** Junto a los que ya se pidieron: que los avisos se ofrecieron una vez, aunque se cerrara la pregunta sin contestar. */
+    private const val OFFERED = "avisos_ofrecidos"
 
     /** `AppOpsManager.OPSTR_PROJECT_MEDIA`, que no es pública. */
     private const val OP_PROJECT_MEDIA = "android:project_media"

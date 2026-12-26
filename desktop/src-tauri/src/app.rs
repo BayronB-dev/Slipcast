@@ -7,16 +7,20 @@
 use crate::cable::{self, CableContext, Joining, Target};
 use crate::channel::{ChannelEvent, ViewerChannel};
 use crate::contract::*;
+use crate::language::Choice;
 use crate::link::{LinkEvent, ServiceLink};
+use crate::recorder::{Film, News, Place, Problem, Recorder};
 use crate::screen::{Room, Screen, Shape, TauriScreen};
 use crate::speaker::Sound;
 use crate::state::{Model, Tray};
+use crate::toast::Action;
 use crate::window::Settled;
-use crate::{picture, report, shell};
+use crate::{mono_us, picture, report, shell};
 use crossbeam_channel::{after, bounded, never, select, unbounded, Receiver, Sender, TryRecvError};
 use mirror_proto::ipc::{PairingProblem, UiEvent, UiRequest, UpdateOrder, UpdateState, UpdateStep};
-use mirror_proto::session::{InputEvent, StreamKind, ViewRequest};
-use mirror_proto::DeviceId;
+use mirror_proto::session::{InputEvent, StreamEndReason, StreamKind, ViewRequest};
+use mirror_proto::signal::Alert;
+use mirror_proto::{say, DeviceId, DeviceKind, Language};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -27,7 +31,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 pub const MAIN: &str = "main";
 
@@ -53,6 +57,10 @@ const SILENCE: Duration = Duration::from_secs(2);
 const CABLE_GOODBYE: Duration = Duration::from_secs(4);
 /// Y a que se guarde dónde está la ventana.
 const GOODBYE: Duration = Duration::from_millis(500);
+/// Y a que se cierre el video que se esté grabando. Si no llega a tiempo, lo escrito ya se puede ver.
+const VIDEO_GOODBYE: Duration = Duration::from_secs(3);
+/// Un corte más corto queda en el video como una imagen quieta. Pasado este rato, termina donde se cortó.
+const CUT_PATIENCE: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(60) };
 /// Con la ventana minimizada este rato, el celular deja de mostrarse y puede apagar la pantalla.
 const NAP: Duration = if cfg!(test) { Duration::from_millis(500) } else { Duration::from_secs(30) };
 /// El servicio hace el informe en unas centésimas. Si tarda más, se guarda con lo que sabe la app.
@@ -63,6 +71,9 @@ const LICENSES: &str = "Licencias.txt";
 /// Con la ventana abierta, cada cuánto se busca a los celulares que no están en la nube. Cerrada, nunca: contestar
 /// los despierta.
 const SEEK_EVERY: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(60) };
+/// Pulsar «Ver celular» en un aviso puede abrir la app, que entonces espera a que el servicio cuente qué hay. Si tarda
+/// más, ya no se espera ver nada.
+const WISH_LIFE: Duration = Duration::from_secs(15);
 /// Cada cuánto se mira si hay un celular enchufado, solo con la pantalla de unir a la vista.
 const LOOK_EVERY: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(1) };
 
@@ -88,7 +99,9 @@ impl App {
     pub fn leave(&self) {
         let (done, saved) = bounded(1);
         self.push(Job::Leaving(done));
-        let _ = saved.recv_timeout(GOODBYE);
+        if let Ok(Some(recording)) = saved.recv_timeout(GOODBYE) {
+            let _ = recording.recv_timeout(VIDEO_GOODBYE);
+        }
         self.leave_cable();
     }
 
@@ -109,10 +122,12 @@ pub enum Job {
     Settled(Settled),
     /// Se minimizó, o volvió.
     Minimized(bool),
-    /// La app se va: avisa cuando ya no quede nada por guardar.
-    Leaving(Sender<()>),
+    /// La app se va: avisa cuando ya no quede nada por guardar. Si se estaba grabando, con lo que se corta al terminar.
+    Leaving(Sender<Option<Receiver<()>>>),
     Request(AppRequest),
     OpenMain,
+    /// La persona pulsó un aviso de Windows.
+    Clicked(Action),
     /// Abre la ventana donde se une el primer celular.
     OpenPairing,
     /// La página pide la dirección del canal de esa vez.
@@ -136,6 +151,8 @@ pub enum Job {
     Picture(Vec<u8>),
     /// La de esa vez quedó ahí, o no se pudo guardar.
     PictureSaved(u32, Option<PathBuf>),
+    /// De la grabación con el primer número, hecha en la vez que dice el segundo.
+    Recording(u32, u32, News),
 }
 
 /// Para quién está abierta la puerta del servicio, por la que se unen los celulares.
@@ -156,6 +173,9 @@ struct Outputs {
     sound: Sound,
 }
 
+/// Lo que se está grabando. Aparte de [`Outlet`], que cambia si la página pierde su canal. También lo consulta ese hilo.
+type Tape = Arc<Mutex<Option<Recorder>>>;
+
 /// El celular que se ve en la ventana.
 struct Viewer {
     id: DeviceId,
@@ -175,8 +195,14 @@ struct Viewer {
     told: Option<ToViewer>,
     /// La página ya pidió oírlo aquí.
     listening: bool,
-    /// Dónde quedó la última captura.
-    saved: Option<PathBuf>,
+    /// Dónde quedó lo último que se guardó de él.
+    saved: Option<Saved>,
+}
+
+#[derive(Clone)]
+enum Saved {
+    Picture(PathBuf),
+    Video(PathBuf),
 }
 
 struct Desk<S: Screen> {
@@ -185,6 +211,9 @@ struct Desk<S: Screen> {
     link: ServiceLink,
     model: Model,
     tray: Tray,
+    language: Choice,
+    /// El que sabe el servicio, si ya se le dijo en esta conexión.
+    told_language: Option<Language>,
     page: Option<Channel<AppEvent>>,
     /// Toca volver a buscar a los celulares.
     seek: Receiver<Instant>,
@@ -195,6 +224,10 @@ struct Desk<S: Screen> {
     nap: Receiver<Instant>,
     viewers: u32,
     outlet: Outlet,
+    tape: Tape,
+    recordings: u32,
+    /// Vence si mientras se graba se corta la conexión y no vuelve.
+    cut: Receiver<Instant>,
     /// Forma de la pantalla de cada celular la última vez que se vio.
     shapes: HashMap<DeviceId, Shape>,
     door: Door,
@@ -212,6 +245,10 @@ struct Desk<S: Screen> {
     update: Option<UpdateState>,
     /// Ya se avisó de que no funcionó.
     told_failure: bool,
+    /// De qué celulares pueden quedar notificaciones a la vista, según lo último que se dijo.
+    alerting: Option<Vec<DeviceId>>,
+    /// El celular que se pidió ver desde un aviso antes de saber nada del servicio, y cuándo.
+    wished: Option<(DeviceId, Instant)>,
     /// Dónde va el informe que se está haciendo.
     report: Option<PathBuf>,
     /// Vence si el servicio no lo hace.
@@ -230,6 +267,8 @@ struct Outside {
     sound: fn() -> io::Result<Sound>,
     /// Dónde se guardan las capturas.
     pictures: fn() -> io::Result<PathBuf>,
+    /// Y los videos.
+    videos: fn() -> io::Result<PathBuf>,
 }
 
 impl Outside {
@@ -238,6 +277,7 @@ impl Outside {
         plugged: mirror_cable::phone_plugged,
         sound: Sound::open,
         pictures: picture::folder,
+        videos: picture::videos,
     };
 }
 
@@ -252,26 +292,31 @@ struct CableJob {
 
 /// Arranca la conexión, la bandeja y el hilo que lo lleva todo.
 pub fn start<R: Runtime>(handle: &AppHandle<R>, pipe_name: &str) -> anyhow::Result<App> {
-    launch(pipe_name, Outside::REAL, |app, tray| Ok(TauriScreen::new(handle, app, tray)?))
+    // Antes que la bandeja, que ya habla.
+    let language = Choice::load(&handle.path().app_config_dir()?);
+    launch(pipe_name, Outside::REAL, language, |app, tray| Ok(TauriScreen::new(handle, app, tray)?))
 }
 
 fn launch<S: Screen + 'static>(
     pipe_name: &str,
     outside: Outside,
+    language: Choice,
     screen: impl FnOnce(App, &Tray) -> anyhow::Result<S>,
 ) -> anyhow::Result<App> {
     let (app, queue) = App::new();
     let model = Model::default();
     let tray = model.tray();
     let screen = screen(app.clone(), &tray)?;
-    let outlet = Outlet::default();
-    let link = ServiceLink::spawn(pipe_name.into(), route(app.clone(), outlet.clone()))?;
+    let (outlet, tape) = (Outlet::default(), Tape::default());
+    let link = ServiceLink::spawn(pipe_name.into(), route(app.clone(), outlet.clone(), tape.clone()))?;
     let desk = Desk {
         app: app.clone(),
         screen,
         link,
         model,
         tray,
+        language,
+        told_language: None,
         page: None,
         seek: never(),
         files: Vec::new(),
@@ -280,6 +325,9 @@ fn launch<S: Screen + 'static>(
         nap: never(),
         viewers: 0,
         outlet,
+        tape,
+        recordings: 0,
+        cut: never(),
         shapes: HashMap::new(),
         door: Door::Closed,
         look: never(),
@@ -289,6 +337,8 @@ fn launch<S: Screen + 'static>(
         silence: never(),
         update: None,
         told_failure: false,
+        alerting: None,
+        wished: None,
         report: None,
         late_report: never(),
         outside,
@@ -297,17 +347,24 @@ fn launch<S: Screen + 'static>(
     Ok(app)
 }
 
-/// La imagen y el sonido van directos a la página y al altavoz; lo demás, a la cola.
-fn route(app: App, outlet: Outlet) -> impl FnMut(LinkEvent) + Send {
+/// La imagen y el sonido van directos a la página y al altavoz, y a lo que se graba; lo demás, a la cola.
+fn route(app: App, outlet: Outlet, tape: Tape) -> impl FnMut(LinkEvent) + Send {
     move |event| {
         if let LinkEvent::Message(message) = event {
             match *message {
                 UiEvent::PhoneFrame { id, frame } => {
+                    // Antes que la página, que descarta los que no llega a pintar.
+                    if let Some(recorder) = tape.lock().as_mut().filter(|recorder| recorder.id == id) {
+                        recorder.picture(&frame);
+                    }
                     if let Some(to) = outlet.lock().as_ref().filter(|to| to.id == id) {
                         to.channel.frame(frame);
                     }
                 }
                 UiEvent::PhoneAudio { id, packet } => {
+                    if let Some(recorder) = tape.lock().as_ref().filter(|recorder| recorder.id == id) {
+                        recorder.sound(&packet);
+                    }
                     if let Some(to) = outlet.lock().as_ref().filter(|to| to.id == id) {
                         to.sound.push(packet);
                     }
@@ -333,6 +390,7 @@ impl<S: Screen> Desk<S> {
                     self.lost(&"aceptó la conexión y no dice nada");
                 }
                 recv(self.nap) -> _ => self.rest_phone(),
+                recv(self.cut) -> _ => drop(self.stop_recording(None)),
                 recv(self.look) -> _ => self.look_for_phone(),
                 recv(self.seek) -> _ => self.seek_phones(),
                 recv(self.late_report) -> _ => self.save_own_report(),
@@ -357,11 +415,15 @@ impl<S: Screen> Desk<S> {
             Job::Minimized(true) => self.nap = after(NAP),
             Job::Minimized(false) => self.wake_phone(),
             Job::Leaving(done) => {
+                let recording = self.stop_recording(None);
                 self.screen.remember();
-                let _ = done.send(());
+                let _ = done.send(recording);
             }
             Job::Request(request) => self.request(request),
-            Job::OpenMain => self.screen.open_main(),
+            Job::OpenMain | Job::Clicked(Action::Open) => self.screen.open_main(),
+            Job::Clicked(Action::ViewPhone(id)) => self.view_from_notice(id),
+            Job::Clicked(Action::ShowFolder(which)) => self.screen.show_received(which),
+            Job::Clicked(Action::ShowVideo(which)) => self.screen.show_filmed(which),
             Job::OpenPairing => {
                 self.close_viewer();
                 self.screen.open_main();
@@ -397,9 +459,15 @@ impl<S: Screen> Desk<S> {
                 let television = self.app.cable.lock().as_ref().filter(last).map(|job| job.television);
                 if let Some(television) = television {
                     self.halfway = Some(if television {
-                        "El televisor quedó a medio preparar. Repite la preparación para terminarla."
+                        Language::current().pick(
+                            "El televisor quedó a medio preparar. Repite la preparación para terminarla.",
+                            "The TV was left half set up. Run the setup again to finish it.",
+                        )
                     } else {
-                        "El celular quedó a medio preparar. Repite la preparación por cable para terminarla."
+                        Language::current().pick(
+                            "El celular quedó a medio preparar. Repite la preparación por cable para terminarla.",
+                            "The phone was left half set up. Run the cable setup again to finish it.",
+                        )
                     });
                     self.tell_halfway();
                 }
@@ -415,6 +483,7 @@ impl<S: Screen> Desk<S> {
             Job::ReportSaved(ok) => self.tell(AppEvent::ReportSaved { ok }),
             Job::Picture(png) => self.save_picture(png),
             Job::PictureSaved(number, path) => self.picture_saved(number, path),
+            Job::Recording(number, viewer, news) => self.recording(number, viewer, news),
         }
     }
 
@@ -425,6 +494,7 @@ impl<S: Screen> Desk<S> {
             LinkEvent::Connected => {
                 self.silence = after(SILENCE);
                 self.model.standard = false;
+                self.told_language = None;
                 // Un servicio recién arrancado no sabe que se estaba viendo un celular.
                 if let Some(id) = self.viewer.as_ref().filter(|v| !v.ended && !v.asleep).map(|v| v.id) {
                     self.call_phone(id);
@@ -460,9 +530,16 @@ impl<S: Screen> Desk<S> {
                     self.close_viewer();
                 }
                 self.viewer.iter_mut().for_each(|v| v.fresh = false);
+                self.tell_service_language();
                 self.tell_state();
+                self.review_alerts();
                 self.review_update();
+                if let Some((id, _)) = self.wished.take().filter(|(_, at)| at.elapsed() < WISH_LIFE) {
+                    self.view_from_notice(id);
+                }
             }
+            UiEvent::PhoneAlert { id, alert, quiet } => self.show_alert(id, &alert, quiet),
+            UiEvent::PhoneAlertGone { id, key } => self.screen.phone_alert_gone(id, key),
             // Justo detrás viene el estado, y se cuentan juntos.
             UiEvent::Account { admin } => self.model.standard = !admin,
             UiEvent::PhoneInfo { id, state } => {
@@ -504,6 +581,9 @@ impl<S: Screen> Desk<S> {
             UiEvent::PhoneEnded { id, reason } => {
                 if let Some(viewer) = self.viewer.as_mut().filter(|v| v.id == id) {
                     (viewer.stream, viewer.ended) = (None, true);
+                    // Sin que se le pida, el servicio solo lo deja por esto.
+                    let why = (reason == StreamEndReason::Requested).then_some(Problem::Away);
+                    drop(self.stop_recording(why));
                     self.tell_viewer(ToViewer::Ended { reason });
                 }
             }
@@ -512,9 +592,9 @@ impl<S: Screen> Desk<S> {
                     self.tell_viewer(ToViewer::Sound { state });
                 }
             }
-            UiEvent::FileProgress { transfer, id, name, sent, size, failed } => {
+            UiEvent::FileProgress { transfer, id, name, sent, size, failed, incoming } => {
                 self.files.retain(|f| f.transfer != transfer);
-                let progress = FileProgress { transfer, id, name, sent, size, failed };
+                let progress = FileProgress { transfer, id, name, sent, size, failed, incoming };
                 if !failed && sent < size {
                     self.files.push(progress.clone());
                 }
@@ -523,7 +603,9 @@ impl<S: Screen> Desk<S> {
             UiEvent::PowerCountdown { action, seconds, firmware } => {
                 self.set_countdown((seconds > 0).then_some(Countdown { action, seconds, firmware }));
             }
-            UiEvent::Diagnostics(report) => self.tell(AppEvent::Diagnostics { lines: report.lines }),
+            UiEvent::Diagnostics(report) => {
+                self.tell(AppEvent::Diagnostics { lines: report.lines, testing: report.testing })
+            }
             UiEvent::Update(state) => {
                 self.update = Some(state);
                 self.tell_update();
@@ -534,6 +616,22 @@ impl<S: Screen> Desk<S> {
             // El portapapeles de Windows lo pone el agente, que está siempre.
             // Ya se entregaron por el camino corto.
             UiEvent::PhoneFrame { .. } | UiEvent::PhoneAudio { .. } => {}
+            UiEvent::FilesReceived { id, count, path } => {
+                // Con la ventana delante ya se vio llegar, salvo que enseñe otro celular u otro envío: solo cabe uno.
+                let seen = self.screen.is_watched()
+                    && self.files.is_empty()
+                    && self.viewer.as_ref().is_none_or(|v| v.id == id);
+                let from = self.model.device(id).filter(|_| !seen);
+                if let Some(name) = from.map(|device| device.name.clone()) {
+                    self.screen.files_received(&name, count, &path);
+                }
+            }
+            // En la ventana no se ve en ningún sitio: se avisa siempre.
+            UiEvent::TextReceived { id } => {
+                if let Some(name) = self.model.device(id).map(|device| device.name.clone()) {
+                    self.screen.text_received(&name);
+                }
+            }
         }
     }
 
@@ -542,9 +640,11 @@ impl<S: Screen> Desk<S> {
     fn ask(&mut self, request: UiRequest) -> bool {
         let sent = self.link.send(request);
         if !sent {
-            self.tell_error(
-                "Slipcast no está respondiendo en este PC. Vuelve a intentarlo en un momento.".into(),
-            );
+            self.tell_error(say!(
+                Language::current(),
+                "Slipcast no está respondiendo en este PC. Vuelve a intentarlo en un momento.",
+                "Slipcast isn't responding on this PC. Try again in a moment."
+            ));
             // La página ya lo dio por hecho.
             self.tell(self.snapshot());
             self.tell_update();
@@ -568,6 +668,21 @@ impl<S: Screen> Desk<S> {
     fn snapshot(&self) -> AppEvent {
         let Model { service, state, standard, .. } = &self.model;
         AppEvent::Snapshot { service: *service, state: state.clone(), standard: *standard }
+    }
+
+    fn tell_language(&self) {
+        self.tell(AppEvent::Language { chosen: self.language.chosen(), now: self.language.now() });
+    }
+
+    /// El servicio redacta para cada ventana en el suyo. Uno de otra versión puede no conocer la orden, y cortaría la
+    /// conexión una y otra vez: hasta saber cuál es, no se le dice.
+    fn tell_service_language(&mut self) {
+        let now = self.language.now();
+        let known = self.model.service == ServiceStatus::Ready
+            && self.model.state.as_ref().is_some_and(|pc| pc.version == env!("CARGO_PKG_VERSION"));
+        if known && self.told_language != Some(now) && self.link.send(UiRequest::Language(now)) {
+            self.told_language = Some(now);
+        }
     }
 
     fn tell_update(&self) {
@@ -596,6 +711,13 @@ impl<S: Screen> Desk<S> {
         }
         let (name, phone) = (viewer.name.clone(), device.and_then(|d| d.phone));
         let link = self.model.viewer_link(viewer.id, viewer.stream.is_some() && !viewer.fresh);
+        if let Some(recorder) = &mut *self.tape.lock() {
+            match (link == ViewerLink::Live, recorder.cut_us) {
+                (true, Some(_)) => (recorder.cut_us, self.cut) = (None, never()),
+                (false, None) => (recorder.cut_us, self.cut) = (Some(mono_us()), after(CUT_PATIENCE)),
+                _ => {}
+            }
+        }
         let news = Some(ToViewer::Device { name, phone, link });
         if viewer.told != news {
             viewer.told = news.clone();
@@ -627,7 +749,8 @@ impl<S: Screen> Desk<S> {
 
     fn greet(&mut self, page: Channel<AppEvent>) {
         self.page = Some(page);
-        // Lo primero: así el inicio no llega a verse.
+        // Lo primero, en qué idioma; y antes que lo demás, qué se ve: así el inicio no llega a asomar.
+        self.tell_language();
         self.tell_viewing(None);
         self.tell(self.snapshot());
         self.tell_update();
@@ -688,6 +811,7 @@ impl<S: Screen> Desk<S> {
             AppRequest::Forget { id } => UiRequest::Forget { id },
             AppRequest::Rename { id, name } => UiRequest::Rename { id, name },
             AppRequest::SetSettings { settings } => UiRequest::SetSettings(settings),
+            AppRequest::SetLanguage { language } => return self.set_language(language),
             AppRequest::ClosePhone { id } => UiRequest::ClosePhone { id },
             AppRequest::EndSession { id } => UiRequest::EndSession { id },
             AppRequest::CancelFile { transfer } => UiRequest::CancelFile { transfer },
@@ -701,23 +825,48 @@ impl<S: Screen> Desk<S> {
                 let path = std::env::current_exe().unwrap_or_default().with_file_name(LICENSES);
                 return self.open(
                     path.as_ref(),
-                    "No se pudo abrir el archivo de licencias. Vuelve a instalar Slipcast.",
+                    say!(
+                        Language::current(),
+                        "No se pudo abrir el archivo de licencias. Vuelve a instalar Slipcast.",
+                        "Couldn't open the licenses file. Reinstall Slipcast."
+                    ),
                 );
             }
             AppRequest::OpenOptionalFeatures => {
                 return self.open(
                     shell::OPTIONAL_FEATURES.as_ref(),
-                    "No se pudo abrir la Configuración de Windows.",
+                    say!(
+                        Language::current(),
+                        "No se pudo abrir la Configuración de Windows.",
+                        "Couldn't open Windows Settings."
+                    ),
                 );
             }
         };
         self.ask(request);
     }
 
-    fn open(&mut self, what: &OsStr, problem: &str) {
+    fn open(&mut self, what: &OsStr, problem: String) {
         if let Err(e) = self.screen.open(what) {
             log::warn!("no se pudo abrir algo fuera de la app: {e}");
-            self.tell_error(problem.into());
+            self.tell_error(problem);
+        }
+    }
+
+    fn set_language(&mut self, language: Option<Language>) {
+        let saved = self.language.choose(language);
+        self.tell_language();
+        self.tell_service_language();
+        // La bandeja está hecha de palabras: se rehace entera.
+        self.tray = self.model.tray();
+        self.screen.show_tray(self.tray.clone());
+        if let Err(e) = saved {
+            log::warn!("no se pudo guardar el idioma: {e}");
+            self.tell_error(say!(
+                Language::current(),
+                "No se pudo guardar el idioma. Al abrir Slipcast otra vez volverá el de antes.",
+                "Couldn't save the language. The previous one will be back the next time you open Slipcast."
+            ));
         }
     }
 
@@ -761,6 +910,43 @@ impl<S: Screen> Desk<S> {
             }
             _ => {}
         }
+    }
+
+    // --- Las notificaciones de los celulares ---
+
+    fn show_alert(&mut self, id: DeviceId, alert: &Alert, quiet: bool) {
+        // Se pudo apagar u olvidar mientras venía de camino, y ya no habría quien la retirara.
+        if !self.alerting.as_ref().is_some_and(|phones| phones.contains(&id)) {
+            return;
+        }
+        let Some(from) = self.model.device(id).map(|device| device.name.clone()) else { return };
+        // Con ese celular a la vista en la ventana, el cartel la taparía para repetir lo que ya se ve en él.
+        let seen = self.viewer.as_ref().is_some_and(|v| v.id == id && v.stream.is_some());
+        self.screen.phone_alert(id, &from, alert, quiet || (seen && self.screen.is_watched()));
+    }
+
+    /// Retira las de los celulares que se olvidaron, y todas si se apagó el interruptor. También las que quedaran de
+    /// antes de abrir la app.
+    fn review_alerts(&mut self) {
+        let Some(state) = &self.model.state else { return };
+        let phones = state.devices.iter().filter(|device| device.kind == DeviceKind::Phone);
+        let phones: Vec<DeviceId> =
+            phones.map(|device| device.id).filter(|_| state.settings.phone_alerts).collect();
+        if self.alerting.as_ref() != Some(&phones) {
+            self.screen.keep_alerts(&phones);
+            self.alerting = Some(phones);
+        }
+    }
+
+    /// «Ver celular», desde un aviso. Pulsarlo siempre abre algo, aunque el aviso sea de hace horas.
+    fn view_from_notice(&mut self, id: DeviceId) {
+        if self.model.service == ServiceStatus::Ready && self.model.device(id).is_some() {
+            return self.open_phone(id);
+        }
+        if self.model.service != ServiceStatus::Ready {
+            self.wished = Some((id, Instant::now()));
+        }
+        self.screen.open_main();
     }
 
     // --- El informe ---
@@ -856,7 +1042,11 @@ impl<S: Screen> Desk<S> {
             Ok(url) => url,
             Err(e) => {
                 self.show_home();
-                return self.tell_error(format!("No se pudo preparar la imagen del celular: {e}"));
+                return self.tell_error(say!(
+                    Language::current(),
+                    "No se pudo preparar la imagen del celular: {e}",
+                    "Couldn't prepare the phone's picture: {e}"
+                ));
             }
         };
         // Mientras la ventana cambia, o se crea, el celular ya se está conectando.
@@ -944,6 +1134,7 @@ impl<S: Screen> Desk<S> {
             Err(e) => return log::error!("no se pudo reabrir el canal de la página: {e}"),
         }
         self.tell_device();
+        self.tell_recording();
         if let Some((width, height)) = stream {
             self.tell_viewer(ToViewer::Stream { width, height });
             // Con la pantalla quieta, el celular no manda nada si no se le pide.
@@ -952,9 +1143,10 @@ impl<S: Screen> Desk<S> {
     }
 
     /// Nadie lo mira hace rato: que el celular pueda apagar la pantalla. Si está sonando algo es que lo oyen, y dejarlo
-    /// ahora haría que siguiera sonando en el celular.
+    /// ahora haría que siguiera sonando en el celular. Y lo que se graba no hace falta mirarlo.
     fn rest_phone(&mut self) {
-        if self.outlet.lock().as_ref().is_some_and(|to| to.sound.heard_within(NAP)) {
+        let heard = self.outlet.lock().as_ref().is_some_and(|to| to.sound.heard_within(NAP));
+        if heard || self.tape.lock().is_some() {
             self.nap = after(NAP);
             return;
         }
@@ -983,6 +1175,7 @@ impl<S: Screen> Desk<S> {
             }
             FromViewer::Sound { volume } => self.set_sound(id, volume),
             FromViewer::ShowSaved => self.show_saved(),
+            FromViewer::Record { on } => self.record(on),
             // Lo demás no pasa por aquí.
             _ => {}
         }
@@ -1016,22 +1209,125 @@ impl<S: Screen> Desk<S> {
     fn picture_saved(&mut self, number: u32, path: Option<PathBuf>) {
         let Some(viewer) = self.viewer.as_mut().filter(|v| v.number == number) else { return };
         let Some(path) = path else {
-            let text =
-                "No se pudo guardar la captura en Imágenes. Revisa que quede espacio en el disco y que \
-                        Windows deje a Slipcast escribir en esa carpeta.";
-            return self.tell_error(text.into());
+            return self.tell_error(say!(
+                Language::current(),
+                "No se pudo guardar la captura en Imágenes. Revisa que quede espacio en el disco y que Windows \
+                 deje a Slipcast escribir en esa carpeta.",
+                "Couldn't save the screenshot in Pictures. Check that there's space left on the drive and that \
+                 Windows lets Slipcast write to that folder."
+            ));
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        viewer.saved = Some(path);
+        viewer.saved = Some(Saved::Picture(path));
         self.tell_viewer(ToViewer::Saved { name });
     }
 
     fn show_saved(&mut self) {
-        let Some(path) = self.viewer.as_ref().and_then(|v| v.saved.clone()) else { return };
-        if let Err(e) = self.screen.show_file(&path) {
-            log::warn!("no se pudo enseñar la captura: {e}");
-            let text = "No se pudo abrir la carpeta de la captura. Búscala en Imágenes, dentro de Slipcast.";
+        let Some(saved) = self.viewer.as_ref().and_then(|v| v.saved.clone()) else { return };
+        let (path, problem) = match &saved {
+            Saved::Picture(path) => (
+                path,
+                Language::current().pick(
+                    "No se pudo abrir la carpeta de la captura. Búscala en Imágenes, dentro de Slipcast.",
+                    "Couldn't open the screenshot's folder. Look for it in Pictures, inside Slipcast.",
+                ),
+            ),
+            Saved::Video(path) => (
+                path,
+                Language::current().pick(
+                    "No se pudo abrir la carpeta del video. Búscalo en Videos, dentro de Slipcast.",
+                    "Couldn't open the video's folder. Look for it in Videos, inside Slipcast.",
+                ),
+            ),
+        };
+        if let Err(e) = self.screen.show_file(path) {
+            log::warn!("no se pudo enseñar lo que se guardó: {e}");
+            self.tell_error(problem.into());
+        }
+    }
+
+    // --- Grabar en video el celular que se ve ---
+
+    fn record(&mut self, on: bool) {
+        if on == self.tape.lock().is_some() {
+            return;
+        }
+        if !on {
+            return drop(self.stop_recording(None));
+        }
+        let Some(viewer) = self.viewer.as_ref().filter(|v| v.stream.is_some()) else { return };
+        self.recordings += 1;
+        let (id, link, app) = (viewer.id, self.link.clone(), self.app.clone());
+        let (number, seen) = (self.recordings, viewer.number);
+        let started = Recorder::start(
+            (id, &viewer.name),
+            number,
+            Place::new(self.outside.videos),
+            // Un video empieza en una imagen completa, y con la pantalla quieta el celular no manda ninguna.
+            move || _ = link.send(UiRequest::PhoneNeedsKeyframe { id }),
+            move |news| app.push(Job::Recording(number, seen, news)),
+        );
+        match started {
+            Ok(recorder) => {
+                *self.tape.lock() = Some(recorder);
+                self.tell_recording();
+            }
+            Err(e) => self.tell_error(video_problem(&Problem::Disk(e), false).into()),
+        }
+    }
+
+    /// Termina y guarda, sin esperar. Lo que devuelve, si se grababa, se corta cuando ya está. `why`, si no lo pidió la
+    /// persona y hay que contárselo.
+    fn stop_recording(&mut self, why: Option<Problem>) -> Option<Receiver<()>> {
+        self.cut = never();
+        let recorder = self.tape.lock().take()?;
+        self.tell_viewer(ToViewer::Recording { seconds: None });
+        Some(recorder.stop(why))
+    }
+
+    /// A la página, si se está grabando. Que ya no, se le dice al terminar.
+    fn tell_recording(&self) {
+        let seconds = self.tape.lock().as_ref().map(|recorder| recorder.elapsed().as_secs() as u32);
+        if seconds.is_some() {
+            self.tell_viewer(ToViewer::Recording { seconds });
+        }
+    }
+
+    /// Lo que cuenta una grabación. `seen` dice de qué vez que se vio el celular es.
+    fn recording(&mut self, number: u32, seen: u32, news: News) {
+        let Film { parts, problem } = match news {
+            News::Ended(film) => film,
+            News::Mute => {
+                let text = Language::current().pick(
+                    "El video se graba sin sonido: a este Windows le falta una pieza. En Configuración, busca \
+                     «Características opcionales», agrega «Media Feature Pack» y reinicia el PC.",
+                    "The video is being recorded without sound: this Windows is missing a component. In Settings, \
+                     search for “Optional features”, add “Media Feature Pack”, and restart the PC.",
+                );
+                return self.tell_error(text.into());
+            }
+        };
+        if self.tape.lock().as_ref().is_some_and(|recorder| recorder.number == number) {
+            // Nadie se lo pidió: no pudo seguir.
+            drop(self.stop_recording(None));
+        }
+        let problem = problem.map(|problem| {
+            log::warn!("la grabación no terminó bien: {problem:?}");
+            video_problem(&problem, !parts.is_empty())
+        });
+        if let Some(text) = problem {
             self.tell_error(text.into());
+        }
+        let viewer = self.viewer.as_mut().filter(|v| v.number == seen);
+        let here = viewer.is_some();
+        if let (Some(viewer), Some(first)) = (viewer, parts.first()) {
+            let name = first.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            viewer.saved = Some(Saved::Video(first.clone()));
+            self.tell_viewer(ToViewer::VideoSaved { name, parts: parts.len() as u32 });
+        }
+        // Quien dejó de ver el celular, cerró la ventana o está en otra cosa también tiene que saberlo.
+        if !here || !self.screen.is_watched() {
+            self.screen.announce_video(problem, parts.first().map(PathBuf::as_path));
         }
     }
 
@@ -1044,6 +1340,7 @@ impl<S: Screen> Desk<S> {
 
     fn forget_viewer(&mut self) {
         self.nap = never();
+        drop(self.stop_recording(None));
         // Con él se calla lo que sonara.
         *self.outlet.lock() = None;
         if let Some(viewer) = self.viewer.take() {
@@ -1074,7 +1371,11 @@ impl<S: Screen> Desk<S> {
             self.ask(UiRequest::SendFile { id, path });
         }
         if rejected {
-            self.tell_error("Las carpetas no se pueden enviar. Comprímelas en un archivo y envíalo.".into());
+            self.tell_error(say!(
+                Language::current(),
+                "Las carpetas no se pueden enviar. Comprímelas en un archivo y envíalo.",
+                "Folders can't be sent. Compress them into one file and send that."
+            ));
         }
     }
 
@@ -1119,7 +1420,7 @@ impl<S: Screen> Desk<S> {
             prepare(&context);
         });
         if let Err(e) = spawned {
-            self.tell_error(format!("No se pudo empezar: {e}"));
+            self.tell_error(say!(Language::current(), "No se pudo empezar: {e}", "Couldn't start: {e}"));
         }
         self.review_update();
     }
@@ -1132,6 +1433,35 @@ impl<S: Screen> Desk<S> {
             self.close_door();
         }
     }
+}
+
+/// `saved`: lo que se grabó hasta entonces sí quedó.
+fn video_problem(problem: &Problem, saved: bool) -> &'static str {
+    let (es, en) = match problem {
+        Problem::NoPicture => (
+            "No se grabó nada porque no llegó ninguna imagen del celular. Vuelve a intentarlo.",
+            "Nothing was recorded because no picture came from the phone. Try again.",
+        ),
+        Problem::Full if saved => (
+            "La grabación se detuvo porque casi no queda espacio en el disco. Lo grabado hasta ahí está en Videos.",
+            "Recording stopped because the disk is almost full. What was recorded until then is in Videos.",
+        ),
+        Problem::Disk(_) if saved => (
+            "La grabación se detuvo porque no se pudo seguir escribiendo en Videos. Lo grabado hasta ahí quedó guardado.",
+            "Recording stopped because Slipcast couldn't keep writing to Videos. What was recorded until then is saved.",
+        ),
+        Problem::Full | Problem::Disk(_) => (
+            "No se pudo guardar el video en Videos. Revisa que quede espacio en el disco y que Windows deje a \
+             Slipcast escribir en esa carpeta.",
+            "The video couldn't be saved in Videos. Check that there is space left on the disk and that Windows lets \
+             Slipcast write to that folder.",
+        ),
+        Problem::Away => (
+            "La grabación terminó porque el PC se bloqueó o se durmió. Lo grabado está en Videos.",
+            "Recording ended because the PC locked or went to sleep. What was recorded is in Videos.",
+        ),
+    };
+    Language::current().pick(es, en)
 }
 
 // --- Lo que puede llamar la página; lo dice capabilities/ ---
@@ -1161,6 +1491,7 @@ pub fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mp4::tests::{watch, Camera, DARK, TALL as SCREEN};
     use crate::picture::tests::{some_folder, PNG};
     use crate::pipe::{tests::test_name, Pipe};
     use crate::speaker::Volume;
@@ -1168,7 +1499,7 @@ mod tests {
     use mirror_proto::ipc::{
         AudioPacket, DeviceView, Outdated, PathKind, Settings, UiState, VideoPacket, WakeStatus,
     };
-    use mirror_proto::session::{Codec, PhoneSound, PhoneState, StreamEndReason, StreamInfo};
+    use mirror_proto::session::{Codec, PhoneSound, PhoneState, StreamInfo};
     use mirror_proto::signal::PowerAction;
     use mirror_proto::DeviceKind;
     use mirror_sound::playout::{Playout, Speaker};
@@ -1194,6 +1525,8 @@ mod tests {
 
     struct FakeScreen {
         log: Sender<String>,
+        /// Aparte, lo de las notificaciones de los celulares: cada estado del servicio las repasa.
+        alerts: Sender<String>,
         /// La ventana está delante.
         watched: Arc<AtomicBool>,
     }
@@ -1216,6 +1549,28 @@ mod tests {
         }
         fn announce_failure(&mut self, failed: &str, current: &str) {
             self.note(format!("aviso: la {failed} no funcionó y sigue la {current}"));
+        }
+        fn files_received(&mut self, from: &str, count: u32, path: &str) {
+            self.note(format!("aviso: {count} de {from}, el último en {path}"));
+        }
+        fn text_received(&mut self, from: &str) {
+            self.note(format!("aviso: un texto de {from}"));
+        }
+        fn phone_alert(&mut self, _: DeviceId, from: &str, alert: &Alert, quiet: bool) {
+            let how = if quiet { ", sin cartel" } else { "" };
+            let _ = self.alerts.send(format!("{from}: {}{how}", alert.text));
+        }
+        fn phone_alert_gone(&mut self, _: DeviceId, key: u64) {
+            let _ = self.alerts.send(format!("se quita la {key}"));
+        }
+        fn keep_alerts(&mut self, phones: &[DeviceId]) {
+            let _ = self.alerts.send(format!("se quedan las de {}", phones.len()));
+        }
+        fn show_received(&mut self, which: u32) {
+            self.note(format!("carpeta del aviso {which}"));
+        }
+        fn show_filmed(&mut self, which: u32) {
+            self.note(format!("carpeta del video {which}"));
         }
         fn is_watched(&self) -> bool {
             self.watched.load(Ordering::Relaxed)
@@ -1258,6 +1613,12 @@ mod tests {
             self.note(format!("enseña {}", path.display()));
             Ok(())
         }
+        fn announce_video(&mut self, problem: Option<&str>, path: Option<&std::path::Path>) {
+            // Lo que se abre al pulsarlo ya tiene que estar escrito.
+            assert!(path.is_none_or(|path| path.is_file()), "{path:?}");
+            let where_to = if path.is_some() { "" } else { ", y nada que abrir" };
+            self.note(format!("aviso: {}{where_to}", problem.unwrap_or("video guardado")));
+        }
         fn wanted(&self) -> (u16, u8) {
             (1560, 120)
         }
@@ -1290,6 +1651,7 @@ mod tests {
             plugged: || false,
             sound: || Sound::through(|_, volume| FakeSpeaker(volume)),
             pictures: || Err(std::io::ErrorKind::StorageFull.into()),
+            videos: || Err(std::io::ErrorKind::StorageFull.into()),
         };
     }
 
@@ -1299,6 +1661,7 @@ mod tests {
         service: Arc<Pipe>,
         asked: Receiver<UiRequest>,
         screen: Receiver<String>,
+        alerts: Receiver<String>,
         watched: Arc<AtomicBool>,
     }
 
@@ -1331,15 +1694,20 @@ mod tests {
         }
 
         fn with(outside: Outside) -> Self {
+            Self::speaking(outside, Choice::silent(&some_folder()))
+        }
+
+        fn speaking(outside: Outside, language: Choice) -> Self {
             let pipe_name = test_name();
             let server = serve(&pipe_name);
             let (log, screen) = unbounded();
+            let (noted, alerts) = unbounded();
             let watched = Arc::<AtomicBool>::default();
-            let fake = FakeScreen { log, watched: watched.clone() };
-            let app = launch(&pipe_name, outside, |_, _| Ok(fake)).unwrap();
+            let fake = FakeScreen { log, alerts: noted, watched: watched.clone() };
+            let app = launch(&pipe_name, outside, language, |_, _| Ok(fake)).unwrap();
             let service = Arc::new(server.join().unwrap());
             let asked = hear(&service);
-            let bench = Self { pipe_name, app, service, asked, screen, watched };
+            let bench = Self { pipe_name, app, service, asked, screen, alerts, watched };
             assert!(bench.subscribed());
             bench
         }
@@ -1366,7 +1734,7 @@ mod tests {
             self.screen.recv_timeout(PATIENCE).expect("no pasó nada en pantalla")
         }
 
-        /// La página recién abierta. Lo primero que oye es si se ve algún celular.
+        /// La página recién abierta. Lo primero que oye, después del idioma, es si se ve algún celular.
         fn page(&self) -> Receiver<AppEvent> {
             let page = self.any_page();
             assert_eq!(heard(&page), AppEvent::Viewing { phone: None, room: None });
@@ -1380,6 +1748,7 @@ mod tests {
                 let _ = tx.send(serde_json::from_str(&text).unwrap());
                 Ok(())
             })));
+            assert!(matches!(heard(&page), AppEvent::Language { .. }), "sin él no sabría qué escribir");
             page
         }
 
@@ -1533,6 +1902,64 @@ mod tests {
 
     fn seen(number: u32, id: DeviceId, name: &str, room: Option<Room>) -> AppEvent {
         AppEvent::Viewing { phone: Some(Viewing { number, id, name: name.into() }), room }
+    }
+
+    /// Lo que se lee cambia en el acto, sin cerrar nada, y así sigue la próxima vez.
+    #[test]
+    fn el_idioma_se_cambia_en_vivo() {
+        let folder = some_folder();
+        let mut bench = Bench::speaking(Outside::FAKE, Choice::silent(&folder));
+        let page = greeted(&bench);
+        let ours = || {
+            let UiEvent::State(pc) = state(vec![]) else { unreachable!() };
+            UiEvent::State(UiState { version: env!("CARGO_PKG_VERSION").into(), ..pc })
+        };
+        bench.tell(ours());
+        assert_eq!(bench.asked(), UiRequest::Language(Language::Es), "redacta para esta ventana");
+        assert_eq!(bench.shown(), "bandeja: Aún no hay dispositivos unidos");
+        let choose = |language| bench.app.push(Job::Request(AppRequest::SetLanguage { language }));
+        let language = |page: &Receiver<AppEvent>| {
+            page.iter().find_map(|event| match event {
+                AppEvent::Language { chosen, now } => Some((chosen, now)),
+                _ => None,
+            })
+        };
+        choose(Some(Language::En));
+        assert_eq!(language(&page), Some((Some(Language::En), Language::En)));
+        assert_eq!(bench.asked(), UiRequest::Language(Language::En));
+        assert!(bench.shown().starts_with("bandeja: "), "sus palabras también cambian");
+        assert_eq!(Choice::silent(&folder).chosen(), Some(Language::En), "queda guardado");
+        choose(None);
+        assert_eq!(language(&page), Some((None, Language::Es)));
+        assert_eq!(bench.asked(), UiRequest::Language(Language::Es));
+        choose(Some(Language::En));
+        assert_eq!(bench.asked(), UiRequest::Language(Language::En));
+
+        // Otro servicio no sabe nada, y uno de otra versión puede no entenderlo: cortaría la conexión.
+        bench.restart_service();
+        bench.tell(state(vec![]));
+        bench.app.push(Job::Request(AppRequest::Diagnostics));
+        assert_eq!(bench.asked(), UiRequest::Diagnostics);
+        bench.tell(ours());
+        assert_eq!(bench.asked(), UiRequest::Language(Language::En));
+        // Una vez basta, aunque el estado se cuente a cada momento.
+        bench.tell(ours());
+        bench.app.push(Job::Request(AppRequest::Diagnostics));
+        assert_eq!(bench.asked(), UiRequest::Diagnostics);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn si_el_idioma_no_se_puede_guardar_se_dice() {
+        // Donde tendría que ir la carpeta hay un archivo.
+        let blocked = some_folder();
+        std::fs::write(&blocked, "").unwrap();
+        let bench = Bench::speaking(Outside::FAKE, Choice::silent(&blocked.join("app")));
+        let page = greeted(&bench);
+        bench.app.push(Job::Request(AppRequest::SetLanguage { language: Some(Language::En) }));
+        assert_eq!(heard(&page), AppEvent::Language { chosen: Some(Language::En), now: Language::En });
+        assert!(matches!(heard(&page), AppEvent::Error { text } if text.contains("guardar el idioma")));
+        std::fs::remove_file(blocked).unwrap();
     }
 
     /// Qué se ve lo dice la app, también a una página que se vuelve a abrir.
@@ -1802,6 +2229,259 @@ mod tests {
         while !matches!(heard(&window), AppEvent::Error { text } if text.contains("espacio en el disco")) {}
     }
 
+    /// Una prueba en la que se graba: con su carpeta, y con cuadros de verdad.
+    struct Filming {
+        bench: Bench,
+        page: Page,
+        camera: Camera,
+        shots: u32,
+    }
+
+    impl Filming {
+        /// Recién empezado, y ya con la primera imagen pedida.
+        fn start(videos: fn() -> io::Result<PathBuf>) -> Self {
+            let bench = Bench::with(Outside { videos, ..Outside::FAKE });
+            let page = view_phone(&bench);
+            assert_eq!(bench.shown(), "bandeja: Este PC está disponible");
+            let mut filming = Self { bench, page, camera: Camera::new(SCREEN), shots: 0 };
+            filming.record(true);
+            assert_eq!(filming.told(), ToViewer::Recording { seconds: Some(0) });
+            filming.until_asked(&UiRequest::PhoneNeedsKeyframe { id: PHONE });
+            filming
+        }
+
+        fn record(&mut self, on: bool) {
+            say(&mut self.page, &FromViewer::Record { on });
+        }
+
+        /// Medio segundo de película. La primera imagen, completa.
+        fn shoot(&mut self) {
+            for i in 0..10 {
+                self.shots += 1;
+                let data = self.camera.shoot(DARK, i == 0);
+                let UiEvent::PhoneFrame { id, frame } = frame(PHONE, self.shots, i == 0) else {
+                    unreachable!()
+                };
+                let frame = VideoPacket { capture_us: mono_us(), data, ..frame };
+                self.bench.tell(UiEvent::PhoneFrame { id, frame });
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+
+        /// Lo siguiente que oye la página, sin contar los cuadros.
+        fn told(&mut self) -> ToViewer {
+            loop {
+                match self.page.read().unwrap() {
+                    Message::Text(text) => return serde_json::from_str(&text).unwrap(),
+                    Message::Binary(_) => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
+
+        fn until_asked(&self, what: &UiRequest) {
+            while self.bench.asked() != *what {}
+        }
+
+        /// El archivo que dice la página, que ya no está grabando.
+        fn saved(&mut self) -> (String, u32) {
+            assert_eq!(self.told(), ToViewer::Recording { seconds: None });
+            let ToViewer::VideoSaved { name, parts } = self.told() else { panic!("no se guardó") };
+            (name, parts)
+        }
+    }
+
+    /// Lo que hay guardado, por orden.
+    fn videos_in(folder: &std::path::Path) -> Vec<PathBuf> {
+        let mut found: Vec<_> = std::fs::read_dir(folder).unwrap().map(|one| one.unwrap().path()).collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn lo_que_se_ve_se_graba_en_videos_y_se_enseña() {
+        static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+        *FOLDER.lock() = Some(some_folder());
+        let videos = || Ok(FOLDER.lock().clone().unwrap());
+        let mut filming = Filming::start(videos);
+        // La ventana está delante.
+        filming.bench.watched.store(true, Ordering::Relaxed);
+        filming.shoot();
+        // Pulsar dos veces seguidas no empieza otro.
+        filming.record(true);
+        // Gira: otra forma, otro archivo.
+        filming.camera = Camera::new((SCREEN.1, SCREEN.0));
+        filming.shoot();
+        filming.record(false);
+        let (name, parts) = filming.saved();
+        assert!(name.starts_with("moto g60 20") && name.ends_with(".mp4"), "{name}");
+        assert_eq!(parts, 2);
+
+        let folder = videos().unwrap();
+        let found = videos_in(&folder);
+        assert_eq!(found.len(), 2);
+        let (tall, wide) = (watch(&found[1]), watch(&found[0]));
+        assert_eq!((tall.sides, wide.sides), ((160, 320), (320, 160)));
+        assert_eq!((tall.pictures.len(), wide.pictures.len()), (10, 10));
+
+        say(&mut filming.page, &FromViewer::ShowSaved);
+        let path = folder.join(name);
+        assert_eq!(
+            filming.bench.shown(),
+            format!("enseña {}", path.display()),
+            "sin ningún aviso de Windows"
+        );
+        std::fs::remove_dir_all(folder).unwrap();
+        let window = filming.bench.any_page();
+        say(&mut filming.page, &FromViewer::ShowSaved);
+        while !matches!(heard(&window), AppEvent::Error { text } if text.contains("Búscalo en Videos")) {}
+    }
+
+    /// El aviso no lleva a una carpeta donde no hay nada suyo.
+    #[test]
+    fn si_no_se_grabo_nada_el_aviso_no_abre_ninguna_carpeta() {
+        static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+        *FOLDER.lock() = Some(some_folder());
+        let mut filming = Filming::start(|| Ok(FOLDER.lock().clone().unwrap()));
+        filming.record(false);
+        assert_eq!(filming.told(), ToViewer::Recording { seconds: None });
+        let told = filming.bench.shown();
+        assert!(told.contains("No se grabó nada") && told.ends_with("y nada que abrir"), "{told}");
+        let folder = FOLDER.lock().take().unwrap();
+        assert!(videos_in(&folder).is_empty());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn grabando_no_descansa_y_la_pagina_que_vuelve_a_cargar_lo_sabe() {
+        static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+        *FOLDER.lock() = Some(some_folder());
+        let mut filming = Filming::start(|| Ok(FOLDER.lock().clone().unwrap()));
+        filming.bench.app.push(Job::Minimized(true));
+        filming.shoot();
+        filming.shoot();
+        let asked: Vec<_> = filming.bench.asked.try_iter().collect();
+        assert!(!asked.contains(&UiRequest::ClosePhone { id: PHONE }), "{asked:?}");
+
+        // Pierde su canal, pero no la grabación.
+        filming.page = connect_viewer(&filming.bench.viewer_url(1));
+        assert!(matches!(filming.told(), ToViewer::Device { .. }));
+        assert_eq!(filming.told(), ToViewer::Recording { seconds: Some(1) });
+        filming.shoot();
+
+        // Al terminar, descansa como siempre. Y como no está mirando, se lo cuenta Windows.
+        assert!(matches!(filming.told(), ToViewer::Stream { .. }));
+        filming.record(false);
+        assert_eq!(filming.saved().1, 1);
+        assert_eq!(filming.bench.shown(), "aviso: video guardado");
+        filming.until_asked(&UiRequest::ClosePhone { id: PHONE });
+        let folder = FOLDER.lock().take().unwrap();
+        assert_eq!(watch(&videos_in(&folder)[0]).pictures.len(), 30);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Cerrar la ventana, dejar de verlo, que lo corte el celular y salir: siempre queda guardado.
+    #[test]
+    fn se_guarda_aunque_nadie_lo_pare() {
+        static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+        *FOLDER.lock() = Some(some_folder());
+        fn videos() -> io::Result<PathBuf> {
+            Ok(FOLDER.lock().clone().unwrap())
+        }
+        type Ending = (&'static str, fn(&Bench));
+        let endings: [Ending; 4] = [
+            ("ventana cerrada", |bench| bench.app.push(Job::MainClosed)),
+            ("vuelve el inicio", |bench| bench.app.push(Job::Request(AppRequest::ClosePhone { id: PHONE }))),
+            ("", |bench| {
+                bench.tell(UiEvent::PhoneEnded { id: PHONE, reason: StreamEndReason::StoppedLocally })
+            }),
+            // Al volver ya está escrito: la app termina justo después.
+            ("guarda su sitio", |bench| {
+                bench.app.leave();
+                assert!(watch(videos_in(&videos().unwrap()).last().unwrap()).pictures.len() >= 10);
+            }),
+        ];
+        for (i, (shows, end)) in endings.into_iter().enumerate() {
+            let mut filming = Filming::start(videos);
+            filming.shoot();
+            end(&filming.bench);
+            let mut shown = vec![filming.bench.shown()];
+            if !shows.is_empty() {
+                shown.push(filming.bench.shown());
+            }
+            shown.sort();
+            let mut expected = vec!["aviso: video guardado", shows];
+            expected.retain(|one| !one.is_empty());
+            assert_eq!(shown, expected);
+            let found = videos_in(&videos().unwrap());
+            assert_eq!(found.len(), i + 1);
+            assert!(found.iter().all(|path| watch(path).pictures.len() == 10));
+        }
+        std::fs::remove_dir_all(videos().unwrap()).unwrap();
+    }
+
+    /// Con Windows bloqueado, el servicio deja de ver el celular a los 30 segundos. Quien vuelve tiene que saber por qué
+    /// falta el resto: en la ventana espera a que lo lea.
+    #[test]
+    fn si_el_pc_se_bloquea_se_dice_por_que_termino_la_grabacion() {
+        static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+        *FOLDER.lock() = Some(some_folder());
+        let mut filming = Filming::start(|| Ok(FOLDER.lock().clone().unwrap()));
+        let window = filming.bench.any_page();
+        filming.shoot();
+        filming.bench.tell(UiEvent::PhoneEnded { id: PHONE, reason: StreamEndReason::Requested });
+        let why = "La grabación terminó porque el PC se bloqueó o se durmió. Lo grabado está en Videos.";
+        assert_eq!(filming.bench.shown(), format!("aviso: {why}"));
+        while !matches!(heard(&window), AppEvent::Error { text } if text == why) {}
+        assert_eq!(filming.told(), ToViewer::Recording { seconds: None });
+        assert_eq!(filming.told(), ToViewer::Ended { reason: StreamEndReason::Requested });
+        assert!(matches!(filming.told(), ToViewer::VideoSaved { parts: 1, .. }), "y ahí se puede abrir");
+        std::fs::remove_dir_all(FOLDER.lock().take().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn un_corte_corto_no_termina_la_grabacion_y_uno_largo_si() {
+        static FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+        *FOLDER.lock() = Some(some_folder());
+        let mut filming = Filming::start(|| Ok(FOLDER.lock().clone().unwrap()));
+        filming.shoot();
+        let lost = || state(vec![DeviceView { path: None, ..viewed() }]);
+        let link = |filming: &mut Filming| {
+            let ToViewer::Device { link, .. } = filming.told() else { panic!("se esperaba el celular") };
+            link
+        };
+        filming.bench.tell(lost());
+        assert_eq!(link(&mut filming), ViewerLink::Interrupted);
+        filming.bench.tell(state(vec![viewed()]));
+        assert_eq!(link(&mut filming), ViewerLink::Live);
+        thread::sleep(CUT_PATIENCE);
+        filming.shoot();
+        filming.bench.tell(lost());
+        assert_eq!(link(&mut filming), ViewerLink::Interrupted);
+        // Durante el corte se puede parar, y si no, para solo.
+        assert_eq!(filming.saved().1, 1);
+        let folder = FOLDER.lock().take().unwrap();
+        let watched = watch(&videos_in(&folder)[0]);
+        assert_eq!(watched.pictures.len(), 20);
+        let last = watched.pictures.last().unwrap().0;
+        assert!(watched.seconds - last < 0.3, "sobran {} s de imagen quieta", watched.seconds - last);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn si_el_video_no_se_puede_guardar_dice_que_hacer() {
+        let mut filming = Filming::start(Outside::FAKE.videos);
+        let window = filming.bench.any_page();
+        while !matches!(heard(&window), AppEvent::Error { text } if text.contains("escribir en esa carpeta"))
+        {
+        }
+        assert_eq!(filming.told(), ToViewer::Recording { seconds: None });
+        assert!(filming.bench.shown().contains("espacio en el disco"));
+        // Y se puede volver a intentar.
+        filming.record(true);
+        assert_eq!(filming.told(), ToViewer::Recording { seconds: Some(0) });
+    }
+
     #[test]
     fn mientras_se_le_vuelve_a_llamar_la_imagen_es_de_antes() {
         let bench = Bench::new();
@@ -1981,6 +2661,119 @@ mod tests {
         assert_eq!(bench.asked(), UiRequest::EndSession { id: PHONE });
     }
 
+    fn alert(id: DeviceId, key: u64, text: &str) -> UiEvent {
+        let (package, app, title) = ("com.x".into(), "Mensajes".into(), "Ana".into());
+        UiEvent::PhoneAlert { id, alert: Alert { key, package, app, title, text: text.into() }, quiet: false }
+    }
+
+    impl Bench {
+        /// Lo que pasó con las notificaciones de los celulares, cuando ya se atendió todo.
+        fn alerted(&self) -> Vec<String> {
+            let page = self.any_page();
+            self.tell(UiEvent::Error { text: "fin".into() });
+            while heard(&page) != (AppEvent::Error { text: "fin".into() }) {}
+            self.alerts.try_iter().collect()
+        }
+    }
+
+    #[test]
+    fn las_notificaciones_de_un_celular_salen_con_su_nombre() {
+        let bench = Bench::new();
+        bench.tell(alert(PHONE, 1, "antes de saber quién es"));
+        bench.tell(state(vec![device(PHONE, "moto g60")]));
+        bench.tell(alert(PHONE, 2, "Ya voy"));
+        bench.tell(alert(TABLET, 3, "de uno que no está unido"));
+        bench.tell(UiEvent::PhoneAlertGone { id: PHONE, key: 2 });
+        assert_eq!(bench.alerted(), ["se quedan las de 1", "moto g60: Ya voy", "se quita la 2"]);
+        // Se repasan solo si cambia algo: el servicio cuenta su estado a menudo.
+        bench.tell(state(vec![device(PHONE, "moto g60")]));
+        assert!(bench.alerted().is_empty());
+        let helper = DeviceView { kind: DeviceKind::Watcher, ..device(TABLET, "ayudante") };
+        bench.tell(state(vec![device(PHONE, "moto g60"), helper]));
+        assert!(bench.alerted().is_empty(), "un ayudante no manda ninguna");
+    }
+
+    #[test]
+    fn apagar_el_interruptor_u_olvidar_el_celular_retira_sus_notificaciones() {
+        let bench = Bench::new();
+        let known = |phone_alerts, devices| {
+            let UiEvent::State(mut known) = state(devices) else { unreachable!() };
+            known.settings.phone_alerts = phone_alerts;
+            bench.tell(UiEvent::State(known));
+        };
+        let both = || vec![device(PHONE, "moto g60"), device(TABLET, "tableta")];
+        known(true, both());
+        known(true, vec![device(PHONE, "moto g60")]);
+        // Venía de camino.
+        bench.tell(alert(TABLET, 1, "de la que se olvidó"));
+        assert_eq!(bench.alerted(), ["se quedan las de 2", "se quedan las de 1"]);
+        known(false, both());
+        bench.tell(alert(PHONE, 2, "con el interruptor apagado"));
+        known(true, both());
+        assert_eq!(bench.alerted(), ["se quedan las de 0", "se quedan las de 2"]);
+    }
+
+    /// Quien lo está viendo ya ve en él la notificación, y el cartel le taparía la ventana.
+    #[test]
+    fn con_ese_celular_delante_su_notificacion_no_saca_cartel() {
+        let bench = Bench::new();
+        open_phone(&bench);
+        bench.watched.store(true, Ordering::Relaxed);
+        bench.tell(alert(PHONE, 1, "aún no se ve"));
+        bench.tell(stream(PHONE, 720, 1640));
+        bench.tell(alert(PHONE, 2, "ya se ve"));
+        bench.tell(alert(TABLET, 3, "de la otra"));
+        let told = [
+            "se quedan las de 2",
+            "moto g60: aún no se ve",
+            "moto g60: ya se ve, sin cartel",
+            "tableta: de la otra",
+        ];
+        assert_eq!(bench.alerted(), told);
+        bench.watched.store(false, Ordering::Relaxed);
+        bench.tell(alert(PHONE, 4, "con otra ventana delante"));
+        assert_eq!(bench.alerted(), ["moto g60: con otra ventana delante"]);
+    }
+
+    #[test]
+    fn pulsar_un_aviso_abre_lo_suyo() {
+        let bench = Bench::new();
+        bench.tell(state(vec![device(PHONE, "moto g60")]));
+        assert_eq!(bench.shown(), "bandeja: Este PC está disponible");
+        bench.app.push(Job::Clicked(Action::Open));
+        assert_eq!(bench.shown(), "abre la ventana");
+        bench.app.push(Job::Clicked(Action::ShowFolder(3)));
+        assert_eq!(bench.shown(), "carpeta del aviso 3");
+        bench.app.push(Job::Clicked(Action::ShowVideo(4)));
+        assert_eq!(bench.shown(), "carpeta del video 4");
+        // El aviso puede ser de antes de olvidarlo.
+        bench.app.push(Job::Clicked(Action::ViewPhone(TABLET)));
+        assert_eq!(bench.shown(), "abre la ventana");
+        bench.app.push(Job::Clicked(Action::ViewPhone(PHONE)));
+        assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: PHONE, .. }));
+        assert!(bench.shown().starts_with("enseña moto g60"));
+        // Ya se está viendo: solo hay que traer la ventana.
+        bench.app.push(Job::Clicked(Action::ViewPhone(PHONE)));
+        assert_eq!(bench.shown(), "abre la ventana");
+    }
+
+    /// Con la app cerrada, Windows la abre y le dice enseguida qué se pulsó: el servicio aún no ha contado nada.
+    #[test]
+    fn ver_un_celular_desde_un_aviso_espera_a_que_conteste_el_servicio() {
+        let bench = Bench::new();
+        bench.app.push(Job::Clicked(Action::ViewPhone(PHONE)));
+        assert_eq!(bench.shown(), "abre la ventana", "mientras tanto ya se ve algo");
+        bench.tell(state(vec![device(PHONE, "moto g60")]));
+        assert_eq!(bench.shown(), "bandeja: Este PC está disponible");
+        assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: PHONE, .. }));
+        assert!(bench.shown().starts_with("enseña moto g60"));
+        // Y una sola vez: si la persona vuelve al inicio, ahí se queda.
+        bench.app.push(Job::Request(AppRequest::ClosePhone { id: PHONE }));
+        assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
+        bench.tell(state(vec![device(PHONE, "moto g60")]));
+        settle(&bench);
+    }
+
     #[test]
     fn los_archivos_salen_uno_a_uno_y_las_carpetas_no() {
         let bench = Bench::new();
@@ -2001,6 +2794,7 @@ mod tests {
             sent,
             size: 10,
             failed,
+            incoming: false,
         };
         bench.tell(progress(4, false));
         assert!(matches!(page.recv_timeout(PATIENCE).unwrap(), AppEvent::File(f) if f.sent == 4));
@@ -2015,6 +2809,79 @@ mod tests {
         let later = bench.page();
         later.recv_timeout(PATIENCE).unwrap();
         assert!(later.recv_timeout(Duration::from_millis(100)).is_err(), "lo terminado no se repite");
+    }
+
+    #[test]
+    fn se_avisa_de_lo_que_envia_un_celular_si_la_ventana_no_esta_delante() {
+        let bench = Bench::new();
+        bench.tell(state(vec![device(PHONE, "moto g60")]));
+        assert!(bench.shown().starts_with("bandeja"));
+        let path = r"D:\Descargas\Slipcast\foto.jpg";
+        let files = |id| UiEvent::FilesReceived { id, count: 3, path: path.into() };
+        bench.tell(files(PHONE));
+        assert_eq!(bench.shown(), format!("aviso: 3 de moto g60, el último en {path}"));
+        // Con ella delante ya se vio llegar. Un texto no se ve en ningún sitio, así que se dice igual.
+        bench.watched.store(true, Ordering::Relaxed);
+        bench.tell(files(PHONE));
+        bench.tell(UiEvent::TextReceived { id: PHONE });
+        assert_eq!(bench.shown(), "aviso: un texto de moto g60");
+        // Si este PC está enviando algo, es lo que se ve.
+        let sending = |sent| UiEvent::FileProgress {
+            transfer: 9,
+            id: PHONE,
+            name: "video.mp4".into(),
+            sent,
+            size: 10,
+            failed: false,
+            incoming: false,
+        };
+        bench.tell(sending(4));
+        bench.tell(files(PHONE));
+        assert_eq!(bench.shown(), format!("aviso: 3 de moto g60, el último en {path}"));
+        bench.tell(sending(10));
+        // Viendo un celular solo se ve llegar lo suyo.
+        bench.tell(state(vec![device(PHONE, "moto g60"), device(TABLET, "tableta")]));
+        assert!(bench.shown().starts_with("bandeja"));
+        bench.app.push(Job::Request(AppRequest::OpenPhone { id: PHONE }));
+        assert!(bench.shown().starts_with("enseña moto g60"));
+        assert!(matches!(bench.asked(), UiRequest::OpenPhone { id: PHONE, .. }));
+        bench.tell(files(PHONE));
+        bench.tell(files(TABLET));
+        assert_eq!(bench.shown(), format!("aviso: 3 de tableta, el último en {path}"));
+        bench.app.push(Job::Request(AppRequest::ClosePhone { id: PHONE }));
+        assert_eq!(bench.asked(), UiRequest::ClosePhone { id: PHONE });
+        assert_eq!(bench.shown(), "vuelve el inicio");
+        bench.tell(files(TABLET));
+        // De uno que ya se olvidó no hay ni nombre que decir.
+        bench.tell(state(vec![device(PHONE, "moto g60")]));
+        assert!(bench.shown().starts_with("bandeja"));
+        bench.watched.store(false, Ordering::Relaxed);
+        bench.tell(files(TABLET));
+        bench.tell(UiEvent::TextReceived { id: TABLET });
+        settle(&bench);
+        assert!(bench.screen.try_recv().is_err());
+    }
+
+    /// Los de los dos lados llevan la misma cuenta, y la página los distingue por eso.
+    #[test]
+    fn la_pagina_sabe_que_un_archivo_viene_del_celular() {
+        let bench = Bench::new();
+        let page = greeted(&bench);
+        let progress = |incoming| UiEvent::FileProgress {
+            transfer: 3,
+            id: PHONE,
+            name: "a.jpg".into(),
+            sent: 4,
+            size: 10,
+            failed: false,
+            incoming,
+        };
+        for incoming in [true, false] {
+            bench.tell(progress(incoming));
+            assert!(matches!(heard(&page), AppEvent::File(file) if file.incoming == incoming));
+        }
+        bench.app.push(Job::Request(AppRequest::CancelFile { transfer: 3 }));
+        assert_eq!(bench.asked(), UiRequest::CancelFile { transfer: 3 });
     }
 
     /// Lo siguiente que le llega a la página.
@@ -2396,14 +3263,19 @@ mod tests {
     #[test]
     fn sin_servicio_lo_dice_en_vez_de_callar() {
         let (log, _screen) = unbounded();
-        let fake = FakeScreen { log, watched: Arc::default() };
-        let app = launch(&test_name(), Outside::REAL, |_, _| Ok(fake)).unwrap();
+        let fake = FakeScreen { log, alerts: unbounded().0, watched: Arc::default() };
+        let app =
+            launch(&test_name(), Outside::REAL, Choice::silent(&some_folder()), |_, _| Ok(fake)).unwrap();
         let (tx, page) = unbounded();
         app.push(Job::Page(Channel::new(move |body| {
             let InvokeResponseBody::Json(text) = body else { panic!() };
             let _ = tx.send(serde_json::from_str::<AppEvent>(&text).unwrap());
             Ok(())
         })));
+        assert!(
+            matches!(page.recv_timeout(PATIENCE).unwrap(), AppEvent::Language { .. }),
+            "tampoco hace falta para eso"
+        );
         assert!(matches!(page.recv_timeout(PATIENCE).unwrap(), AppEvent::Viewing { phone: None, .. }));
         assert!(matches!(
             page.recv_timeout(PATIENCE).unwrap(),

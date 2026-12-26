@@ -1,6 +1,7 @@
 <script lang="ts">
   import { focus } from "../parts/focus";
   import type { AppRequest, PowerAction } from "../lib/contract";
+  import { say } from "../lib/language.svelte";
   import { powerText } from "../lib/texts";
   import ClayIcon from "../parts/ClayIcon.svelte";
   import Stage from "../parts/Stage.svelte";
@@ -14,12 +15,12 @@
   }
   let { action, firmware, seconds, request }: Props = $props();
 
-  const KEEP: Record<PowerAction, string> = {
-    shutdown: "No apagar",
-    restart: "No reiniciar",
-    suspend: "No suspender",
-    lock: "No bloquear",
-  };
+  const keep: Record<PowerAction, string> = $derived({
+    shutdown: say("No apagar", "Don't shut down"),
+    restart: say("No reiniciar", "Don't restart"),
+    suspend: say("No suspender", "Don't sleep"),
+    lock: say("No bloquear", "Don't lock"),
+  });
   const ICONS: Record<PowerAction, string> = { shutdown: "apagar", restart: "reiniciar", suspend: "apagar", lock: "bloquear" };
   const asleep = $derived(seconds <= 3 && action !== "lock");
   /** Bosteza, se duerme y, si va a volver, el celular ya lo está llamando. */
@@ -35,9 +36,10 @@
   <ClayIcon name={ICONS[action]} size={72} />
   <div>
     <h1>{powerText(action, seconds, firmware)}</h1>
-    <p class="nota large">{firmware ? "" : "Lo pidió uno de tus dispositivos. "}Guarda lo que tengas abierto o cancélalo.</p>
+    <p class="nota large">{firmware ? "" : say("Lo pidió uno de tus dispositivos.", "One of your devices asked for it.")}
+      {say("Guarda lo que tengas abierto o cancélalo.", "Save what you have open, or cancel.")}</p>
     <div class="actions">
-      <button class="boton arcilla" {@attach focus} onclick={() => request({ t: "cancel_power" })}>{KEEP[action]}</button>
+      <button class="boton arcilla" {@attach focus} onclick={() => request({ t: "cancel_power" })}>{keep[action]}</button>
     </div>
   </div>
 </main>

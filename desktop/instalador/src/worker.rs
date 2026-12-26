@@ -2,6 +2,7 @@
 
 use crate::channel::{Aftermath, Message, Speaker};
 use crate::PACKAGE;
+use mirror_proto::{say, Language};
 use mirror_setup::package::Package;
 use mirror_setup::setup::{self, Failure, Leftovers, Progress};
 use mirror_setup::system::System;
@@ -35,16 +36,19 @@ impl Order {
     }
 }
 
-/// Cumple la orden y lo cuenta por `channel`. Sin él, sirve desde una consola de administrador: el
-/// código de salida es 0 si todo fue bien.
-pub fn run(order: Order, channel: Option<&str>) -> i32 {
+/// Cumple la orden y lo cuenta por `channel`, en el idioma que dijo la ventana. Sin nada de eso, sirve desde una consola
+/// de administrador: el código de salida es 0 si todo fue bien.
+pub fn run(order: Order, channel: Option<&str>, language: Option<&str>) -> i32 {
     let ready = harden();
+    language.and_then(Language::from_code).unwrap_or_else(Language::of_user).speak();
     let mut speaker = Speaker::connect(channel);
     let mut system = match ready.and_then(|()| Windows::new()) {
         Ok(system) => system,
         Err(error) => {
             let detail = Some(error.to_string());
-            speaker.say(&Message::failed("No se pudo consultar Windows.", detail, Aftermath::Untouched));
+            let text =
+                Language::current().pick("No se pudo consultar Windows.", "Windows couldn't be checked.");
+            speaker.say(&Message::failed(text, detail, Aftermath::Untouched));
             return 1;
         }
     };
@@ -68,7 +72,10 @@ pub fn perform(
         Order::Install => match Package::open(package) {
             Ok(package) => install(system, &package, report).map(|()| Leftovers::default()),
             Err(_) => {
-                let text = "Este instalador está incompleto o dañado. Usa otra copia.";
+                let text = Language::current().pick(
+                    "Este instalador está incompleto o dañado. Usa otra copia.",
+                    "This installer is incomplete or damaged. Use another copy.",
+                );
                 return Message::failed(text, None, Aftermath::Untouched);
             }
         },
@@ -78,13 +85,19 @@ pub fn perform(
 
 impl From<Leftovers> for Message {
     fn from(leftovers: Leftovers) -> Self {
+        let language = Language::current();
         let note = match leftovers.stuck.first() {
-            Some(dir) => {
-                Some(format!("Otro programa está usando {}. Ciérralo y borra esa carpeta.", dir.display()))
-            }
-            None if leftovers.at_boot => {
-                Some("Windows borrará el último archivo cuando reinicies el PC.".to_owned())
-            }
+            Some(dir) => Some(say!(
+                language,
+                "Otro programa está usando {}. Ciérralo y borra esa carpeta.",
+                "Another program is using {}. Close it and delete that folder.",
+                dir.display()
+            )),
+            None if leftovers.at_boot => Some(say!(
+                language,
+                "Windows borrará el último archivo cuando reinicies el PC.",
+                "Windows will delete the last file when you restart the PC."
+            )),
             None => None,
         };
         Self::Done { note }

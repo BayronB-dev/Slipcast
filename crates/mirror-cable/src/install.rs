@@ -108,6 +108,6 @@ fn read(output: &Output, about: &Phone) -> Result<(), CableError> {
     } else {
         let code = text.split_once("Failure [").map_or("", |(_, rest)| rest);
         let code = code.split(|c: char| !c.is_ascii_uppercase() && c != '_').next().unwrap_or_default();
-        CableError::InstallFailed(if code.is_empty() { "sin motivo".into() } else { clean(code, 60) })
+        CableError::InstallFailed(clean(code, 60))
     })
 }

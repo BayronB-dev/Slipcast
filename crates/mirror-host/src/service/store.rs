@@ -320,6 +320,8 @@ pub(crate) mod tests {
             notify_updates: false,
             keep_available: true,
             sleep_told: true,
+            // La 0.4.0 no lo tenía.
+            phone_alerts: true,
         };
         assert_eq!(saved.settings, expected);
         let written = serde_json::to_value(&saved).unwrap();

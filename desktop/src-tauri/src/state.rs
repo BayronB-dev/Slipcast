@@ -2,7 +2,7 @@
 
 use crate::contract::{ServiceStatus, ViewerLink};
 use mirror_proto::ipc::{DeviceView, UiState};
-use mirror_proto::{DeviceId, DeviceKind};
+use mirror_proto::{say, DeviceId, DeviceKind, Language};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -76,22 +76,30 @@ impl Model {
             let devices = self.state.iter().flat_map(|s| &s.devices);
             devices.filter(keep).map(|d| (d.id, d.name.clone())).collect()
         };
+        let language = Language::current();
         if self.service != ServiceStatus::Ready {
             let status = if self.service == ServiceStatus::Missing {
-                "Slipcast no está funcionando en este PC"
+                language.pick("Slipcast no está funcionando en este PC", "Slipcast isn't running on this PC")
             } else {
-                "Conectando con el servicio"
+                language.pick("Conectando con el servicio", "Connecting to the service")
             };
             return Tray { status: status.into(), icon: TrayIcon::NoService, phones: vec![], using: vec![] };
         }
         let using = named(|d| d.viewing_pc);
         let status = match &using[..] {
             [] if self.state.as_ref().is_some_and(|s| s.devices.is_empty()) => {
-                "Aún no hay dispositivos unidos".into()
+                say!(language, "Aún no hay dispositivos unidos", "No devices paired yet")
             }
-            [] => "Este PC está disponible".into(),
-            [(_, name)] => format!("{name} está usando este PC"),
-            many => format!("{} dispositivos están usando este PC", many.len()),
+            [] => say!(language, "Este PC está disponible", "This PC is available"),
+            [(_, name)] => say!(language, "{name} está usando este PC", "{name} is using this PC"),
+            many => {
+                say!(
+                    language,
+                    "{} dispositivos están usando este PC",
+                    "{} devices are using this PC",
+                    many.len()
+                )
+            }
         };
         let icon = if using.is_empty() { TrayIcon::Available } else { TrayIcon::InUse };
         Tray { status, icon, phones: named(|d| d.kind == DeviceKind::Phone), using }

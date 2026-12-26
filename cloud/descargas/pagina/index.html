@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Descargar Slipcast</title>
-  <meta name="description" content="Ve y maneja tu PC con Windows desde tu celular Android, y tu celular desde el PC.">
+  <meta name="description" content="Ve y maneja tu PC con Windows desde tu celular Android, y tu celular desde el PC. · View and control your Windows PC from your Android phone, and your phone from the PC.">
   <meta name="theme-color" content="#F9EFEB" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#322E49" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="icono.png">
@@ -14,11 +14,18 @@
   <script src="equipo.js"></script>
 </head>
 <body>
-  <!-- Aquí llega quien lee con la cámara el código que enseña el PC. Sin JavaScript se ve lo de Android. -->
+  <!-- Aquí llega quien lee con la cámara el código que enseña el PC. Van los dos idiomas, y se ve uno: el que elige
+       equipo.js o, sin JavaScript, el español; entonces el enlace de arriba lleva a esta marca, y con ella al inglés. -->
+  <span id="en"></span>
+  <nav>
+    <a class="es" href="#en" lang="en" hreflang="en">English</a>
+    <a class="en" href="#es" lang="es" hreflang="es">Español</a>
+  </nav>
+  <!-- Sin JavaScript se ve lo de Android. -->
   <main>
     <img class="figuras" src="pareja.webp" width="512" height="512" alt="">
 
-    <section class="android">
+    <section class="android es" lang="es">
       <h1>Instala Slipcast en este celular</h1>
       <p>Con ella ves y manejas tu PC desde aquí.</p>
       <a class="arcilla boton" href="https://github.com/BayronB-dev/Slipcast/releases/latest/download/Slipcast.apk">Descargar Slipcast</a>
@@ -31,21 +38,67 @@
       </ol>
       <p class="hoja"><strong>¿Ya tienes Slipcast?</strong> No hace falta descargarla. Ábrela, toca «Escanear el código» y apunta al PC. Si ya la usas con otro PC, está en Ajustes, «Unir otro PC».</p>
       <p class="hoja"><strong>¿No te deja instalarla?</strong> Conecta el celular al PC con un cable USB y, en el PC, pulsa «Preparar por cable». En un Samsung puede ser el «Bloqueador automático»: apágalo en Ajustes, Seguridad y privacidad, instala Slipcast y vuelve a encenderlo.</p>
+      <h2>Para manejar este celular desde el PC</h2>
+      <p>Desde Android 13, el celular bloquea la accesibilidad en las apps que no vienen de Google Play. Se permite una sola vez: en Slipcast, abre Ajustes, Permisos.</p>
+      <ol>
+        <li><strong>Intenta activar Slipcast.</strong> Si no lo ves, mira en «Aplicaciones instaladas» o «descargadas». Si Android dice que está restringido, cierra ese aviso y vuelve a Slipcast.</li>
+        <li><strong>Permítelo.</strong> En la información de Slipcast, toca ⋮ o baja hasta el final, y elige «Permitir configuración restringida». Si no sale esa opción, intenta activarlo primero.</li>
+        <li><strong>Vuelve a intentarlo.</strong> Ahora ya deja activarlo.</li>
+      </ol>
+      <p class="hoja"><strong>Con un cable USB se hace solo.</strong> Conecta el celular al PC y, en el PC, pulsa «Preparar por cable». Para manejar el PC desde el celular no hace falta nada de esto.</p>
+    </section>
+    <section class="android en" lang="en">
+      <h1>Install Slipcast on this phone</h1>
+      <p>View and control your PC from here.</p>
+      <a class="arcilla boton" href="https://github.com/BayronB-dev/Slipcast/releases/latest/download/Slipcast.apk">Download Slipcast</a>
+      <p class="nota">For Android 11 or later, 64-bit.</p>
+      <h2>After you download it</h2>
+      <ol>
+        <li><strong>Open the download and tap Install.</strong> Your phone will warn you because it isn't from Google Play. Allow it to continue.</li>
+        <li><strong>Use the same network as your PC.</strong> If the phone is on mobile data, connect it to Wi-Fi.</li>
+        <li><strong>Open Slipcast and pair it.</strong> Tap “Pair with” and your PC's name, or scan its code again.</li>
+      </ol>
+      <p class="hoja"><strong>Already have Slipcast?</strong> You don't need to download it. Open it, tap “Scan the code”, and point at the PC. If you already use it with another PC, it's in Settings, “Pair another PC”.</p>
+      <p class="hoja"><strong>Can't install it?</strong> Connect the phone to the PC with a USB cable and, on the PC, click “Set up with a cable”. On a Samsung, it may be “Auto Blocker”: turn it off in Settings, Security and privacy, install Slipcast, and turn it back on.</p>
+      <h2>To control this phone from the PC</h2>
+      <p>Since Android 13, the phone blocks accessibility for apps that aren't from Google Play. You only allow it once: in Slipcast, open Settings, Permissions.</p>
+      <ol>
+        <li><strong>Try to turn on Slipcast.</strong> If you don't see it, look under “Installed apps” or “Downloaded apps”. If Android says it's restricted, close that message and go back to Slipcast.</li>
+        <li><strong>Allow it.</strong> In Slipcast's app info, tap ⋮ or scroll to the bottom, and choose “Allow restricted settings”. If that option isn't there, try to turn it on first.</li>
+        <li><strong>Try again.</strong> Now it lets you turn it on.</li>
+      </ol>
+      <p class="hoja"><strong>With a USB cable, it's done for you.</strong> Connect the phone to the PC and, on the PC, click “Set up with a cable”. To control the PC from the phone, you don't need any of this.</p>
     </section>
 
-    <section class="iphone">
+    <section class="iphone es" lang="es">
       <h1>Slipcast no está para iPhone</h1>
       <p>Por ahora solo funciona en celulares con Android 11 o posterior.</p>
     </section>
+    <section class="iphone en" lang="en">
+      <h1>Slipcast isn't available for iPhone</h1>
+      <p>For now, it only works on phones with Android 11 or later.</p>
+    </section>
 
-    <section class="pc">
+    <section class="pc es" lang="es">
       <h1>Slipcast para tu PC</h1>
       <p>Ve y maneja este PC desde tu celular Android, y tu celular desde aquí.</p>
       <a class="arcilla boton" href="https://github.com/BayronB-dev/Slipcast/releases/latest/download/Slipcast-Instalador.exe">Descargar para Windows</a>
       <p class="nota">Para Windows 10 (2020 o posterior) u 11, de 64 bits, con procesador Intel o AMD.</p>
       <p class="hoja"><strong>Y en el celular,</strong> escanea el código que te mostrará el PC. También puedes <a href="https://github.com/BayronB-dev/Slipcast/releases/latest/download/Slipcast.apk">descargar aquí la app de Android</a>.</p>
+      <p class="hoja"><strong>¿Quieres manejar el celular desde este PC?</strong> Conéctalo con un cable USB y pulsa «Preparar por cable». Sin cable también se puede, pero Android bloquea ese permiso al principio, y Slipcast te dice en el celular cómo permitirlo.</p>
+    </section>
+    <section class="pc en" lang="en">
+      <h1>Slipcast for your PC</h1>
+      <p>View and control this PC from your Android phone, and your phone from here.</p>
+      <a class="arcilla boton" href="https://github.com/BayronB-dev/Slipcast/releases/latest/download/Slipcast-Instalador.exe">Download for Windows</a>
+      <p class="nota">For 64-bit Windows 10 (2020 or later) or 11, with an Intel or AMD processor.</p>
+      <p class="hoja"><strong>And on your phone,</strong> scan the code the PC will show you. You can also <a href="https://github.com/BayronB-dev/Slipcast/releases/latest/download/Slipcast.apk">download the Android app here</a>.</p>
+      <p class="hoja"><strong>Want to control the phone from this PC?</strong> Connect it with a USB cable and click “Set up with a cable”. It also works without a cable, but Android blocks that permission at first, and Slipcast tells you on the phone how to allow it.</p>
     </section>
   </main>
-  <footer><a href="https://github.com/BayronB-dev/Slipcast">Qué es Slipcast</a></footer>
+  <footer>
+    <a class="es" lang="es" href="https://github.com/BayronB-dev/Slipcast">Qué es Slipcast</a>
+    <a class="en" lang="en" href="https://github.com/BayronB-dev/Slipcast">What is Slipcast?</a>
+  </footer>
 </body>
 </html>

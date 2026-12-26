@@ -1,12 +1,17 @@
-//! Las capturas de la pantalla del celular: de la página del visor a la carpeta Imágenes.
+//! Las capturas de la pantalla del celular: de la página del visor a la carpeta Imágenes. También, cómo se llama y dónde
+//! va lo que se guarda de un celular, que en los videos es igual.
 
-use std::fs::{self, OpenOptions};
+use mirror_proto::Language;
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use windows::core::GUID;
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::Shell::{FOLDERID_Pictures, SHGetKnownFolderPath, KF_FLAG_CREATE};
+use windows::Win32::UI::Shell::{
+    FOLDERID_Downloads, FOLDERID_Pictures, FOLDERID_Videos, SHGetKnownFolderPath, KF_FLAG_CREATE,
+};
 
 /// La pantalla más grande que se le pide a un celular, sin comprimir nada, ocupa la mitad.
 pub const MAX_LEN: usize = 32 << 20;
@@ -20,10 +25,25 @@ pub fn is_png(bytes: &[u8]) -> bool {
         && bytes.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82")
 }
 
-/// Donde Windows tenga puesta Imágenes, que puede no ser la carpeta de siempre.
+/// La de Slipcast dentro de Imágenes.
 pub fn folder() -> io::Result<PathBuf> {
+    within(&FOLDERID_Pictures)
+}
+
+/// Y la de dentro de Videos.
+pub fn videos() -> io::Result<PathBuf> {
+    within(&FOLDERID_Videos)
+}
+
+/// Y la de dentro de Descargas, donde el servicio deja lo que envían los celulares.
+pub fn downloads() -> io::Result<PathBuf> {
+    within(&FOLDERID_Downloads)
+}
+
+/// Donde Windows tenga puesta esa carpeta, que puede no ser el sitio de siempre.
+fn within(known: &GUID) -> io::Result<PathBuf> {
     let path = unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_CREATE, None)?;
+        let path = SHGetKnownFolderPath(known, KF_FLAG_CREATE, None)?;
         let text = path.to_string();
         CoTaskMemFree(Some(path.0.cast()));
         text.map_err(io::Error::other)?
@@ -33,26 +53,34 @@ pub fn folder() -> io::Result<PathBuf> {
 
 /// Nunca encima de otra. Puede tardar: Imágenes puede estar en una unidad de red.
 pub fn save(folder: &Path, phone: &str, png: &[u8]) -> io::Result<PathBuf> {
+    let (mut file, path) = create(folder, &name_now(phone), "png")?;
+    let written = file.write_all(png);
+    drop(file);
+    if written.is_err() {
+        // Media captura no sirve.
+        let _ = fs::remove_file(&path);
+    }
+    written.map(|()| path)
+}
+
+/// Un archivo nuevo con ese nombre, o con « (2)» detrás si ya hay otro. La carpeta se crea si falta.
+pub fn create(folder: &Path, name: &str, extension: &str) -> io::Result<(File, PathBuf)> {
     fs::create_dir_all(folder)?;
-    let name = name(phone, unsafe { GetLocalTime() });
     let mut copy = 1;
     loop {
-        let path =
-            folder.join(if copy == 1 { format!("{name}.png") } else { format!("{name} ({copy}).png") });
+        let copied = if copy == 1 { String::new() } else { format!(" ({copy})") };
+        let path = folder.join(format!("{name}{copied}.{extension}"));
         match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => {
-                let written = file.write_all(png);
-                drop(file);
-                if written.is_err() {
-                    // Media captura no sirve.
-                    let _ = fs::remove_file(&path);
-                }
-                return written.map(|()| path);
-            }
+            Ok(file) => return Ok((file, path)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => copy += 1,
             Err(e) => return Err(e),
         }
     }
+}
+
+/// Cómo se llama lo que se guarda ahora de ese celular.
+pub fn name_now(phone: &str) -> String {
+    name(phone, unsafe { GetLocalTime() })
 }
 
 /// El celular se llama como quiera su dueño, y Windows no admite cualquier nombre.
@@ -60,7 +88,8 @@ fn name(phone: &str, at: SYSTEMTIME) -> String {
     let allowed = |c: char| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c };
     let clean: String = phone.chars().map(allowed).take(MAX_NAME).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
-    let phone = Some(clean.trim_matches(['.', ' '])).filter(|name| !name.is_empty()).unwrap_or("Celular");
+    let unnamed = Language::current().pick("Celular", "Phone");
+    let phone = Some(clean.trim_matches(['.', ' '])).filter(|name| !name.is_empty()).unwrap_or(unnamed);
     format!(
         "{phone} {}-{:02}-{:02} {:02}.{:02}.{:02}",
         at.wYear, at.wMonth, at.wDay, at.wHour, at.wMinute, at.wSecond
@@ -123,8 +152,11 @@ pub mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    /// Solo pregunta dónde están: la de Slipcast no se crea hasta que haya algo que guardar.
     #[test]
-    fn se_guardan_en_imagenes() {
-        assert!(folder().unwrap().is_absolute() && folder().unwrap().ends_with("Slipcast"));
+    fn cada_cosa_va_a_su_carpeta() {
+        let (pictures, videos) = (folder().unwrap(), videos().unwrap());
+        assert!([&pictures, &videos].iter().all(|path| path.is_absolute() && path.ends_with("Slipcast")));
+        assert_ne!(pictures, videos);
     }
 }

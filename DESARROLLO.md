@@ -23,6 +23,10 @@ bash scripts/empaquetar.sh
 
 - `scripts/empaquetar.sh` deja en `dist/` el instalador y el APK, y lo que usa `publicar.sh`: `slipcast.paquete` y `publicar.exe`. Con `--ensayo` no exige las claves de las versiones.
 - `scripts/claves.sh` crea, una sola vez, las dos claves que firman las versiones. `scripts/publicar.sh` firma una versión y la pone en internet. Con `pagina` pone solo la página de descarga, que es adonde lleva el código QR del PC.
+- Lo que lee la persona va en español y en inglés, uno junto al otro donde se usa: `say!` o `Language::pick` en Rust y `say` en las ventanas. Los registros, solo en español. Al publicar, `--novedad` y `--news` son las mismas frases en cada idioma. Lo que Windows enseña a todas las cuentas (el servicio y los accesos directos) está en `crates/mirror-setup/src/shown.rs`: si cambia una frase, lleva otro número.
+- `node desktop/herramientas/probar-pagina.mjs` prueba la página de descarga en los dos idiomas, con JavaScript y sin él. Con una carpeta detrás, deja en ella las capturas.
+- Con `LENTO=4`, `probar-ventana.mjs` y `probar-visor.mjs` van como en un PC cuatro veces más lento: así se ve si una comprobación depende de la prisa. Con `PUERTO`, dos copias del proyecto se prueban a la vez.
+- `desktop/instalador/examples/foco.rs` comprueba, con alguien delante, que el instalador no se queda detrás de otras ventanas tras el permiso de administrador. No instala nada.
 - `scripts/prueba.sh` deja `Prueba de Slipcast.exe`, para comprobar el video en otros PC sin instalar nada.
 - `scripts/turno.sh` ejecuta lo pesado con un tope de memoria y, con alguien usando el PC, de uno en uno.
 - Por dentro, los paquetes de Rust y las clases de Kotlin se siguen llamando `mirror`, el primer nombre de la app. Lo que ven la persona, Windows y Android es siempre Slipcast.

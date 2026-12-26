@@ -3,12 +3,15 @@
   import { prefersReducedMotion as still } from "svelte/motion";
   import { scale, slide } from "svelte/transition";
   import type { AppRequest, DeviceId, DeviceView, UiState } from "../lib/contract";
-  import { isOver, phones, sleepsAlone, type Model } from "../lib/model";
+  import { fileHelp, fileTitle } from "../lib/files";
+  import { say } from "../lib/language.svelte";
+  import { isOver, phones, pickFile, sleepsAlone, type Model } from "../lib/model";
   import { facesFor, linkFor, situation } from "../lib/scene";
-  import { noPictureText, phoneProblem, sizeText, sleepText, statusText, thisPcText } from "../lib/texts";
+  import { noPictureText, phoneProblem, sleepText, statusText, thisPcText } from "../lib/texts";
   import { isNews } from "../lib/update";
   import ClayIcon from "../parts/ClayIcon.svelte";
   import Notice from "../parts/Notice.svelte";
+  import { atOnce } from "../parts/press";
   import SaveReport from "../parts/SaveReport.svelte";
   import Stage from "../parts/Stage.svelte";
   import Update from "../parts/Update.svelte";
@@ -32,12 +35,13 @@
     return joined && joined.id === device?.id && (now === "offline" || (now === "available" && joined.celebrating)) ? "joined" : now;
   });
   const others = $derived(phones(model.state).filter((d) => d.id !== device?.id));
-  const file = $derived(model.files.at(-1));
-  /** El envío es de los que se ven en la escena. */
+  const file = $derived(pickFile(model.files));
+  /** Es de los que se ven en la escena. */
   const own = $derived(file?.id === device?.id ? file : undefined);
   const faces = $derived(facesFor(current, device, !!own && isOver(own) && !own.failed));
   const inSession = $derived(!!device && (device.viewing_pc || device.viewed_from_pc));
-  const title = $derived(current === "no_service" ? "Slipcast no está funcionando en este PC" : current === "no_devices" ? "Une tu PC con tu celular" : (device?.name ?? "Slipcast"));
+  const title = $derived(current === "no_service" ? say("Slipcast no está funcionando en este PC", "Slipcast isn't running on this PC")
+    : current === "no_devices" ? say("Une tu PC con tu celular", "Pair your PC with your phone") : (device?.name ?? "Slipcast"));
   const duration = $derived(still.current ? 0 : 260);
 
   // --- Los avisos. Se ve uno solo: primero los de un archivo y de quien se acaba de unir, y después estos, en este orden.
@@ -60,7 +64,7 @@
 </script>
 
 <Stage phone={device && faces.phone} pc={noPicture && faces.pc === "despierto" ? "preocupado" : faces.pc} link={linkFor(current, device?.path ?? null)}
-  sending={!!own && !isOver(own)} />
+  sending={!!own && !isOver(own) && !own.incoming} receiving={!!own && !isOver(own) && own.incoming} />
 
 <main class="data">
   <div class="names">
@@ -73,51 +77,50 @@
   </div>
   <p class="nota large" aria-live="polite">{statusText(current, device, now, model.standard)}</p>
   {#if current === "no_service"}
-    <p class="nota large">Si no vuelve en un minuto, reinicia el PC. Si se repite, vuelve a instalar Slipcast.</p>
+    <p class="nota large">{say("Si no vuelve en un minuto, reinicia el PC. Si se repite, vuelve a instalar Slipcast.", "If it isn't back in a minute, restart the PC. If it keeps happening, reinstall Slipcast.")}</p>
     <div class="actions"><SaveReport saved={model.saved} {request} /></div>
   {:else if current === "no_devices"}
     {#if !model.standard}
-      <div class="actions"><button class="boton arcilla calido" onclick={() => go("pair")}><ClayIcon name="qr" size={32} />Unir sin cable</button></div>
-      <div class="actions other"><button class="accion" onclick={() => go("cable")}>Preparar por cable</button></div>
+      <div class="actions"><button class="boton arcilla calido" onclick={() => go("pair")}><ClayIcon name="qr" size={32} />{say("Unir sin cable", "Pair without a cable")}</button></div>
+      <div class="actions other"><button class="accion" onclick={() => go("cable")}>{say("Preparar por cable", "Set up with a cable")}</button></div>
     {/if}
   {:else if device}
     <div class="actions">
       {#if device.outdated === "other" && !model.standard}
-        <button class="boton arcilla calido" onclick={() => go("cable")}>Actualizar por cable</button>
+        <button class="boton arcilla calido" onclick={() => go("cable")}>{say("Actualizar por cable", "Update with a cable")}</button>
       {:else}
-        <button class="boton arcilla calido" disabled={current === "outdated"} onclick={() => request({ t: "open_phone", id: device.id })}>Ver celular</button>
+        <button class="boton arcilla calido" disabled={current === "outdated"} onclick={() => request({ t: "open_phone", id: device.id })}>{say("Ver celular", "View phone")}</button>
       {/if}
       <button class="accion pieza" disabled={current === "offline" || current === "outdated"} onclick={() => request({ t: "send_files", id: device.id })}>
-        <ClayIcon name="archivo" />Enviar archivo</button>
+        <ClayIcon name="archivo" />{say("Enviar archivo", "Send file")}</button>
       {#if inSession}
         <button class="accion pieza" onclick={disconnect} transition:scale={{ start: 0.4, duration, easing: backOut }}>
-          <ClayIcon name="desconectar" />Desconectar</button>
+          <ClayIcon name="desconectar" />{say("Desconectar", "Disconnect")}</button>
       {/if}
     </div>
   {/if}
 
   {#if file}
     <div class="strip" transition:slide={{ duration }}>
-      <Notice who="celular" face={file.failed ? "preocupado" : isOver(file) ? "feliz" : "despierto"}
-        title={file.failed ? `No se pudo enviar ${file.name}` : isOver(file) ? `${file.name} ya está en el celular` : `Enviando ${file.name}`}
-        help={file.failed ? "Comprueba que el celular siga conectado y vuelve a enviarlo."
-          : isOver(file) ? sizeText(file.size) : `${sizeText(file.sent)} de ${sizeText(file.size)}`} counting={!isOver(file)}>
+      <Notice who={file.incoming ? "pc" : "celular"} face={file.failed ? "preocupado" : isOver(file) ? "feliz" : "despierto"}
+        title={fileTitle(file)} help={fileHelp(file)} counting={!isOver(file)}>
         {#snippet actions()}
           {#if isOver(file)}
-            <button class="accion" onclick={dismiss}>Entendido</button>
+            <button class="accion" onclick={dismiss}>{say("Entendido", "Got it")}</button>
           {:else}
-            <progress max={file.size} value={file.sent} aria-label="Progreso"></progress>
-            <button class="accion" onclick={() => request({ t: "cancel_file", transfer: file.transfer })}>Cancelar</button>
+            <progress max={file.size} value={file.sent} aria-label={say("Progreso", "Progress")}></progress>
+            <button class="accion" {...atOnce(() => request({ t: "cancel_file", transfer: file.transfer }))}>{say("Cancelar", "Cancel")}</button>
           {/if}
         {/snippet}
       </Notice>
     </div>
   {:else if model.paired}
     <div class="strip" transition:slide={{ duration }}>
-      <Notice who="celular" face="feliz" title="{model.paired} ya está unido a este PC"
-        help={model.state?.devices.some((d) => d.name === model.paired && d.kind === "watcher") ? "Lo encenderá cuando se lo pidas desde fuera de casa."
-          : "Ya puede entrar a este PC. Para verlo desde aquí, pulsa Ver celular y acéptalo en él."}>
-        {#snippet actions()}<button class="accion" onclick={dismiss}>Entendido</button>{/snippet}
+      <Notice who="celular" face="feliz" title={say(`${model.paired} ya está unido a este PC`, `${model.paired} is now paired with this PC`)}
+        help={model.state?.devices.some((d) => d.name === model.paired && d.kind === "watcher")
+          ? say("Lo encenderá cuando se lo pidas desde fuera de casa.", "It will turn it on when you ask from away from home.")
+          : say("Ya puede entrar a este PC. Para verlo desde aquí, pulsa Ver celular y acéptalo en él.", "It can now enter this PC. To view it from here, click View phone and accept on the phone.")}>
+        {#snippet actions()}<button class="accion" onclick={dismiss}>{say("Entendido", "Got it")}</button>{/snippet}
       </Notice>
     </div>
   {:else if noPicture}
@@ -125,7 +128,7 @@
       <Notice who="pc" face="preocupado" title={noPicture.title} help={noPicture.help}>
         {#snippet actions()}
           {#if ui?.no_picture === "missing_component"}
-            <button class="accion" onclick={() => request({ t: "open_optional_features" })}>Abrir Configuración</button>
+            <button class="accion" onclick={() => request({ t: "open_optional_features" })}>{say("Abrir Configuración", "Open Settings")}</button>
           {/if}
         {/snippet}
       </Notice>
@@ -136,10 +139,11 @@
     <div class="strip" transition:slide={{ duration }}><Update {model} ui={news} {now} {request} /></div>
   {:else if sleeps}
     <div class="strip" transition:slide={{ duration }}>
-      <Notice who="pc" face="dormido" title="Este PC se duerme solo {sleepText(sleeps.wake.sleep.after_s ?? 0)}" help="Dormido, no podrás entrar desde el celular.">
+      <Notice who="pc" face="dormido" title={say("Este PC se duerme solo", "This PC goes to sleep on its own") + ` ${sleepText(sleeps.wake.sleep.after_s ?? 0)}`}
+        help={say("Dormido, no podrás entrar desde el celular.", "While it's asleep, you can't enter it from the phone.")}>
         {#snippet actions()}
-          <button class="accion" onclick={() => stayAwake(sleeps, true)}>Mantenerlo disponible</button>
-          <button class="accion" onclick={() => stayAwake(sleeps, false)}>Ahora no</button>
+          <button class="accion" onclick={() => stayAwake(sleeps, true)}>{say("Mantenerlo disponible", "Keep it available")}</button>
+          <button class="accion" onclick={() => stayAwake(sleeps, false)}>{say("Ahora no", "Not now")}</button>
         {/snippet}
       </Notice>
     </div>
@@ -148,9 +152,9 @@
 
 <footer>
   {#if model.state?.devices.length}
-    <button class="accion" onclick={() => go("pair")} disabled={model.service !== "ready"}><ClayIcon name="mas" size={28} />Añadir dispositivo</button>
+    <button class="accion" onclick={() => go("pair")} disabled={model.service !== "ready"}><ClayIcon name="mas" size={28} />{say("Añadir dispositivo", "Add device")}</button>
   {/if}
-  <button class="accion" onclick={() => go("settings")} disabled={!model.state}><ClayIcon name="ajustes" size={28} />Ajustes</button>
+  <button class="accion" onclick={() => go("settings")} disabled={!model.state}><ClayIcon name="ajustes" size={28} />{say("Ajustes", "Settings")}</button>
   {#if model.state && model.service === "ready"}<p class="nota">{thisPcText(model.state)}</p>{/if}
 </footer>
 

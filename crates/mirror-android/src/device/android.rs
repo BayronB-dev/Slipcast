@@ -6,7 +6,6 @@ mod speaker;
 use crate::contract::LOG_TAG;
 use crate::decoder::CodecEvent;
 use crate::encoder::EncoderEvent;
-use crate::files::Target;
 use crate::host::Platform;
 use crate::settings::Settings;
 use android_logger::{Config, FilterBuilder};
@@ -16,12 +15,15 @@ use jni::objects::JObject;
 use jni::refs::Reference;
 use jni::Env;
 use log::LevelFilter;
+use mirror_core::files::Target;
+use mirror_core::sending::Source;
 use mirror_proto::session::Codec;
 use mirror_sound::playout::Notice;
 use ndk::native_window::NativeWindow;
 use speaker::PhoneSpeaker;
 use std::fs::File;
 use std::os::fd::FromRawFd;
+use std::os::unix::fs::FileExt;
 use std::sync::Once;
 
 pub const LOOPBACK_ONLY: bool = false;
@@ -99,4 +101,12 @@ pub fn file_from(fd: i32) -> anyhow::Result<Target> {
     anyhow::ensure!(fd >= 0, "descriptor no válido");
     // SAFETY: Kotlin lo obtiene con `detachFd`, así que nadie más lo va a cerrar.
     Ok(Box::new(unsafe { File::from_raw_fd(fd) }))
+}
+
+/// Pasa a ser dueño de `fd`. Se lee por posición: el que lo abrió puede compartir con él por dónde va.
+pub fn source_from(fd: i32) -> anyhow::Result<Source> {
+    anyhow::ensure!(fd >= 0, "descriptor no válido");
+    // SAFETY: Kotlin lo obtiene con `detachFd`, así que nadie más lo va a cerrar.
+    let file = unsafe { File::from_raw_fd(fd) };
+    Ok(Box::new(move |data, offset| file.read_exact_at(data, offset)))
 }

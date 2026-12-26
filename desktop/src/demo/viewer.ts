@@ -1,6 +1,7 @@
 /** El celular que se ve, de ejemplo, para revisar el diseño en un navegador: `?estado=visor...`. */
 import type { AppEvent, FromViewer, PhoneState, ToViewer } from "../lib/contract";
 import { FRAME_HEADER_LEN, FRAME_KEY } from "../lib/contract";
+import { say } from "../lib/language.svelte";
 import { socketPort, type PortHandlers, type ViewerPort } from "../lib/port";
 
 const WIDTH = 720;
@@ -11,7 +12,7 @@ const phone: PhoneState = {
 const device = (part: Partial<Extract<ToViewer, { t: "device" }>> = {}): ToViewer => ({
   t: "device", name: "moto g60", phone, link: "live", ...part,
 });
-const file = { t: "file", transfer: 1, id: "baaaaaaaaaaaaaaaaaaaaaaaaa", name: "foto.jpg", sent: 1_200_000, size: 3_400_000, failed: false } as const;
+const file = { t: "file", transfer: 1, id: "baaaaaaaaaaaaaaaaaaaaaaaaa", name: "foto.jpg", sent: 1_200_000, size: 3_400_000, failed: false, incoming: false } as const;
 
 /** Lo que llega del celular: un aviso, o una imagen de ese ancho y ese alto. */
 type Step = ToViewer | [width: number, height: number];
@@ -27,7 +28,11 @@ export const pictured: Record<string, { steps: Step[]; events?: AppEvent[]; vers
   "visor-sin-permiso": { steps: [device(), ...upright, device({ phone: { ...phone, can_control: false } })] },
   "visor-apagado": { steps: [device(), ...upright, device({ phone: { ...phone, screen_on: false } })] },
   "visor-archivo": { steps: [device(), ...upright], events: [file] },
+  "visor-recibiendo": { steps: [device(), ...upright], events: [{ ...file, incoming: true }] },
   "visor-soltar": { steps: [device(), ...upright, { t: "drop_target", over: true }] },
+  "visor-grabando": { steps: [device(), ...upright, { t: "recording", seconds: 754 }] },
+  "visor-horizontal-grabando": { steps: [device(), ...picture(HEIGHT, WIDTH), { t: "recording", seconds: 3753 }] },
+  "visor-grabando-cortado": { steps: [device(), ...upright, { t: "recording", seconds: 65 }, device({ link: "interrupted" })] },
   "visor-falta-permiso": { steps: [device(), { t: "ended", reason: "permission_missing" }] },
   "visor-detenido": { steps: [device(), { t: "ended", reason: "stopped_locally" }] },
   "visor-fallido": { steps: [device(), { t: "ended", reason: "failed" }] },
@@ -83,6 +88,10 @@ export function demoPort(search: string): ViewerPort {
     send(message) {
       window.sent.push(message);
       if (message.t === "retry") void window.play(pictured.visor!.steps);
+      if (message.t === "record") {
+        handlers?.message({ t: "recording", seconds: message.on ? 0 : null });
+        if (!message.on) setTimeout(() => handlers?.message({ t: "video_saved", name: "moto g60 2026-12-25 22.40.05.mp4", parts: 1 }), 100);
+      }
       return true;
     },
     picture(png) {
@@ -139,7 +148,7 @@ function draw(g: OffscreenCanvasRenderingContext2D, width: number, height: numbe
   const wide = width > height;
   g.fillText("22:40", wide ? width * 0.24 : width / 2, wide ? height * 0.52 : 380);
   g.font = "450 36px 'Slipcast Redonda', sans-serif";
-  g.fillText("martes, 22 de diciembre", wide ? width * 0.24 : width / 2, wide ? height * 0.52 + 64 : 444);
+  g.fillText(say("martes, 22 de diciembre", "Tuesday, December 22"), wide ? width * 0.24 : width / 2, wide ? height * 0.52 + 64 : 444);
   const size = 116;
   const [columns, rows] = wide ? [5, 3] : [4, 5];
   const [left, top] = wide ? [width * 0.47, 130] : [64, height - 1000];

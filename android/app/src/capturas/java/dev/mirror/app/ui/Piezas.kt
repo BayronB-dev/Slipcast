@@ -52,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Las piezas sueltas, a tamaño real, para juzgar el material. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = Application::class, sdk = [31], qualifiers = "w411dp-h914dp-420dpi")
+@Config(application = Application::class, sdk = [31], qualifiers = "es-w411dp-h914dp-420dpi")
 class Piezas {
     @get:Rule val rule = createComposeRule()
 
@@ -65,7 +65,7 @@ class Piezas {
     }
 
     @Test fun lamina() = foto("90-piezas") { Lamina() }
-    @Test @Config(qualifiers = "w411dp-h914dp-night-420dpi")
+    @Test @Config(qualifiers = "es-w411dp-h914dp-night-420dpi")
     fun lamina_oscura() = foto("90b-piezas-oscuras") { Lamina() }
 
     @Composable

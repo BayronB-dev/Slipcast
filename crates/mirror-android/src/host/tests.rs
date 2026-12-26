@@ -356,6 +356,8 @@ fn de_cerca_se_ensena_un_numero_hasta_que_se_escribe_bien() {
     let mistaken = if digits == "111111" { "222222" } else { "111111" };
     pc.endpoint.send(Command::PairingNumber { digits: mistaken.into() });
     assert_eq!(phone.digits(), (digits.clone(), 2), "las mismas cifras y un intento menos");
+    // Hasta que lo pide otra vez, el PC no atiende ningún número.
+    assert_eq!(pc.wait("que lo vuelva a pedir", asked), ("moto g(60)".into(), 2));
     pc.endpoint.send(Command::PairingNumber { digits });
     phone.wait("que falte aceptar", |e| matches!(e, EventJson::JoinConfirm).then_some(()));
     pc.decide(true);
@@ -778,6 +780,92 @@ fn un_archivo_del_pc_se_guarda_y_se_confirma() {
     }));
 }
 
+/// Lo que envía este celular y lo que envía el PC van por el mismo canal, a la vez y con sus propios números.
+#[test]
+fn lo_que_se_comparte_llega_al_pc_entero_y_no_estorba_a_lo_que_llega() {
+    let (pc, phone) = connected(World::default(), SessionWant::default());
+    let send = |msg| pc.endpoint.send(Command::Bulk { peer: phone.id, msg });
+    let bulk = |e| match e {
+        Event::Bulk { msg, .. } => Some(msg),
+        _ => None,
+    };
+    let content: Arc<Vec<u8>> = Arc::new((0..3_000_000u32).map(|i| (i * 7 % 253) as u8).collect());
+    let share = |id| {
+        let content = content.clone();
+        let size = content.len() as u64;
+        let source: mirror_core::sending::Source = Box::new(move |data, offset| {
+            data.copy_from_slice(&content[offset as usize..][..data.len()]);
+            Ok(())
+        });
+        phone.host.send_file(pc.id, id, Outgoing { name: "video ñ.mp4".into(), size, source });
+    };
+    // Guarda y confirma lo que llega, hasta tener tantos bytes.
+    let receive = |id: u32, until: usize| {
+        let mut received = Vec::new();
+        while received.len() < until {
+            let msg = pc.wait("otro trozo", bulk);
+            let BulkMsg::Chunk { id: offer, offset, data } = msg else { panic!("{msg:?}") };
+            assert_eq!((offer, offset), (id, received.len() as u64));
+            received.extend(data);
+            send(BulkMsg::Progress { id, received: received.len() as u64 });
+        }
+        received
+    };
+    let ended = |wanted: u32| {
+        phone.wait("el final", |e| match e {
+            EventJson::SendEnded { id, how, .. } if id == wanted => Some(how),
+            _ => None,
+        })
+    };
+
+    share(1);
+    let first = pc.wait("la oferta", bulk);
+    let BulkMsg::Offer { id, name, size } = first else { panic!("{first:?}") };
+    assert_eq!((&name[..], size), ("video ñ.mp4", 3_000_000));
+    // Uno del PC con el mismo número, sin contar el bit que los distingue.
+    let theirs = id & !PHONE_TRANSFER;
+    send(BulkMsg::Offer { id: theirs, name: "del PC".into(), size: 3 });
+    phone.wait("lo del PC", |e| matches!(e, EventJson::FileOffer { .. }).then_some(()));
+    send(BulkMsg::Accept { id });
+    assert_eq!(receive(id, 3_000_000), *content);
+    assert_eq!(pc.wait("que era todo", bulk), BulkMsg::Done { id });
+    assert_eq!(ended(1), SendEnd::Sent);
+    phone.host.command(CommandJson::RefuseFile { peer: pc.id, id: theirs });
+    assert_eq!(pc.wait("lo del PC seguía ahí", bulk), BulkMsg::Refuse { id: theirs });
+
+    // Un texto, y lo que dice un PC donde no hay nadie.
+    let text = "¿Vienes? 🙂".to_owned();
+    phone.host.command(CommandJson::SendText { peer: pc.id, id: 2, text: text.clone() });
+    let shared = pc.wait("el texto", bulk);
+    let BulkMsg::Text { id, text: received } = shared else { panic!("{shared:?}") };
+    assert_eq!(received, text);
+    send(BulkMsg::Declined { id, why: Declined::NobodyThere });
+    assert_eq!(ended(2), SendEnd::NobodyThere);
+
+    // Se cancela a mitad: el PC se entera.
+    share(3);
+    let BulkMsg::Offer { id, .. } = pc.wait("otra oferta", bulk) else { panic!("no es una oferta") };
+    send(BulkMsg::Accept { id });
+    receive(id, 200_000);
+    phone.host.command(CommandJson::CancelSend { id: 3 });
+    assert_eq!(ended(3), SendEnd::Cancelled);
+    pc.wait("la cancelación", |e| (bulk(e)? == BulkMsg::Cancel { id }).then_some(()));
+
+    // Y si termina la conexión, antes se sabe por qué. Sin ella, lo siguiente ni se intenta.
+    share(4);
+    pc.wait("la última oferta", |e| matches!(bulk(e)?, BulkMsg::Offer { .. }).then_some(()));
+    phone.host.command(CommandJson::Disconnect { peer: pc.id });
+    let first = phone.wait("el motivo", |e| match e {
+        EventJson::Disconnected { reason, .. } => Some(Some(reason)),
+        EventJson::SendEnded { .. } => Some(None),
+        _ => None,
+    });
+    assert_eq!(first, Some(DisconnectReason::Local));
+    assert_eq!(ended(4), SendEnd::Gone);
+    share(5);
+    assert_eq!(ended(5), SendEnd::Gone);
+}
+
 /// Desde pedirla hasta tener que instalarla: el resto es de la app.
 #[test]
 fn la_app_del_pc_llega_solo_si_se_pidio() {
@@ -922,6 +1010,30 @@ fn cancelar_el_apagado_no_necesita_sesion() {
     });
 }
 
+#[test]
+fn una_notificacion_llega_al_pc_sin_sesion_y_recortada() {
+    let (pc, phone) = (Pc::new(), Phone::new(World::default()));
+    pc.pair(&phone);
+    let key = u64::MAX.to_string();
+    let (package, app, title) = ("com.ejemplo".into(), "Mensajes".into(), "Ana".into());
+    let text = "ñ".repeat(5_000);
+    phone.host.command(CommandJson::Alert { peer: pc.id, key: key.clone(), package, app, title, text });
+    let alert = pc.wait("la notificación", |e| match e {
+        Event::Signal { body: SignalBody::Alert(alert), .. } => Some(alert),
+        _ => None,
+    });
+    assert_eq!((alert.key, &alert.app[..], &alert.title[..]), (u64::MAX, "Mensajes", "Ana"));
+    assert!(alert.text.ends_with('…') && alert.text.len() <= Alert::MAX_TEXT, "{}", alert.text.len());
+    let ended = |e| matches!(e, EventJson::AlertEnded { key, ok: true, .. } if key == u64::MAX.to_string());
+    phone.wait("que se recibió", |e| ended(e).then_some(()));
+
+    phone.host.command(CommandJson::AlertGone { peer: pc.id, key });
+    pc.wait("la retirada", |e| {
+        matches!(e, Event::Signal { body: SignalBody::AlertGone { key: u64::MAX }, .. }).then_some(())
+    });
+    phone.wait("que se recibió", |e| ended(e).then_some(()));
+}
+
 /// Los tres equipos de verdad: el televisor que se queda en casa atiende al celular con el PC ya
 /// apagado.
 #[test]
@@ -987,11 +1099,13 @@ fn todas_las_ordenes_del_contrato_llegan_a_algun_sitio() {
     for example in all["commands"].as_array().unwrap() {
         let command: CommandJson = serde_json::from_value(example.clone()).unwrap();
         // Las que atiende el propio anfitrión.
-        let own = ["farewell", "refuse_file", "cancel_file"].contains(&example["t"].as_str().unwrap());
+        let own = ["farewell", "refuse_file", "cancel_file", "send_text", "cancel_send"]
+            .contains(&example["t"].as_str().unwrap());
         assert_eq!(to_core(command).is_none(), own, "{example}");
     }
     let bad = CommandJson::WakeAck { peer: DeviceId([1; 16]), request: "x".into(), sent: true };
     assert!(to_core(bad).is_none());
+    assert!(to_core(CommandJson::AlertGone { peer: DeviceId([1; 16]), key: "x".into() }).is_none());
 }
 
 #[test]

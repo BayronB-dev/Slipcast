@@ -1,11 +1,16 @@
-/** Datos de ejemplo para revisar la ventana en un navegador: `?estado=...`. Con `&callado`, a los números no contesta nadie. */
+/** Datos de ejemplo para revisar la ventana en un navegador: `?estado=...`. Con `&callado`, a los números no contesta nadie; con `&idioma=en`, en inglés. */
 import type { Bridge } from "../lib/bridge";
 import { demoPort, pictured } from "./viewer";
 import type {
   AppEvent, AppRequest, Board, CableStatus, DeviceView, NoPicture, PairingProblem, PhoneState, Settings, UiState, UpdateOrder, UpdateState, UpdateStep,
   Viewing, WakeStatus,
 } from "../lib/contract";
+import { say, speak, type Language } from "../lib/language.svelte";
 import type { Section } from "../views/Settings.svelte";
+
+/** El de Windows. Se habla en él desde ya, porque los ejemplos se escriben al cargar este archivo, y no cambian después: son lo que ya dijo otro. */
+const WINDOWS: Language = new URLSearchParams(location.search).get("idioma") === "en" ? "en" : "es";
+speak(WINDOWS);
 
 const MINUTE = 60_000;
 /** La página de la que un celular descarga la app: tan larga como la de verdad, para que el código tenga los mismos cuadros. */
@@ -32,11 +37,11 @@ function phone(extra: Partial<DeviceView> = {}): DeviceView {
 
 function base(devices: DeviceView[]): UiState {
   return {
-    id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", name: "PC de la sala", version: "0.4.2", devices,
+    id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", name: say("PC de la sala", "Living room PC"), version: "0.4.2", devices,
     settings: {
       lan_only: false, cloud_url: null, allow_control: true, share_audio: true,
       share_clipboard: true, max_fps: 120, lock_after_session: false, allow_power: true,
-      cloud: "slipcast", notify_updates: true, keep_available: false, sleep_told: false,
+      cloud: "slipcast", notify_updates: true, keep_available: false, sleep_told: false, phone_alerts: true,
     },
     cloud_online: true,
     port_open: true,
@@ -50,7 +55,7 @@ function base(devices: DeviceView[]): UiState {
 }
 
 const helper = phone({
-  id: "caaaaaaaaaaaaaaaaaaaaaaaaa", name: "Celular viejo", kind: "watcher", phone: null, online: false,
+  id: "caaaaaaaaaaaaaaaaaaaaaaaaa", name: say("Celular viejo", "Old phone"), kind: "watcher", phone: null, online: false,
   last_seen_ms: Date.now() - 26 * 60 * MINUTE,
 });
 const ready = (state: UiState): AppEvent => ({ t: "snapshot", service: "ready", state });
@@ -64,14 +69,15 @@ const bios = (board: Board, model: string): Example => ({ start: "settings", sec
 const unseen = (no_picture: NoPicture): Example => ({ events: [having({ no_picture })] });
 
 const NEWS = ["Conecta más rápido fuera de casa.", "Los pasos del BIOS cambian según la marca de tu PC.", "El sonido ya no se corta al cambiar de red."];
+const NEWS_EN = ["Connects faster away from home.", "BIOS steps now match your PC brand.", "Sound no longer drops when you switch networks."];
 const updated = (step: UpdateStep, extra: Partial<UpdateState> = {}): AppEvent & UpdateState =>
-  ({ t: "update", step, version: "0.5.0", news: NEWS, checked_at_ms: Date.now() - 20 * MINUTE, problem: null, told: false, later: false, ...extra });
+  ({ t: "update", step, version: "0.5.0", news: NEWS, checked_at_ms: Date.now() - 20 * MINUTE, problem: null, told: false, later: false, news_en: NEWS_EN, ...extra });
 /** Lo de la versión nueva, en el inicio y en su sección. `version`: la que hay puesta. */
 const home = (step: UpdateStep, extra?: Partial<UpdateState>, state: Partial<UiState> = {}): Example => ({ events: [having(state), updated(step, extra)] });
 const section = (step: UpdateStep, extra?: Partial<UpdateState>, settings?: Partial<Settings>): Example =>
   ({ start: "settings", section: "version", events: [having({}, settings), updated(step, extra)] });
 const BYTES = 23_003_724;
-const file = { t: "file", transfer: 1, id: phone().id, name: "Vacaciones en la playa.mp4", size: 84_000_000, failed: false } as const;
+const file = { t: "file", transfer: 1, id: phone().id, name: say("Vacaciones en la playa.mp4", "Beach vacation.mp4"), size: 84_000_000, failed: false, incoming: false } as const;
 
 const INSTALLING: CableStatus = {
   steps: [["find", "done"], ["install", "active"], ["grant", "pending"], ["pair", "pending"]],
@@ -79,45 +85,72 @@ const INSTALLING: CableStatus = {
 };
 const LOST: CableStatus = {
   steps: [["find", "failed"], ["install", "pending"], ["grant", "pending"], ["pair", "pending"]],
-  help: "El televisor no aceptó el código. Compruébalo. Si cerraste esa pantalla, copia otra vez los dos datos: cambian cada vez que se abre.",
+  help: say(
+    "El televisor no aceptó el código. Compruébalo. Si cerraste esa pantalla, copia otra vez los dos datos: cambian cada vez que se abre.",
+    "The TV didn't accept the code. Check it. If you closed that screen, copy both again: they change every time it opens.",
+  ),
   problems: [], confirm: null, finished: true, accepted: false, guide: [],
 };
 
 /** Con los pasos de Xiaomi, que son los más largos, y de otras marcas. Los de verdad salen de `marcas.json`, el de la app del celular. */
 const GUIDED: CableStatus = {
   steps: [["find", "active"], ["install", "pending"], ["grant", "pending"], ["pair", "pending"]],
-  help: "El celular está conectado, pero falta activar la depuración. Haz esto en él; si algo no aparece, búscalo con la lupa de Ajustes:",
-  guide: [
+  help: say(
+    "El celular está conectado, pero falta activar la depuración. Haz esto en él; si algo no aparece, búscalo con la lupa de Ajustes:",
+    "The phone is connected, but debugging is still off. Do this on it; if you can't find something, use the search in Settings:",
+  ),
+  guide: say([
     "Para preparar este celular hacen falta una tarjeta SIM y una cuenta de Xiaomi. Abre Ajustes > Acerca del teléfono y toca siete veces la versión del sistema: «Versión de OS», «Versión del SO» o «Versión de MIUI».",
     "Abre Ajustes > Ajustes adicionales > Opciones de desarrollador y activa «Depuración USB», «Instalar vía USB» y «Depuración USB (ajustes de seguridad)».",
     "Las dos últimas piden esa cuenta, la tarjeta SIM e internet. Cuando estén, reinicia el celular y vuelve a conectarlo.",
-  ],
+  ], [
+    "To set up this phone you need a SIM card and a Xiaomi account. Open Settings > About phone and tap the system version seven times: “OS version” or “MIUI version”.",
+    "Open Settings > Additional settings > Developer options and turn on “USB debugging”, “Install via USB”, and “USB debugging (Security settings)”.",
+    "The last two ask for that account, the SIM card, and internet. Once they're on, restart the phone and connect it again.",
+  ]),
   problems: [], confirm: null, finished: false, accepted: false,
 };
 /** Lo primero que se ve, sin nada enchufado. */
 const FIRST: CableStatus = {
-  ...GUIDED, help: "Necesitas un cable USB y la depuración por USB activada en el celular. Si ya lo está, basta con el primer paso:",
-  guide: [
+  ...GUIDED,
+  help: say(
+    "Necesitas un cable USB y la depuración por USB activada en el celular. Si ya lo está, basta con el primer paso:",
+    "You need a USB cable and USB debugging turned on in the phone. If it's already on, the first step is enough:",
+  ),
+  guide: say([
     "Conecta el celular a este PC con un cable USB y desbloquéalo. Si aquí no cambia nada, prueba con otro cable: algunos solo cargan.",
     "Abre Ajustes o Configuración, entra en Acerca del teléfono y toca siete veces «Número de compilación» o la versión del sistema.",
     "Busca «Opciones de desarrollador» con la lupa de Ajustes y activa ahí «Depuración por USB».",
-  ],
+  ], [
+    "Connect the phone to this PC with a USB cable and unlock it. If nothing changes here, try another cable: some only charge.",
+    "Open Settings, go to About phone, and tap “Build number” or the system version seven times.",
+    "Search for “Developer options” in Settings and turn on “USB debugging” there.",
+  ]),
 };
 const BLOCKED: CableStatus = {
   ...GUIDED, finished: true, steps: [["find", "done"], ["install", "failed"], ["grant", "pending"], ["pair", "pending"]],
-  help: "El celular bloqueó la instalación. Haz esto:",
-  guide: [
+  help: say("El celular bloqueó la instalación. Haz esto:", "The phone blocked the installation. Do this:"),
+  guide: say([
     "Desbloquea el celular, pulsa Reintentar y acepta el aviso que aparezca en él.",
     "Si no aparece ninguno, apaga antes «Bloqueador automático», en Ajustes > Seguridad y privacidad.",
-  ],
+  ], [
+    "Unlock the phone, click Try again, and accept the message that appears on it.",
+    "If none appears, first turn off “Auto Blocker” in Settings > Security and privacy.",
+  ]),
 };
 const DENIED: CableStatus = {
   ...GUIDED, finished: true, steps: [["find", "done"], ["install", "done"], ["grant", "failed"], ["pair", "done"]],
-  help: "Ya está unido a este PC, pero el celular no dejó dar los permisos. Haz esto en él:",
-  guide: [
+  help: say(
+    "Ya está unido a este PC, pero el celular no dejó dar los permisos. Haz esto en él:",
+    "It's paired with this PC, but the phone didn't allow granting the permissions. Do this on it:",
+  ),
+  guide: say([
     "Al final de Opciones de desarrollador, activa «Desactivar supervisión de permisos». Si no aparece, pon el celular en inglés un momento: ahí se llama «Disable permission monitoring» o «Disable system optimization».",
     "Apaga y enciende «Depuración USB», y pulsa Reintentar. Después puedes dejar todo como estaba.",
-  ],
+  ], [
+    "At the end of Developer options, turn on “Disable permission monitoring”. On some phones it's called “Disable system optimization”.",
+    "Turn “USB debugging” off and on again, and click Try again. Afterward you can put everything back the way it was.",
+  ]),
 };
 
 const NEW = "moto g(60)";
@@ -150,7 +183,7 @@ const examples: Record<string, Example> = {
   "casa": { events: [ready(base([phone({ path: "local", rtt_us: 4200 })]))] },
   "fuera": { events: [ready(base([phone({ path: "direct", rtt_us: 48_000 })]))] },
   "rele": { events: [ready(base([phone({ path: "relay", rtt_us: 120_000 })]))] },
-  "disponible": { events: [ready(base([phone(), phone({ id: "d", name: "Tableta" })]))] },
+  "disponible": { events: [ready(base([phone(), phone({ id: "d", name: say("Tableta", "Tablet") })]))] },
   "en-uso": { events: [ready(base([phone({ viewing_pc: true, path: "local", rtt_us: 4200 })]))] },
   "viendo": { events: [ready(base([phone({ viewed_from_pc: true, path: "direct" })]))] },
   "interrumpido": { events: [ready(base([phone({ viewing_pc: true })]))] },
@@ -196,23 +229,29 @@ const examples: Record<string, Example> = {
     start: "cable", events: [ready(base([]))],
     cable: {
       ...GUIDED, guide: [], finished: true, steps: [["find", "done"], ["install", "done"], ["grant", "done"], ["pair", "done"]],
-      help: "Ya puedes desconectar el cable. Si apagaste el Bloqueador automático, ya puedes encenderlo otra vez. Para actualizar Slipcast habrá que volver a apagarlo.",
+      help: say(
+        "Ya puedes desconectar el cable. Si apagaste el Bloqueador automático, ya puedes encenderlo otra vez. Para actualizar Slipcast habrá que volver a apagarlo.",
+        "You can unplug the cable now. If you turned off Auto Blocker, you can turn it back on now. To update Slipcast, you'll have to turn it off again.",
+      ),
     },
   },
   "cable-pregunta": {
     start: "cable", events: [ready(base([]))],
     cable: {
       steps: [["find", "done"], ["install", "active"], ["grant", "pending"], ["pair", "pending"]],
-      help: "El celular tiene otra copia de Slipcast, firmada con una clave distinta. Para instalar esta hay que borrarla, con sus ajustes.",
-      problems: [], confirm: "Borrar la otra copia", finished: false, accepted: false, guide: [],
+      help: say(
+        "El celular tiene otra copia de Slipcast, firmada con una clave distinta. Para instalar esta hay que borrarla, con sus ajustes.",
+        "The phone has another copy of Slipcast, signed with a different key. To install this one, that copy has to be deleted along with its settings.",
+      ),
+      problems: [], confirm: say("Borrar la otra copia", "Delete the other copy"), finished: false, accepted: false, guide: [],
     },
   },
   "cable-incompleto": {
     start: "cable", events: [ready(base([]))],
     cable: {
       steps: [["find", "done"], ["install", "done"], ["grant", "failed"], ["pair", "done"]],
-      help: "Ya está unido, pero falta algo que hay que hacer a mano en el celular.",
-      problems: ["En Ajustes > Batería, quita a Slipcast el ahorro de energía."], confirm: null, finished: true, accepted: false, guide: [],
+      help: say("Ya está unido, pero falta algo que hay que hacer a mano en el celular.", "It's paired, but something still has to be done by hand on the phone."),
+      problems: [say("En Ajustes > Batería, quita a Slipcast el ahorro de energía.", "In Settings > Battery, turn off battery saving for Slipcast.")], confirm: null, finished: true, accepted: false, guide: [],
     },
   },
   "televisor": { start: "television", events: [ready(base([phone()]))] },
@@ -221,26 +260,35 @@ const examples: Record<string, Example> = {
     start: "television", events: [ready(base([phone()]))],
     cable: {
       ...LOST, accepted: true,
-      help: "Falta la otra dirección del televisor: la que se ve ahora en «Depuración inalámbrica», en «Dirección IP y puerto». No hace falta otro código.",
+      help: say(
+        "Falta la otra dirección del televisor: la que se ve ahora en «Depuración inalámbrica», en «Dirección IP y puerto». No hace falta otro código.",
+        "The TV's other address is missing: the one now shown in “Wireless debugging”, under “IP address & Port”. You don't need another code.",
+      ),
     },
   },
   "televisor-listo": {
-    start: "television", events: [ready(base([phone(), { ...helper, name: "Televisor", online: true }]))],
+    start: "television", events: [ready(base([phone(), { ...helper, name: say("Televisor", "TV"), online: true }]))],
     cable: { ...INSTALLING, steps: [["find", "done"], ["install", "done"], ["grant", "done"], ["pair", "done"]], finished: true, accepted: true },
   },
   "televisor-incompleto": {
-    start: "television", events: [ready(base([phone(), { ...helper, name: "Televisor", online: true }]))],
+    start: "television", events: [ready(base([phone(), { ...helper, name: say("Televisor", "TV"), online: true }]))],
     cable: {
       steps: [["find", "done"], ["install", "done"], ["grant", "failed"], ["pair", "done"]],
-      help: "Ya está unido a este PC, pero falta algo que hay que hacer a mano en el televisor.",
-      problems: ["El televisor se queda sin red al apagarse, y así no puede encender el PC. En él, abre Configuración > Sistema > Encendido y energía y permite la conexión de red en modo en espera."],
+      help: say("Ya está unido a este PC, pero falta algo que hay que hacer a mano en el televisor.", "It's paired with this PC, but something still has to be done by hand on the TV."),
+      problems: [say(
+        "El televisor se queda sin red al apagarse, y así no puede encender el PC. En él, abre Configuración > Sistema > Encendido y energía y permite la conexión de red en modo en espera.",
+        "The TV loses its network connection when it turns off, so it can't turn on the PC. On it, open Settings > System > Power & Energy and allow the network connection in standby.",
+      )],
       confirm: null, finished: true, accepted: true, guide: [],
     },
   },
   "archivo": { events: [ready(base([phone({ path: "local" })])), { ...file, sent: 31_000_000 }] },
   "archivo-enviado": { events: [ready(base([phone({ path: "local" })])), { ...file, sent: file.size }] },
   "archivo-fallido": { events: [ready(base([phone({ path: "local" })])), { ...file, sent: 31_000_000, failed: true }] },
-  "error": { events: [ready(base([phone({ path: "local" })])), { t: "error", text: "Las carpetas no se pueden enviar. Comprímelas en un archivo y envíalo." }] },
+  "recibiendo": { events: [ready(base([phone({ path: "local" })])), { ...file, sent: 31_000_000, incoming: true }] },
+  "recibido": { events: [ready(base([phone({ path: "local" })])), { ...file, sent: file.size, incoming: true }] },
+  "recibido-fallido": { events: [ready(base([phone({ path: "local" })])), { ...file, sent: 31_000_000, failed: true, incoming: true }] },
+  "error": { events: [ready(base([phone({ path: "local" })])), { t: "error", text: say("Las carpetas no se pueden enviar. Comprímelas en un archivo y envíalo.", "Folders can't be sent. Compress them into one file and send that.") }] },
   "energia": { events: [ready(base([phone({ path: "local" })])), { t: "power", countdown: { action: "shutdown", seconds: 10, firmware: false } }] },
   "ajustes": { start: "settings", events: [ready(base([phone({ path: "local" }), helper]))] },
   "ajustes-pc": { start: "settings", section: "pc", events: [ready(base([phone()]))] },
@@ -258,7 +306,7 @@ const examples: Record<string, Example> = {
   "encendido-asrock": bios("asrock", "B650M Pro RS"),
   "encendido-hp": bios("hp", "HP EliteDesk 800 G4 SFF"),
   "encendido-lenovo": bios("lenovo", "ThinkCentre M70s Gen 3"),
-  "encendido-con-ayudante": { start: "settings", section: "wake", events: [ready(base([phone(), { ...helper, name: "Televisor", online: true }]))] },
+  "encendido-con-ayudante": { start: "settings", section: "wake", events: [ready(base([phone(), { ...helper, name: say("Televisor", "TV"), online: true }]))] },
   "encendido-incompleto": {
     start: "settings", section: "wake",
     events: [ready({ ...base([phone(), helper]), wake: { ...base([]).wake, armed: "no", fast_startup_off: false, can_open_firmware: false } })],
@@ -281,6 +329,8 @@ declare global {
     tell(events: AppEvent[]): void;
     /** Y todo lo que la ventana pidió. */
     asked: AppRequest[];
+    /** Los estados que se pueden abrir, sin los del visor. */
+    states: string[];
     /** Lo que mide la ventana con un celular y en el inicio. Sin esto, no cambia de tamaño. */
     rooms?: Record<"phone" | "home", [number, number]>;
   }
@@ -322,9 +372,10 @@ class DemoBridge implements Bridge {
       if (event.t === "update") this.update = event;
       setTimeout(() => handler(event));
     };
-    for (const event of this.example.events) this.emit(event);
+    for (const event of [{ t: "language", chosen: null, now: WINDOWS } as const, ...this.example.events]) this.emit(event);
     window.tell = (events) => events.forEach(this.emit);
     window.asked = [];
+    window.states = Object.keys(examples);
   }
 
   viewer() {
@@ -358,6 +409,8 @@ class DemoBridge implements Bridge {
         return change(request.id, { name: request.name });
       case "set_settings":
         return this.emit(ready({ ...this.state, settings: request.settings }));
+      case "set_language":
+        return this.emit({ t: "language", chosen: request.language, now: request.language ?? WINDOWS });
       case "open_phone":
       case "close_phone": {
         const { id } = request, open = request.t === "open_phone", own: [number, number] = [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio];
@@ -391,7 +444,7 @@ class DemoBridge implements Bridge {
       case "prepare_by_cable":
       case "prepare_television":
       case "confirm_cable":
-        if (this.example.standard) return [NOT_ADMIN, { t: "cable", ...LOST, help: "Para unir un celular, entra en Windows con una cuenta de administrador." } as const].forEach(this.emit);
+        if (this.example.standard) return [NOT_ADMIN, { t: "cable", ...LOST, help: say("Para unir un celular, entra en Windows con una cuenta de administrador.", "To pair a phone, sign in to Windows with an administrator account.") } as const].forEach(this.emit);
         return this.emit({ t: "cable", ...(request.t !== "confirm_cable" && this.example.cable ? this.example.cable : INSTALLING) });
       case "cancel_pairing":
       case "cancel_cable":
@@ -405,13 +458,20 @@ class DemoBridge implements Bridge {
   private diagnose() {
     this.emit({
       t: "diagnostics",
-      lines: [
+      testing: this.testing,
+      lines: say<[string, string][]>([
         ["Versión", "0.4.2"], ["Windows", "11 IoT Enterprise LTSC, compilación 26200"], ["Equipo", "PRIME Z690-P"], ["En marcha desde hace", "3 horas y 12 minutos"],
         ["Puerto", "UDP 47822; el habitual, 47820, lo tiene otro programa"], ["Puerto en el router", "abierto"], ["Punto de encuentro", "conectado"],
         ["Puede mostrar su pantalla", "sí, HEVC y H.264 hasta 120 cuadros por segundo"], ["Tarjeta gráfica", "NVIDIA GeForce RTX 3060"], ["Controlador de video", "32.0.15.9186"],
         ["Codificador en uso", "HEVC, directo de NVIDIA"], ["Prueba de video", this.testing ? "en marcha" : "24 de diciembre, 60 cuadros por segundo, 1,8 ms"],
         ["moto g60", "red local, Slipcast 0.4.0"], ["moto g60: red", "4,2 ms ida y vuelta, 0,0 % perdido, 20,0 Mbps"],
-      ],
+      ], [
+        ["Version", "0.4.2"], ["Windows", "11 IoT Enterprise LTSC, build 26200"], ["Computer", "PRIME Z690-P"], ["Running for", "3 hours and 12 minutes"],
+        ["Port", "UDP 47822; the usual one, 47820, is used by another program"], ["Router port", "open"], ["Meeting point", "connected"],
+        ["Can show its screen", "yes, HEVC and H.264 up to 120 frames per second"], ["Graphics card", "NVIDIA GeForce RTX 3060"], ["Video driver", "32.0.15.9186"],
+        ["Encoder in use", "HEVC, straight from NVIDIA"], ["Video test", this.testing ? "running" : "December 24, 60 frames per second, 1.8 ms"],
+        ["moto g60", "local network, Slipcast 0.4.0"], ["moto g60: network", "4.2 ms round trip, 0.0% lost, 20.0 Mbps"],
+      ]),
     });
   }
 

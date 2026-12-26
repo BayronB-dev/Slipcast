@@ -95,13 +95,14 @@ internal fun preparing(path: PathKind?) = Scene(
 internal val broken =
     Scene(Cara.AUSENTE, Cara.PREOCUPADO, Link.BROKEN, R.string.sesion_cortada)
 
-internal fun scene(ending: Ending): Scene {
+/** Null si no hay nada que contar. */
+internal fun scene(ending: Ending): Scene? {
     fun end(pc: Cara, text: Int, retry: Int? = R.string.sesion_reintentar) =
         Scene(pc, Cara.DESPIERTO, Link.NONE, text, retry)
     return when (ending) {
         Ending.NO_ANSWER -> end(Cara.AUSENTE, R.string.fin_sin_respuesta)
         Ending.LOST -> end(Cara.AUSENTE, R.string.fin_perdida)
-        Ending.CLOSED -> end(Cara.DESPIERTO, R.string.fin_cerrada, R.string.sesion_entrar_otra_vez)
+        Ending.CLOSED -> null
         Ending.REJECTED -> end(Cara.PREOCUPADO, R.string.fin_rechazada)
         Ending.FORGOTTEN -> end(Cara.AUSENTE, R.string.fin_olvidado, null)
         Ending.TAKEN -> end(Cara.FELIZ, R.string.fin_otro, R.string.sesion_entrar_aqui)

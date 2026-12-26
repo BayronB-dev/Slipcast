@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AppRequest, UiState } from "../lib/contract";
+  import { say } from "../lib/language.svelte";
   import type { Model } from "../lib/model";
   import { updateCard } from "../lib/update";
   import Notice from "./Notice.svelte";
@@ -22,7 +23,7 @@
 
 <Notice who="pc" face={card.face} title={card.title} help={card.help} counting={!!bytes}>
   {#snippet actions()}
-    {#if bytes}<progress max={bytes.total} value={bytes.done} aria-label="Progreso"></progress>{/if}
+    {#if bytes}<progress max={bytes.total} value={bytes.done} aria-label={say("Progreso", "Progress")}></progress>{/if}
     {#each card.actions as [label, order] (order)}
       <!-- Cada botón deja su sitio a otro que hace lo contrario: el segundo clic de quien pulsa dos veces no cuenta. -->
       <button class="accion" disabled={order === "check" && step === "checking"} onclick={(e) => { if (e.detail < 2) request({ t: "update", order }); }}>{label}</button>
@@ -32,7 +33,7 @@
 {#if card.news.length}
   <ul class="panel">{#each card.news as piece, i (i)}<li>{piece}</li>{/each}</ul>
 {/if}
-{#if whole && !`${card.title} ${card.help}`.includes(ui.version)}<p class="nota">Ahora tienes la {ui.version}.</p>{/if}
+{#if whole && !`${card.title} ${card.help}`.includes(ui.version)}<p class="nota">{say(`Ahora tienes la ${ui.version}.`, `You now have ${ui.version}.`)}</p>{/if}
 
 <style>
   progress { width: 140px; }

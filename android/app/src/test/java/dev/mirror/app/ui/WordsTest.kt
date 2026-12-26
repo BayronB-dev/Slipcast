@@ -23,7 +23,11 @@ class WordsTest {
     private fun at(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
 
     private fun say(then: String, now: String = "2026-12-22T23:30", hours24: Boolean = true) =
-        since(at(then), at(now), zone, hours24, spanish)
+        since(at(then), at(now), zone, hours24, spanish, "d 'de' MMMM")
+
+    /** Como lo pide `values`. */
+    private fun sayInEnglish(then: String, hours24: Boolean = false) =
+        since(at(then), at("2026-12-22T23:30"), zone, hours24, Locale.US, "MMMM d")
 
     @Test
     fun la_hora_se_dice_como_se_habla() {
@@ -40,6 +44,13 @@ class WordsTest {
         assertEquals("1:05 p. m.", hour.replace('\u00a0', ' '))
         assertEquals(R.string.desde_las, say("2026-12-22T00:10", hours24 = false).first)
         assertEquals(R.string.desde_las, say("2026-12-22T11:10", hours24 = false).first)
+    }
+
+    @Test
+    fun en_ingles_la_hora_y_el_dia_van_a_su_manera() {
+        assertEquals(R.string.desde_las to "10:40 PM", sayInEnglish("2026-12-22T22:40").let { (text, hour) -> text to hour.replace('\u202f', ' ') })
+        assertEquals("con el reloj de 24 horas también", R.string.desde_ayer_las to "22:40", sayInEnglish("2026-12-21T22:40", hours24 = true))
+        assertEquals(R.string.desde_el to "December 20", sayInEnglish("2026-12-20T22:40"))
     }
 
     // --- Encender y apagar ---

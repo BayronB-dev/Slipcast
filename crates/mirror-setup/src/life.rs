@@ -4,6 +4,7 @@
 
 use crate::state::Change;
 use crate::windows::files;
+use mirror_proto::language::{both, Both};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -33,23 +34,29 @@ impl Life {
     }
 
     /// Es la versión que se puso, no perdió nada y hace lo que ya hacía la de antes. Si no, dice qué falta.
-    pub(crate) fn proves(&self, change: &Change) -> Result<(), String> {
+    pub(crate) fn proves(&self, change: &Change) -> Result<(), Both> {
         let Change { to, id, peers, agent, .. } = change;
         if self.version != *to {
-            return Err(format!("contestó la {} y no la {to}", self.version));
+            return Err(both(
+                format!("contestó la {} y no la {to}", self.version),
+                format!("{} answered instead of {to}", self.version),
+            ));
         }
         // Sin nada anotado de la de antes no hay con qué comparar.
         if !id.is_empty() && self.id != *id {
-            return Err("perdió la identidad de este PC".into());
+            return Err(both("perdió la identidad de este PC", "it lost this PC's identity"));
         }
         if self.peers < *peers {
-            return Err(format!("perdió dispositivos: tiene {} de {peers}", self.peers));
+            return Err(both(
+                format!("perdió dispositivos: tiene {} de {peers}", self.peers),
+                format!("it lost devices: it has {} of {peers}", self.peers),
+            ));
         }
         if !self.port {
-            return Err("no abrió su puerto".into());
+            return Err(both("no abrió su puerto", "it didn't open its port"));
         }
         if *agent && !self.agent {
-            return Err("su agente no está listo".into());
+            return Err(both("su agente no está listo", "its agent isn't ready"));
         }
         Ok(())
     }

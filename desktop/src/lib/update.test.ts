@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { DeviceView, Settings, UiState, UpdateProblem, UpdateState, UpdateStep } from "./contract";
 import { appEvents } from "./contract.examples";
+import { speak } from "./language.svelte";
 import { isNews, updateCard } from "./update";
 
 const now = new Date(2026, 11, 22, 23, 15).getTime();
@@ -9,7 +10,7 @@ const full = (appEvents[1] as { state: UiState }).state;
 const phone = (name: string, version: string | null, extra: Partial<DeviceView> = {}): DeviceView => ({ ...full.devices[0], id: name, name, version, ...extra });
 const pc = (devices: DeviceView[] = []): UiState => ({ ...full, version: "0.4.0", devices });
 const update = (step: UpdateStep, extra: Partial<UpdateState> = {}): UpdateState =>
-  ({ step, version: "0.5.0", news: [], checked_at_ms: at(2026, 11, 22, 10, 20), problem: null, told: false, later: false, ...extra });
+  ({ step, version: "0.5.0", news: [], checked_at_ms: at(2026, 11, 22, 10, 20), problem: null, told: false, later: false, news_en: [], ...extra });
 const card = (state: UpdateState, { stopped = false, devices = [] as DeviceView[], version = "0.4.0" } = {}) =>
   updateCard(state, stopped, { ...pc(devices), version }, now);
 const orders = (state: UpdateState, stopped = false) => card(state, { stopped }).actions.map(([, order]) => order);
@@ -118,6 +119,36 @@ describe("la que hay, en Ajustes", () => {
     expect(card({ ...back, problem: "failed" }).title).toBe("La versión 0.5.0 no funcionó en este PC");
     expect(card({ ...back, problem: "offline" }).title, "buscó otra y no se pudo").toBe("No se pudo buscar");
     expect(card(update("checking"))).toMatchObject({ title: "Slipcast 0.4.0", help: "Buscando una versión nueva.", actions: [["Buscar ahora", "check"]] });
+  });
+});
+
+describe("en inglés", () => {
+  afterEach(() => speak("es"));
+  const news = ["Conecta más rápido fuera de casa.", "Otra cosa."], news_en = ["Connects faster away from home.", "Something else."];
+  const whole = (extra: Partial<UpdateState>) => updateCard(update("available", { news, ...extra }), false, pc(), now, true);
+
+  it("cuenta lo que trae en ese idioma", () => {
+    expect(whole({ news_en }).news, "en español, lo suyo").toEqual(news);
+    speak("en");
+    expect(whole({ news_en })).toMatchObject({ title: "Slipcast 0.5.0 is ready", news: news_en, actions: [["Update", "install"]] });
+    expect(card(update("available", { news, news_en })).help).toBe("Connects faster away from home. It takes a few seconds, and your devices stay paired.");
+  });
+
+  it("y si solo lo trae en español, no lo mezcla", () => {
+    speak("en");
+    expect(whole({}).news).toEqual([]);
+    expect(card(update("available", { news })).help).toBe("It takes a few seconds, and your devices stay paired.");
+  });
+
+  it("concuerda con cuántos celulares faltan y con cuándo se comprobó", () => {
+    speak("en");
+    const help = (...devices: DeviceView[]) => card(update("updated"), { version: "0.5.0", devices }).help;
+    expect(help(phone("moto g(60)", "0.4.0"))).toBe("You now have 0.5.0. “moto g(60)” doesn't have it yet: open Slipcast on it and tap Update.");
+    expect(help(phone("A", "0.4.0"), phone("B", "0.4.2"))).toContain("“A” and “B” don't have it yet: open Slipcast on them and tap Update.");
+    const checked = (ms: number) => card(update("up_to_date", { checked_at_ms: ms })).help;
+    expect(checked(at(2026, 11, 22, 1, 5))).toBe("This is the latest version. Checked today at 1:05\u00a0AM.");
+    expect(checked(at(2026, 11, 21, 21, 5))).toContain("Checked yesterday at 9:05\u00a0PM.");
+    expect(checked(at(2026, 2, 3, 9, 5))).toContain("Checked on March 3.");
   });
 });
 

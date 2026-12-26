@@ -21,14 +21,37 @@ pub mod trial;
 
 pub use super::SurfaceRect;
 
+use crate::win::reason;
 use crossbeam_channel::{unbounded, Sender};
 use engine::Engine;
 use mirror_proto::ipc::{EncodeParams, EncoderStats, Via, VideoAbility, VideoPacket};
+use mirror_proto::language::{both, Both};
 use mirror_proto::session::{Codec, CursorShape, DesktopState, MonitorInfo, NoPicture, Point, StreamInfo};
+use mirror_proto::Language;
 use source::Source;
 use std::thread::JoinHandle;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+
+/// Un error con todas sus causas, para Diagnóstico: lo leerá una persona, y aquí no se sabe en qué idioma. De los de
+/// Windows, solo el código, como en [`reason`]. En el registro va entero: `{error:#}`.
+fn explain(error: &anyhow::Error) -> Both {
+    let causes: Vec<Both> = error
+        .chain()
+        .map(|cause| {
+            if let Some(windows) = cause.downcast_ref::<windows::core::Error>() {
+                let code = windows.code().to_string();
+                both(code.clone(), code)
+            } else if let Some(windows) = cause.downcast_ref::<std::io::Error>() {
+                reason(windows)
+            } else {
+                both(format!("{cause}"), format!("{cause:+}"))
+            }
+        })
+        .collect();
+    let joined = |language| causes.iter().map(|cause| cause.text(language)).collect::<Vec<_>>().join(": ");
+    both(joined(Language::Es), joined(Language::En))
+}
 
 /// Lo que cambia la escalera de codificadores de siempre.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -88,7 +111,7 @@ pub enum VideoOutput {
     /// No hay imagen, y por qué. Se sigue intentando.
     NoPicture {
         why: NoPicture,
-        text: String,
+        text: Both,
     },
     /// Lo que puede este PC. La primera sale nada más empezar, y siempre antes de probar otro codificador: si
     /// su controlador tira el proceso, se sabe cuál fue.
@@ -172,5 +195,39 @@ impl Drop for VideoPipeline {
                 let _ = thread.join();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::{anyhow, Context};
+    use std::io;
+    use windows::Win32::Foundation::E_ACCESSDENIED;
+
+    /// Pasa por varias manos, y cada una añade lo que estaba haciendo.
+    #[test]
+    fn un_fallo_se_cuenta_entero_en_los_dos_idiomas() {
+        let windows = windows::core::Error::from(E_ACCESSDENIED);
+        let inside = Err::<(), _>(windows).context(both("no se pudo abrir", "couldn't open it"));
+        let error = inside.context(both(format!("pantalla {}", 2), format!("screen {}", 2))).unwrap_err();
+        let told = explain(&error);
+        assert_eq!(told.text(Language::Es), "pantalla 2: no se pudo abrir: 0x80070005");
+        assert_eq!(told.text(Language::En), "screen 2: couldn't open it: 0x80070005");
+        // Lo que explica Windows, en su idioma, queda para el registro.
+        assert!(format!("{error:#}").len() > told.text(Language::Es).len(), "{error:#}");
+
+        let told = explain(&anyhow!(both("ya no está", "it's gone")).context("NVENC"));
+        assert_eq!(
+            (told.text(Language::Es), told.text(Language::En)),
+            ("NVENC: ya no está", "NVENC: it's gone")
+        );
+        let told = explain(&anyhow!(encoder::Hung).context("NVENC"));
+        assert_eq!(told.text(Language::En), "NVENC: the encoder isn't responding");
+        let told = explain(&anyhow!(io::Error::from_raw_os_error(5)).context(both("al abrir", "opening")));
+        assert_eq!(
+            (told.text(Language::Es), told.text(Language::En)),
+            ("al abrir: error 5", "opening: error 5")
+        );
     }
 }

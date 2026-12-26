@@ -9,6 +9,7 @@ import android.widget.RemoteViews
 import dev.mirror.app.R
 import dev.mirror.app.core.Glance
 import dev.mirror.app.graph
+import dev.mirror.app.spoken
 
 /**
  * El PC en la pantalla de inicio: su figura, su nombre y cómo está. Al tocarlo se entra o se le despierta.
@@ -28,7 +29,7 @@ class QuickWidget : AppWidgetProvider() {
 
         private fun draw(context: Context, glance: Glance?) = RemoteViews(context.packageName, R.layout.quick_widget).apply {
             val name = glance?.name ?: context.getString(R.string.app_name)
-            val state = context.getString(glance?.mood.text)
+            val state = context.spoken().getString(glance?.mood.text)
             setImageViewResource(R.id.quick_figura, glance?.mood.figure)
             setTextViewText(R.id.quick_nombre, name)
             setTextViewText(R.id.quick_estado, state)

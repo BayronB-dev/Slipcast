@@ -49,6 +49,7 @@ import dev.mirror.app.session.Keys
 import dev.mirror.app.session.Latch
 import dev.mirror.app.session.ModifierKey
 import dev.mirror.app.ui.componentes.hundir
+import dev.mirror.app.ui.componentes.sinPartir
 import dev.mirror.app.ui.theme.Mirror
 import dev.mirror.app.ui.theme.Tokens
 import dev.mirror.app.ui.theme.arcilla
@@ -189,9 +190,9 @@ private fun Key(cap: Cap, latch: Latch?, modifier: Modifier, onDown: () -> Unit,
         if (cap.icon != null) {
             Icon(painterResource(cap.icon), null, Modifier.size(22.dp), ink)
         } else {
-            // Una tecla no crece: con letra grande el texto crece solo hasta donde cabe.
-            val size = with(LocalDensity.current) { Mirror.nota.fontSize.toDp().coerceAtMost(16.dp).toSp() }
-            Text(name, color = ink, fontSize = size, style = Mirror.nota, maxLines = 1, softWrap = false)
+            // Una tecla no crece: con letra grande el texto crece solo hasta donde cabe, y una palabra larga encoge.
+            val style = Mirror.nota.copy(fontSize = with(LocalDensity.current) { Mirror.nota.fontSize.toDp().coerceAtMost(16.dp).toSp() })
+            Text(name, Modifier.padding(horizontal = 2.dp).sinPartir(name, style), ink, style = style, maxLines = 1, softWrap = false)
         }
         if (latch == Latch.LOCKED) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(16.dp, 3.dp).background(ink, RoundedCornerShape(2.dp)))

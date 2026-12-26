@@ -1,57 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Permisos -->
-    <string name="permiso_accesibilidad">Manejarlo desde el PC</string>
-    <string name="permiso_accesibilidad_detalle">Activa Slipcast en Accesibilidad. Solo se usa para tocar y escribir cuando lo haces desde tu PC.</string>
-    <string name="permiso_captura">Verlo sin preguntar</string>
-    <string name="permiso_captura_detalle">Conecta el cable una vez y prepara el celular desde el PC. Sin eso, Android pide permiso después de cada reinicio.</string>
-    <string name="permiso_teclado">Escribir desde el PC</string>
-    <string name="permiso_teclado_detalle">Activa «Teclado del PC». Solo aparece mientras manejas el celular desde el PC; al terminar vuelve el tuyo.</string>
-    <string name="permiso_sonido">Oírlo en el PC</string>
-    <string name="permiso_sonido_detalle">Para oír en el PC lo que suena en este celular. Android lo llama grabar audio, pero Slipcast no usa el micrófono.</string>
+    <string name="permiso_accesibilidad">Control it from the PC</string>
+    <string name="permiso_accesibilidad_detalle">Turn on Slipcast in Accessibility. It\'s only used to tap and type when you do it from your PC.</string>
+    <string name="permiso_captura">View it without asking</string>
+    <string name="permiso_captura_detalle">Connect the cable once and set up the phone from the PC. Otherwise, Android asks for permission after every restart.</string>
+    <string name="permiso_teclado">Type from the PC</string>
+    <string name="permiso_teclado_detalle">Turn on “PC keyboard”. It only appears while you control the phone from the PC. When you\'re done, yours comes back.</string>
+    <string name="permiso_sonido">Hear it on the PC</string>
+    <string name="permiso_sonido_detalle">To hear on the PC what plays on this phone. Android calls it recording audio, but Slipcast doesn\'t use the microphone.</string>
     <!-- Se ofrece una vez, antes de la pregunta de Android. -->
-    <string name="oferta_sonido">¿Oír este celular en tu PC?</string>
-    <string name="oferta_sonido_detalle">Android preguntará si Slipcast puede grabar audio: permítelo mientras se usa la app. Solo toma lo que suena en el celular; el micrófono no se usa.</string>
-    <string name="oferta_sonido_si">Continuar</string>
-    <string name="permiso_avisos">Avisos</string>
-    <string name="permiso_avisos_detalle">Para saber cuándo tu PC está viendo este celular y poder cortarlo.</string>
-    <string name="permiso_bateria">Seguir disponible en reposo</string>
-    <string name="permiso_bateria_detalle">Deja que Slipcast siga conectado con la pantalla apagada.</string>
-    <string name="permiso_ajustes">Repararse solo</string>
-    <string name="permiso_ajustes_detalle">Lo concede el PC por el cable. Vuelve a activar lo demás si el celular lo apaga.</string>
-    <!-- Cómo se dan estos dos lo dice cada marca, en res/raw/marcas.json. -->
-    <string name="permiso_ventana">Verlo sin tocar el celular</string>
-    <string name="permiso_seguir">Que el celular no lo cierre</string>
-    <string name="permiso_protegido">Lo impide la Protección avanzada.</string>
-    <string name="permiso_protegido_detalle">Este celular tiene activada la Protección avanzada de Android, que no deja manejarlo desde otro equipo. Verlo desde el PC sí se puede. Si quieres manejarlo, tendrías que apagarla en Seguridad y privacidad: decide tú.</string>
+    <string name="oferta_sonido">Hear this phone on your PC?</string>
+    <string name="oferta_sonido_detalle">Android will ask if Slipcast can record audio: allow it while using the app. It only captures what plays on the phone, never the microphone.</string>
+    <string name="oferta_sonido_si">Continue</string>
+    <string name="permiso_avisos">Slipcast notifications</string>
+    <string name="permiso_avisos_detalle">To know when your PC is viewing this phone, and to be able to stop it.</string>
+    <string name="permiso_bateria">Stay available when idle</string>
+    <string name="permiso_bateria_detalle">Lets Slipcast stay connected while the screen is off.</string>
+    <string name="permiso_ajustes">Self-repair</string>
+    <string name="permiso_ajustes_detalle">The PC grants it over the cable. It turns the others back on if the phone turns them off.</string>
+    <!-- Cómo se dan estos dos lo dice cada marca, en marcas.json. El primero lo cita el PC con este mismo nombre. -->
+    <string name="permiso_ventana">View it without touching the phone</string>
+    <string name="permiso_seguir">Keep Slipcast running</string>
+    <string name="permiso_protegido">Blocked by Advanced Protection.</string>
+    <string name="permiso_protegido_detalle">This phone has Android\'s Advanced Protection turned on, which doesn\'t let another device control it. You can still view it from the PC. To control it, you\'d have to turn that off in Security &amp; privacy: it\'s up to you.</string>
 
     <!-- Avisos -->
-    <string name="aviso_canal_estado">Conexión con el PC</string>
-    <string name="aviso_canal_solicitudes">Permiso para verlo</string>
-    <string name="aviso_canal_archivos">Archivos recibidos</string>
-    <string name="aviso_listo">Disponible para tu PC</string>
-    <string name="aviso_sin_pc">Abre Slipcast para unir tu PC</string>
-    <string name="aviso_viendo">%1$s está viendo este celular</string>
-    <string name="aviso_manejando">%1$s está manejando este celular</string>
-    <string name="aviso_cortar">Cortar</string>
-    <string name="aviso_pedir">%1$s quiere ver este celular</string>
-    <string name="aviso_pedir_detalle">Toca para permitirlo</string>
-    <string name="aviso_tu_pc">Tu PC</string>
-    <string name="archivo_recibiendo">Recibiendo %1$s</string>
-    <string name="archivo_listo">Guardado en Descargas, carpeta Slipcast</string>
-    <string name="archivo_fallo">No se pudo recibir %1$s</string>
-    <string name="archivo_sin_espacio">No hay espacio para %1$s</string>
+    <string name="aviso_canal_estado">Connection to the PC</string>
+    <string name="aviso_canal_solicitudes">Requests to view this phone</string>
+    <string name="aviso_canal_archivos">Files</string>
+    <string name="aviso_listo">Available to your PC</string>
+    <string name="aviso_sin_pc">Open Slipcast to pair your PC</string>
+    <string name="aviso_viendo">%1$s is viewing this phone</string>
+    <string name="aviso_manejando">%1$s is controlling this phone</string>
+    <string name="aviso_cortar">Stop</string>
+    <string name="aviso_pedir">%1$s wants to view this phone</string>
+    <string name="aviso_pedir_detalle">Tap to allow it</string>
+    <string name="aviso_tu_pc">Your PC</string>
+    <string name="archivo_recibiendo">Receiving %1$s</string>
+    <string name="archivo_listo">Saved in Downloads, in the Slipcast folder</string>
+    <string name="archivo_fallo">Couldn\'t receive %1$s</string>
+    <string name="archivo_sin_espacio">There\'s no space for %1$s</string>
+    <!-- Cómo se llama uno que llega sin nombre -->
+    <string name="archivo_sin_nombre">file</string>
 
     <!-- Teclado del PC -->
-    <string name="teclado_en_uso">Escribes desde el PC</string>
-    <string name="teclado_salir">Usar mi teclado</string>
+    <string name="teclado_en_uso">You\'re typing from the PC</string>
+    <string name="teclado_salir">Use my keyboard</string>
 
-    <!-- Respuestas por el cable: las muestra el PC -->
-    <string name="cable_lento">El celular tardó demasiado en responder.</string>
-    <string name="cable_falta_ajustes">Falta conceder el permiso para cambiar ajustes protegidos.</string>
-    <string name="cable_falta_accesibilidad">Android no puso en marcha la accesibilidad. En el celular, abre Ajustes, Accesibilidad, Slipcast y actívala.</string>
-    <string name="cable_falta_teclado">No se pudo activar el teclado propio. En el celular, abre Ajustes, Teclado en pantalla y activa Teclado del PC.</string>
-    <string name="cable_codigo_malo">El código para unir el PC no es válido.</string>
-    <string name="cable_codigo_vencido">El código venció. Vuelve a intentarlo.</string>
-    <string name="cable_sin_respuesta">El celular no encontró al PC. Comprueba que ambos estén en la misma red.</string>
+    <!-- Respuestas por el cable: las muestra un PC anterior a la 0.5.0 -->
+    <string name="cable_lento">The phone took too long to respond.</string>
+    <string name="cable_falta_ajustes">The permission to change secure settings is missing.</string>
+    <string name="cable_falta_accesibilidad">Android didn\'t start accessibility. On the phone, open Settings, Accessibility, Slipcast, and turn it on.</string>
+    <string name="cable_falta_teclado">Slipcast\'s own keyboard couldn\'t be turned on. On the phone, open Settings, On-screen keyboard, and turn on PC keyboard.</string>
+    <string name="cable_codigo_malo">The code to pair the PC isn\'t valid.</string>
+    <string name="cable_codigo_vencido">The code expired. Try again.</string>
+    <string name="cable_sin_respuesta">The phone couldn\'t find the PC. Make sure both are on the same network.</string>
 </resources>

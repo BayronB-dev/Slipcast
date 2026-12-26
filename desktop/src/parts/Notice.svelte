@@ -46,6 +46,7 @@
   }
   /* En el visor más estrecho la figura se llevaría una línea entera, encima de la imagen. */
   @container (max-width: 280px) {
+    .notice { padding-left: var(--e3); }
     .notice > :global(img) { display: none; }
     .text { max-width: none; }
   }

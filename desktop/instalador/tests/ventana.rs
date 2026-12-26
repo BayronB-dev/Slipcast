@@ -8,6 +8,7 @@
 use mirror_instalador::channel::Message;
 use mirror_instalador::window::{show, Start};
 use mirror_instalador::worker::{perform, Order};
+use mirror_proto::Language;
 use mirror_setup::fake::Fake;
 use mirror_setup::package::{write_package, Package};
 use std::io::Write;
@@ -71,6 +72,17 @@ fn install(window: WebviewWindow) {
     wait_for(&window, " %");
 }
 
+/// Lo mismo, para quien lee inglés. Lo que escribe la página y lo que cuenta quien instala, sin mezclar.
+fn install_in_english(window: WebviewWindow) {
+    let first = wait_for(&window, "Install Slipcast on this PC");
+    assert!(first.contains("| Install |") && first.contains("Starts with Windows"), "{first}");
+    click(&window, ".boton");
+    wait_for(&window, "Your permission is needed");
+    click(&window, ".boton");
+    let working = wait_for(&window, "Copying files");
+    assert!(working.starts_with("trabajando | Installing Slipcast"), "{working}");
+}
+
 /// En uno que ya lo tenía. Se queda a la vista hasta que la persona la cierre.
 fn update(window: WebviewWindow) {
     let first = wait_for(&window, "Actualiza Slipcast");
@@ -96,10 +108,16 @@ fn main() {
             let mut file = std::fs::OpenOptions::new().create(true).append(true).open(file).unwrap();
             writeln!(file, "{asked}").unwrap();
         }
-        "instalar" => run(true),
-        "actualizar" => run(false),
+        "instalar" => run(true, install),
+        "actualizar" => run(false, update),
+        "en-ingles" => {
+            Language::En.speak();
+            run(true, install_in_english);
+        }
         _ => {
-            for (case, opens) in [("instalar", "--unir"), ("actualizar", "--bandeja")] {
+            for (case, opens) in
+                [("instalar", "--unir"), ("actualizar", "--bandeja"), ("en-ingles", "--unir")]
+            {
                 let name = format!("mirror-abierta-{}-{case}.txt", std::process::id());
                 let file: PathBuf = std::env::temp_dir().join(name);
                 let mut child = Command::new(std::env::current_exe().unwrap());
@@ -114,7 +132,7 @@ fn main() {
     }
 }
 
-fn run(fresh: bool) {
+fn run(fresh: bool, driver: fn(WebviewWindow)) {
     // Si algo se atasca, el bucle de eventos no termina solo.
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(60));
@@ -167,8 +185,7 @@ fn run(fresh: bool) {
         }
     };
     let app = std::env::current_exe().unwrap();
-    let drive = Box::new(if fresh { install } else { update });
-    let code = show(start.recv().unwrap(), app, Box::new(work), Some(drive)).unwrap();
+    let code = show(start.recv().unwrap(), app, Box::new(work), Some(Box::new(driver))).unwrap();
     assert_eq!(code, 0);
     assert!(running.try_iter().last() == Some(Some(host)), "el servicio de mentira quedó en marcha");
     let profile = std::env::temp_dir().join(format!("Slipcast-Instalador-{}", std::process::id()));

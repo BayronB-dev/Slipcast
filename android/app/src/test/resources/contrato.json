@@ -1,5 +1,6 @@
 {
   "log_tag": "Slipcast",
+  "max_shared_text": 49152,
   "config": [
     {"name": "moto g60", "app_version": "0.1.0", "kind": "phone", "port": 47821, "lan_only": false},
     {"name": "Televisor", "app_version": "0.1.0", "kind": "watcher", "port": 47821, "lan_only": true}
@@ -28,6 +29,8 @@
     {"t": "wake", "peer": "77777777777777777777777774", "target": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "macs": [[1, 2, 3, 4, 5, 255]]},
     {"t": "wake_ack", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "request": "18446744073709551615", "sent": true},
     {"t": "farewell", "reason": "shutdown"},
+    {"t": "alert", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "key": "18446744073709551615", "package": "com.ejemplo", "app": "Mensajes", "title": "Ñandú 🙂", "text": "¿Vienes?"},
+    {"t": "alert_gone", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "key": "18446744073709551615"},
     {"t": "start_view", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "view": {"stream": "pc_screen", "codecs": ["h264"], "max_width": 1280, "max_height": 720, "max_fps": 60, "audio": false, "quality": "sharp", "monitor": 1}},
     {"t": "stop_view", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "stream": "pc_screen"},
     {"t": "stream_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "stream": "phone_screen", "reason": "permission_missing"},
@@ -45,7 +48,9 @@
     {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "off"},
     {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "no_permission"},
     {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "unavailable"},
-    {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "withheld"}
+    {"t": "phone_sound", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "withheld"},
+    {"t": "send_text", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "text": "https://ejemplo.com/año"},
+    {"t": "cancel_send", "id": 3}
   ],
   "events": [
     {"t": "listening", "port": 47821},
@@ -82,6 +87,7 @@
     {"t": "power_result", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "result": "cancelled"},
     {"t": "wake_request", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "request": "18446744073709551615", "target": "77777777777777777777777774", "macs": [[1, 2, 3, 4, 5, 255]]},
     {"t": "wake_result", "peer": "77777777777777777777777774", "sent": true},
+    {"t": "alert_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "key": "18446744073709551615", "ok": true},
     {"t": "stream_info", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "info": {"stream": "pc_screen", "codec": "h264", "width": 1920, "height": 1080, "fps": 60, "source_width": 1920, "source_height": 1080, "monitor": 0}},
     {"t": "first_frame", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa"},
     {"t": "video_problem", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "text": "reinicio", "fatal": false},
@@ -106,7 +112,19 @@
     {"t": "no_picture", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "why": "other_gpu"},
     {"t": "no_picture", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "why": "broken"},
     {"t": "app_offer", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 7, "version": "0.5.0", "size": 13830000},
-    {"t": "forgotten", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa"}
+    {"t": "forgotten", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    {"t": "send_progress", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "sent": 1024, "size": 5000000000},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "sent"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "cancelled"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "stopped"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "refused"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "no_space"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "nobody_there"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "cannot_write"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "too_many"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "silent"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "unreadable"},
+    {"t": "send_ended", "peer": "aaaaaaaaaaaaaaaaaaaaaaaaaa", "id": 3, "how": "gone"}
   ],
   "inputs": [
     {"t": "button", "button": "left", "down": true, "x": 0, "y": 65535},

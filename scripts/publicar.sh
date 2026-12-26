@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Publica lo que dejó hecho empaquetar.sh, para que los PC que ya tienen Slipcast ofrezcan la versión nueva.
-#   bash scripts/publicar.sh preparar --novedad "Qué trae, en una frase." --novedad "Caben tres."
-#        La deja firmada en este PC, sin subir nada. Pide la contraseña de la clave principal.
+#   bash scripts/publicar.sh preparar --novedad "Qué trae, en una frase." --news "What's new, in one sentence."
+#        La deja firmada en este PC, sin subir nada. Pide la contraseña de la clave principal. Caben tres novedades, y
+#        --news son las mismas en inglés, en el mismo orden.
 #   bash scripts/publicar.sh subir       la pone en internet: desde ese momento la ofrecen todos los PC
 #   bash scripts/publicar.sh comprobar   baja lo que hay en internet, como lo haría un PC
 #   bash scripts/publicar.sh pagina      pone solo la página de la que un celular descarga la app. Las versiones, igual
@@ -146,7 +147,7 @@ import json, sys
 aviso = json.loads(open(sys.argv[1], "rb").read().split(b"\n", 1)[1])
 for version in aviso["releases"]:
     if version["package"]["sha256"] == sys.argv[2]:
-        for opcion, dice in ("--novedad", "news"), ("--requiere", "requires"):
+        for opcion, dice in ("--novedad", "news"), ("--news", "news_en"), ("--requiere", "requires"):
             for frase in version.get(dice, []):
                 sys.stdout.buffer.write(f"{opcion}\0{frase}\0".encode())
 FIN
@@ -189,6 +190,8 @@ preparar() {
     exit 1
   echo "Se va a firmar la $version. Esto es lo que verán los PC:"
   [ $# = 0 ] && echo "  (sin novedades)" || printf '  %s: %s\n' "${@/#--/}"
+  [[ " $* " != *" --novedad "* || " $* " == *" --news "* ]] ||
+    echo "Sin --news, quien use Slipcast en inglés no verá qué trae."
   [ "$numero" = 1 ] || echo "Con la de repuesto es para siempre: los PC que la vean no vuelven a aceptar la principal."
   firma "$pem" "$nombre"
   dist/publicar.exe sellar "$taller/aviso" "$taller/firma" "$numero" "$taller/publico" >/dev/null || exit 1
@@ -314,5 +317,5 @@ case "${1:-} $#" in
   'subir 1') subir ;;
   'comprobar 1') comprobar || exit 1 ;;
   'pagina 1') pagina ;;
-  *) sed -n 2,16p "$0" >&2; exit 2 ;;
+  *) sed -n 2,17p "$0" >&2; exit 2 ;;
 esac

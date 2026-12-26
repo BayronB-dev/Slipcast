@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accesibilidad_resumen">Permite manejar este celular desde tu PC</string>
+    <string name="accesibilidad_descripcion">Slipcast usa este permiso para tocar la pantalla cuando lo manejas desde un PC al que se lo hayas permitido. No lee lo que muestran tus aplicaciones.</string>
+    <string name="teclado_nombre">Teclado del PC</string>
+</resources>

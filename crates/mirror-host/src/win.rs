@@ -1,5 +1,6 @@
 //! Piezas pequeñas de Windows que comparten varios módulos.
 
+use mirror_proto::language::{both, Both};
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;
@@ -9,7 +10,8 @@ use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{
-    GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    GetTokenInformation, RevertToSelf, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
+    TOKEN_USER,
 };
 use windows::Win32::System::LibraryLoader::{
     SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
@@ -36,6 +38,17 @@ pub fn os_error(error: windows::core::Error) -> io::Error {
     match WIN32_ERROR::from_error(&error) {
         Some(code) => io::Error::from_raw_os_error(code.0 as i32),
         None => io::Error::other(error),
+    }
+}
+
+/// Un error, para quien lo lea en cualquiera de los dos idiomas. De los de Windows va solo el número, que es lo que se
+/// busca: su explicación viene en el idioma de Windows y como frase aparte, y pegada a una nuestra se leería mal.
+pub fn reason(error: &io::Error) -> Both {
+    let ours = error.get_ref().and_then(|inner| inner.downcast_ref::<Both>());
+    match (ours, error.raw_os_error()) {
+        (Some(ours), _) => ours.clone(),
+        (None, Some(code)) => both(format!("error {code}"), format!("error {code}")),
+        (None, None) => both("no se sabe por qué", "the reason isn't known"),
     }
 }
 
@@ -151,6 +164,25 @@ pub fn token_user_sid(token: &OwnedHandle) -> io::Result<String> {
 
 pub fn is_system() -> bool {
     current_user_sid().is_ok_and(|sid| sid == SYSTEM_SID)
+}
+
+/// Hace algo con la identidad que `assume` le da a este hilo, y después vuelve a la suya.
+pub fn with_identity<T>(
+    assume: impl FnOnce() -> windows::core::Result<()>,
+    action: impl FnOnce() -> T,
+) -> io::Result<T> {
+    struct Revert;
+    impl Drop for Revert {
+        fn drop(&mut self) {
+            // Seguir con la identidad de otro sería peor que terminar.
+            if unsafe { RevertToSelf() }.is_err() {
+                std::process::abort();
+            }
+        }
+    }
+    assume().map_err(os_error)?;
+    let _revert = Revert;
+    Ok(action())
 }
 
 /// Las bibliotecas solo se cargan de System32 y de la carpeta del ejecutable: una

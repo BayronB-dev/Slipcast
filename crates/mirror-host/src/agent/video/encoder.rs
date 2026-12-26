@@ -11,7 +11,9 @@ use super::screens::{Place, AMD, INTEL, NVIDIA};
 use super::{Sabotage, VideoOptions};
 use anyhow::{bail, Result};
 use mirror_proto::ipc::{EncodeParams, RateMode, Via, VideoStep};
+use mirror_proto::language::{both, Both};
 use mirror_proto::session::{Codec, NoPicture, Quality};
+use std::fmt;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
@@ -29,13 +31,25 @@ const FEW_THREADS: usize = 4;
 
 /// No contestó a tiempo.
 #[derive(Debug, Error)]
-#[error("el codificador no contesta")]
 pub struct Hung;
+
+impl fmt::Display for Hung {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        fmt::Display::fmt(&both("el codificador no contesta", "the encoder isn't responding"), f)
+    }
+}
 
 /// Los Windows «N» no la traen.
 #[derive(Debug, Error)]
-#[error("a este Windows le falta Media Foundation")]
 pub struct MissingComponent;
+
+impl fmt::Display for MissingComponent {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let text =
+            both("a este Windows le falta Media Foundation", "this Windows is missing Media Foundation");
+        fmt::Display::fmt(&text, f)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EncoderConfig {
@@ -80,7 +94,7 @@ pub trait VideoEncoder {
     fn invalidate(&mut self, first: u64) -> Result<bool>;
 
     /// Quién es y qué ajustes no aceptó, para el registro.
-    fn describe(&self) -> String;
+    fn describe(&self) -> Both;
 }
 
 /// Hasta dónde se usa cada codificador.
@@ -157,7 +171,9 @@ pub fn open(
         Via::Windows if step.codec == Codec::H264 => {
             Box::new(Platform::windows(gpu, input, config, step.rate)?)
         }
-        Via::Windows => bail!("Windows solo trae codificador de H.264"),
+        Via::Windows => {
+            bail!(both("Windows solo trae codificador de H.264", "Windows only comes with an H.264 encoder"))
+        }
     };
     Ok(match sabotage.filter(|sabotage| sabotage.via == step.via) {
         Some(Sabotage { after, hangs, .. }) => Box::new(Fragile { encoder, good: 0, after, hangs }),
@@ -183,7 +199,7 @@ impl VideoEncoder for Fragile {
             std::thread::sleep(if self.good == 0 { FIRST_PATIENCE } else { PATIENCE });
             return Err(Hung.into());
         }
-        bail!("avería de prueba en el codificador")
+        bail!(both("avería de prueba en el codificador", "test failure in the encoder"))
     }
 
     fn set_bitrate(&mut self, bitrate_bps: u32) -> Result<()> {
@@ -194,7 +210,7 @@ impl VideoEncoder for Fragile {
         self.encoder.invalidate(first)
     }
 
-    fn describe(&self) -> String {
+    fn describe(&self) -> Both {
         self.encoder.describe()
     }
 }

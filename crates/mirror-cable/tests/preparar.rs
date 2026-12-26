@@ -327,7 +327,10 @@ fn la_invitacion_llega_intacta() {
         let bench = Bench::one(Phone::new(31));
         let report = bench.prepare_with(false, text.into()).unwrap();
         assert_eq!(bench.app().invite.as_deref(), Some(text));
-        assert!(problem(&report, Item::Pairing).unwrap().contains("El código no es de Slipcast."));
+        assert_eq!(
+            problem(&report, Item::Pairing),
+            Some("No se pudo unir. El celular no entendió el código de este PC. Repite.")
+        );
         assert_eq!(bench.failed(), Vec::<String>::new(), "nada más debe ejecutarse");
     }
 }
@@ -784,6 +787,22 @@ fn sin_el_permiso_del_sonido_el_celular_esta_listo() {
     assert_eq!(report.limit, None);
 }
 
+/// Lo que dicen las notificaciones es de la persona: preparar el celular no es pedir que se lean.
+#[test]
+fn leer_las_notificaciones_solo_se_concede_a_quien_ya_lo_encendio() {
+    let prepared = |wants_alerts, terse| {
+        let mut phone = installed(Phone { terse, ..Phone::new(34) }, "propia", 1);
+        phone.app.as_mut().unwrap().wants_alerts = wants_alerts;
+        let bench = Bench::one(phone);
+        let report = bench.prepare().unwrap();
+        assert!(report.ready() && report.checks.len() == 7, "no es algo que le falte al celular: {report:?}");
+        (bench.count("allow_listener"), bench.app().reads_alerts)
+    };
+    assert_eq!(prepared(false, false), (0, false));
+    assert_eq!(prepared(true, false), (1, true));
+    assert_eq!(prepared(true, true), (0, false), "una app de otra versión no lo dice");
+}
+
 /// Quien la encendió no quiere que nadie maneje su celular desde fuera: no hay nada que arreglar.
 #[test]
 fn con_la_proteccion_avanzada_se_puede_ver_pero_no_manejar() {
@@ -1025,8 +1044,17 @@ fn si_la_instalacion_se_alarga_pide_mirar_el_celular() {
 fn si_no_empareja_el_resto_queda_hecho() {
     let bench = Bench::one(Phone { wifi: false, ..Phone::new(31) });
     let report = bench.prepare().unwrap();
-    assert!(problem(&report, Item::Pairing).unwrap().contains("no encuentra el PC en la red"));
+    assert_eq!(
+        problem(&report, Item::Pairing),
+        Some("No se pudo unir. El celular no encontró a este PC. Conecta el celular por Wi-Fi a la misma red que este PC y repite.")
+    );
     assert_eq!(report.checks.iter().filter(|c| c.problem.is_some()).count(), 1);
+    // Una app 0.4 no le pone nombre: vale su frase, que ya va en español y dice lo suyo.
+    let older = Bench::one(Phone { wifi: false, terse: true, ..Phone::new(31) }).prepare().unwrap();
+    assert_eq!(
+        problem(&older, Item::Pairing),
+        Some("No se pudo unir. Este celular no encuentra el PC en la red.")
+    );
 
     let apk = bench.0.join("Slipcast.apk");
     let order = Order {

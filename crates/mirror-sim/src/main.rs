@@ -3,6 +3,7 @@
 
 use anyhow::{bail, Context, Result};
 use mirror_core::proto::DeviceId;
+use mirror_core::sending::SendEnd;
 use mirror_sim::middle::Conditions;
 use mirror_sim::{script, Phone, Plan};
 use std::path::PathBuf;
@@ -28,6 +29,8 @@ mirror-sim --datos <carpeta> [--invitacion <texto> | --cerca <ip:puerto>] [opcio
   --mostrar               al revés: espera a que el PC llame y le manda su pantalla
   --recibir <carpeta>     acepta los archivos que mande el PC, mirándolo o tras --mostrar, y los
                           guarda ahí
+  --enviar <archivo>      en vez de mirar, deja ese archivo en el PC. Se puede repetir
+  --texto <texto>         lo mismo con un texto, que queda en su portapapeles
   --ayudante              se queda en casa: anota quién le pide encender el PC y contesta que sí,
                           pero no enciende nada
   --encender              pide a los ayudantes que presentó el PC que lo enciendan
@@ -49,6 +52,9 @@ struct Options {
     helper: bool,
     wake: bool,
     files: Option<PathBuf>,
+    /// Lo que deja en el PC.
+    gifts: Vec<PathBuf>,
+    text: Option<String>,
     conditions: Conditions,
     plan: Plan,
 }
@@ -58,6 +64,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options> {
     let (mut near, mut digits, mut cable, mut only_join) = (None, None, false, false);
     let (mut network, mut detail, mut show) = (false, false, false);
     let (mut helper, mut wake, mut files) = (false, false, None);
+    let (mut gifts, mut text) = (Vec::new(), None);
     let mut conditions = Conditions::default();
     while let Some(name) = args.next() {
         let flag = match name.as_str() {
@@ -81,6 +88,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options> {
             "--cerca" => near = Some(value),
             "--cifras" => digits = Some(value),
             "--recibir" => files = Some(PathBuf::from(value)),
+            "--enviar" => gifts.push(PathBuf::from(value)),
+            "--texto" => text = Some(value),
             "--segundos" => plan.time = Duration::from_secs(value.parse()?),
             "--fps" => plan.view.max_fps = value.parse()?,
             "--guardar" => plan.save = Some(value.into()),
@@ -108,6 +117,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options> {
         helper,
         wake,
         files,
+        gifts,
+        text,
         conditions,
         plan,
     })
@@ -154,6 +165,18 @@ fn run(options: Options) -> Result<(serde_json::Value, bool)> {
     if options.wake {
         let helpers = phone.wake(pc)?;
         return Ok((serde_json::json!({ "helpers": helpers }), !helpers.is_empty()));
+    }
+    if !options.gifts.is_empty() || options.text.is_some() {
+        phone.visit(pc)?;
+        let mut sent = Vec::new();
+        for file in &options.gifts {
+            sent.push(phone.send_file(pc, file)?);
+        }
+        if let Some(text) = &options.text {
+            sent.push(phone.send_text(pc, text)?);
+        }
+        phone.leave(pc);
+        return Ok((serde_json::json!({ "sent": sent }), sent.iter().all(|one| *one == SendEnd::Sent)));
     }
     if options.show {
         let shown = phone.show(options.plan.time)?;

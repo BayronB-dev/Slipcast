@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,7 +43,9 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.mirror.app.Features
 import dev.mirror.app.R
+import dev.mirror.app.core.AlertsView
 import dev.mirror.app.core.AppSettings
+import dev.mirror.app.core.Delivery
 import dev.mirror.app.core.DeviceKind
 import dev.mirror.app.core.Helper
 import dev.mirror.app.core.HelperNeed
@@ -49,12 +56,15 @@ import dev.mirror.app.core.Now
 import dev.mirror.app.core.Outdated
 import dev.mirror.app.core.Pairing
 import dev.mirror.app.core.PairingError
+import dev.mirror.app.core.PathKind
 import dev.mirror.app.core.PcStatus
 import dev.mirror.app.core.PcView
 import dev.mirror.app.core.Peer
 import dev.mirror.app.core.PowerAction
 import dev.mirror.app.core.PowerStep
 import dev.mirror.app.core.Refusal
+import dev.mirror.app.core.SendProblem
+import dev.mirror.app.core.SendStep
 import dev.mirror.app.core.Silence
 import dev.mirror.app.core.Update
 import dev.mirror.app.core.UpdateProblem
@@ -67,9 +77,14 @@ import dev.mirror.app.service.PermissionsState
 import dev.mirror.app.session.Ending
 import dev.mirror.app.session.Phase
 import dev.mirror.app.session.SessionState
+import dev.mirror.app.session.ui.SessionBar
 import dev.mirror.app.session.ui.SessionOverlay
 import dev.mirror.app.session.ui.SessionUi
 import dev.mirror.app.session.ui.TabPlace
+import dev.mirror.app.share.ShareSheet
+import dev.mirror.app.share.Sheet
+import dev.mirror.app.share.SheetActions
+import dev.mirror.app.share.SlidingSheet
 import dev.mirror.app.ui.componentes.Dialogo
 import dev.mirror.app.ui.helper.FormerHelperScreen
 import dev.mirror.app.ui.helper.HelperActions
@@ -83,6 +98,7 @@ import dev.mirror.app.ui.pair.JoinActions
 import dev.mirror.app.ui.pair.JoinScreen
 import dev.mirror.app.ui.pair.ScanActions
 import dev.mirror.app.ui.pair.ScanContent
+import dev.mirror.app.ui.settings.AlertAppsScreen
 import dev.mirror.app.ui.settings.Licenses
 import dev.mirror.app.ui.settings.LicensesScreen
 import dev.mirror.app.ui.settings.PermissionsScreen
@@ -93,11 +109,14 @@ import dev.mirror.app.ui.theme.Mirror
 import dev.mirror.app.ui.theme.MirrorTema
 import dev.mirror.app.ui.theme.pared
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -106,7 +125,14 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [31], qualifiers = MOTO)
 class Capturas {
-    @get:Rule val rule = createComposeRule()
+    /** Con -Pidioma=en salen las mismas en inglés. Antes que la pantalla, que nace con el idioma que haya. */
+    @get:Rule(order = 0) val idioma = object : ExternalResource() {
+        override fun before() {
+            if (IDIOMA != "es") RuntimeEnvironment.setQualifiers("+$IDIOMA")
+        }
+    }
+
+    @get:Rule(order = 1) val rule = createComposeRule()
 
     @OptIn(ExperimentalRoborazziApi::class)
     private fun foto(nombre: String, letra: Float = 1f, esperar: Long = 2500, alFinal: Boolean = false, contenido: @Composable () -> Unit) {
@@ -167,6 +193,14 @@ class Capturas {
     @Test @Config(qualifiers = NOCHE) fun inicio_ofrece_entrar_de_noche() = foto("14c-oscuro-inicio-ofrece-entrar") {
         HomeScreen(vista(PcStatus.On(near = true), Link.HOME), HomeActions(), offerEnter = true, now = { AHORA })
     }
+
+    private fun ofreceManejar(nombre: String, letra: Float = 1f) = foto(nombre, letra) {
+        HomeScreen(vista(PcStatus.On(near = true), Link.HOME), HomeActions(), offerControl = true, now = { AHORA })
+    }
+
+    @Test fun inicio_ofrece_manejar() = ofreceManejar("14d-inicio-ofrece-manejar")
+    @Test @Config(qualifiers = NOCHE) fun inicio_ofrece_manejar_de_noche() = ofreceManejar("14e-oscuro-inicio-ofrece-manejar")
+    @Test @Config(qualifiers = MINIMA) fun minima_ofrece_manejar() = ofreceManejar("14f-minima-inicio-ofrece-manejar", letra = 2f)
     @Test fun un_pc_pide_permiso() = foto("26c-un-pc-pide-permiso") {
         Dialogo(
             stringResource(R.string.permiso_pc_ver, "Despacho-PC"), stringResource(R.string.permiso_pc_ver_detalle), stringResource(R.string.permiso_pc_si), {}, {},
@@ -241,6 +275,21 @@ class Capturas {
     @Test @Config(qualifiers = MINIMA, fontScale = 2f) fun minima_final_no_puede() = final("99c-minima-final-no-puede", Ending.CANNOT_SHOW, letra = 2f)
     @Test @Config(qualifiers = TUMBADO) fun final_no_puede_tumbado() = final("99d-final-no-puede-tumbado", Ending.CANNOT_SHOW)
 
+    /** Los controles, con el PC a la vista. */
+    private fun controles(nombre: String, letra: Float = 1f, abre: SessionUi.() -> Unit) = foto(nombre, letra) {
+        Box(Modifier.fillMaxSize().background(Color(0xFF55606B))) {
+            val viendo = SessionState(Phase.LIVE, picture = true)
+            val ui = SessionUi(MutableStateFlow(viendo), MutableStateFlow(AppSettings()), MutableStateFlow(emptyMap()), PC.name, TabPlace()).apply(abre)
+            Box(Modifier.align(Alignment.BottomCenter)) { SessionBar(ui, TodasLasPantallas.Nada) }
+            SessionOverlay(ui, TodasLasPantallas.Nada)
+        }
+    }
+
+    @Test fun menu_de_la_sesion() = controles("99e-menu-de-la-sesion") { menu = true }
+    @Test @Config(qualifiers = MINIMA) fun minima_menu_de_la_sesion() = controles("99f-minima-menu-de-la-sesion", letra = 2f) { menu = true }
+    @Test fun barra_de_teclas() = controles("99g-barra-de-teclas") { bar = true }
+    @Test @Config(qualifiers = MINIMA) fun minima_barra_de_teclas() = controles("99h-minima-barra-de-teclas", letra = 2f) { bar = true }
+
     @Test fun inicio_sin_accesibilidad() = inicio("14-inicio-sin-accesibilidad", vista(PcStatus.On(near = true), Link.HOME), cannotControl = true)
     @Test fun inicio_sin_ayudante() = inicio(
         "15-inicio-apagado-fuera", vista(PcStatus.Off(AHORA.wall - 90_000_000), Link.NONE).copy(wakeBlock = WakeBlock.NO_HELPER),
@@ -302,20 +351,20 @@ class Capturas {
 
     @Test fun inicio_letra_grande() = inicio("22-inicio-letra-200", vista(PcStatus.On(near = true), Link.HOME), letra = 2f)
 
-    @Test @Config(qualifiers = "w914dp-h411dp-land-420dpi")
+    @Test @Config(qualifiers = "es-w914dp-h411dp-land-420dpi")
     fun inicio_apaisado() = inicio("23-inicio-apaisado", vista(PcStatus.On(near = true), Link.HOME))
 
-    @Test @Config(qualifiers = "w320dp-h533dp-240dpi")
+    @Test @Config(qualifiers = "es-w320dp-h533dp-240dpi")
     fun inicio_pequeno() = inicio("24-inicio-pequeno", vista(PcStatus.Silent(Silence.UNKNOWN), Link.NONE))
 
-    @Test @Config(qualifiers = "w800dp-h1280dp-240dpi")
+    @Test @Config(qualifiers = "es-w800dp-h1280dp-240dpi")
     fun inicio_tableta() = inicio("25-inicio-tableta", vista(PcStatus.On(near = true), Link.HOME))
 
     /** Antes de apagarlo por primera vez. Un diálogo es otra ventana: la letra grande le viene del sistema. */
     private fun sinProbar(nombre: String, letra: Float = 1f) = foto(nombre, letra) {
         Dialogo(
-            "¿Apagar PC de la sala?", stringResource(shutdownText(vista(PcStatus.On(near = true), Link.HOME), Features.HELPERS)),
-            "Apagar", {}, {}, Mirror.colores.dormido, R.drawable.arcilla_apagar,
+            stringResource(R.string.apagar_pregunta, PC.name), stringResource(shutdownText(vista(PcStatus.On(near = true), Link.HOME), Features.HELPERS)),
+            stringResource(R.string.apagar), {}, {}, Mirror.colores.dormido, R.drawable.arcilla_apagar,
         )
     }
 
@@ -328,12 +377,12 @@ class Capturas {
     @Test fun confirmar_apagar() = foto("26-confirmar-apagar") {
         // Un diálogo es otra ventana: se retrata su contenido sobre el fondo.
         Dialogo(
-            "¿Apagar PC de la sala?", stringResource(shutdownText(vista(PcStatus.On(near = false), Link.DIRECT).copy(noWayBack = true), Features.HELPERS)),
-            "Apagar", {}, {}, Mirror.colores.error, R.drawable.arcilla_apagar,
+            stringResource(R.string.apagar_pregunta, PC.name), stringResource(shutdownText(vista(PcStatus.On(near = false), Link.DIRECT).copy(noWayBack = true), Features.HELPERS)),
+            stringResource(R.string.apagar), {}, {}, Mirror.colores.error, R.drawable.arcilla_apagar,
         )
     }
     @Test @Config(qualifiers = NOCHE) fun confirmar_reiniciar_oscuro() = foto("26b-oscuro-confirmar-reiniciar") {
-        Dialogo("¿Reiniciar PC de la sala?", stringResource(R.string.reiniciar_aviso), "Reiniciar", {}, {}, icono = R.drawable.arcilla_reiniciar)
+        Dialogo(stringResource(R.string.reiniciar_pregunta, PC.name), stringResource(R.string.reiniciar_aviso), stringResource(R.string.reiniciar), {}, {}, icono = R.drawable.arcilla_reiniciar)
     }
 
     /** Una vez, antes de que Android pregunte si puede grabar audio. */
@@ -345,6 +394,8 @@ class Capturas {
     }
 
     @Test fun ofrecer_sonido() = ofrecerSonido("26g-ofrecer-sonido")
+    @Test fun explicar_notificaciones() = foto("26j-explicar-notificaciones") { ExplainAlerts {} }
+    @Test @Config(qualifiers = MINIMA, fontScale = 2f) fun minima_explicar_notificaciones() = foto("26k-minima-explicar-notificaciones", letra = 2f) { ExplainAlerts {} }
     @Test @Config(qualifiers = NOCHE) fun ofrecer_sonido_oscuro() = ofrecerSonido("26h-oscuro-ofrecer-sonido")
     @Test @Config(qualifiers = MINIMA, fontScale = 2f) fun minima_ofrecer_sonido() = ofrecerSonido("26i-minima-ofrecer-sonido", letra = 2f)
 
@@ -380,7 +431,7 @@ class Capturas {
     @Test @Config(qualifiers = MINIMA) fun minima_unir() = unir("85-minima-unir", cerca = CERCA, letra = 2f, perdida = true)
     @Test @Config(qualifiers = MINIMA) fun minima_numero() = unir("85a-minima-unir-numero", NUMERO.copy(left = 2), CERCA, letra = 2f)
     @Test @Config(qualifiers = MINIMA) fun minima_numero_letra_normal() = unir("85b-minima-unir-numero-letra-100", NUMERO, CERCA)
-    @Test @Config(qualifiers = "w800dp-h1280dp-240dpi") fun unir_numero_tableta() = unir("34b-unir-numero-tableta", NUMERO, CERCA)
+    @Test @Config(qualifiers = "es-w800dp-h1280dp-240dpi") fun unir_numero_tableta() = unir("34b-unir-numero-tableta", NUMERO, CERCA)
 
     // --- La cámara y el cable ---
 
@@ -399,7 +450,7 @@ class Capturas {
     @Test @Config(qualifiers = NOCHE) fun cable_oscuro() = foto("39b-oscuro-cable") { CableScreen({}, {}) }
     @Test fun cable_con_guia() = foto("39c-cable-xiaomi") { CableScreen({}, {}, guide = XIAOMI.debugging) }
     @Test @Config(qualifiers = NOCHE) fun cable_con_guia_oscuro() = foto("39d-oscuro-cable-xiaomi") { CableScreen({}, {}, guide = XIAOMI.debugging) }
-    @Test @Config(qualifiers = "w411dp-h1300dp-420dpi") fun cable_con_guia_entero() = foto("39e-cable-samsung-entero") { CableScreen({}, {}, guide = SAMSUNG.debugging) }
+    @Test @Config(qualifiers = "es-w411dp-h1300dp-420dpi") fun cable_con_guia_entero() = foto("39e-cable-samsung-entero") { CableScreen({}, {}, guide = SAMSUNG.debugging) }
     @Test @Config(qualifiers = MINIMA) fun minima_cable_con_guia() = foto("82b-minima-cable-xiaomi", letra = 2f) { CableScreen({}, {}, guide = XIAOMI.debugging) }
 
     @Composable
@@ -409,13 +460,13 @@ class Capturas {
     // --- Ajustes y permisos ---
 
     @Test fun ajustes() = foto("40-ajustes") { Ajustes() }
-    @Test @Config(qualifiers = "w411dp-h2500dp-420dpi")
+    @Test @Config(qualifiers = "es-w411dp-h2500dp-420dpi")
     fun ajustes_enteros() = foto("41-ajustes-enteros") { Ajustes() }
-    @Test @Config(qualifiers = "w411dp-h2500dp-night-420dpi")
+    @Test @Config(qualifiers = "es-w411dp-h2500dp-night-420dpi")
     fun ajustes_oscuros() = foto("42-ajustes-oscuros") { Ajustes(Update.Offered(later = true)) }
-    @Test @Config(qualifiers = "w411dp-h2500dp-420dpi")
+    @Test @Config(qualifiers = "es-w411dp-h2500dp-420dpi")
     fun ajustes_informe_guardado() = foto("41b-ajustes-informe-guardado") { Ajustes(Update.Permission(tried = false), guardado = true) }
-    @Test @Config(qualifiers = "w320dp-h6000dp-240dpi")
+    @Test @Config(qualifiers = "es-w320dp-h6000dp-240dpi")
     fun minima_ajustes() = foto("86-minima-ajustes", letra = 2f) { Ajustes(Update.Offered(later = true), guardado = false) }
 
     private fun licencias(nombre: String, letra: Float = 1f) = foto(nombre, letra) { LicensesScreen(LICENCIAS, {}) }
@@ -475,7 +526,7 @@ class Capturas {
         newVersion = nueva?.let { { UpdateNotice(it, UpdateActions(), inSettings = true) } }, reported = guardado,
     )
 
-    @Test @Config(qualifiers = "w411dp-h2500dp-420dpi")
+    @Test @Config(qualifiers = "es-w411dp-h2500dp-420dpi")
     fun ajustes_con_ayudante() = foto("44-ajustes-con-ayudante") {
         SettingsScreen(
             AppSettings(), listOf(PC, PC.copy(id = "w", name = "Televisor", kind = DeviceKind.WATCHER, via = PC.id)), setOf(PC.id), PC.id, mapOf("w" to Helper.ONLINE),
@@ -491,12 +542,12 @@ class Capturas {
     @Test @Config(qualifiers = NOCHE) fun permisos_oscuros() = foto("52-oscuro-permisos") { Permisos(PermissionsState(notifications = true, battery = true)) }
 
     /** Lo que solo ve quien lo necesita: cada caso en claro, en oscuro y en la pantalla mínima con la letra al doble. */
-    private fun permiso(nombre: String, letra: Float = 1f, estado: PermissionsState, marca: Brand = Brand(), bloqueado: Boolean = false) =
-        foto(nombre, letra) { Permisos(estado, marca, bloqueado) }
+    private fun permiso(nombre: String, letra: Float = 1f, estado: PermissionsState, marca: Brand = Brand(), paso: Int? = null) =
+        foto(nombre, letra) { Permisos(estado, marca, paso) }
 
     private fun ventanas(nombre: String, letra: Float = 1f) = permiso(nombre, letra, LISTO.copy(windows = false), XIAOMI)
     private fun lo_cierra(nombre: String, letra: Float = 1f) = permiso(nombre, letra, LISTO.copy(stay = false), SAMSUNG)
-    private fun bloqueado(nombre: String, letra: Float = 1f) = permiso(nombre, letra, LISTO.copy(accessibility = false), SAMSUNG, bloqueado = true)
+    private fun pasos(nombre: String, paso: Int, letra: Float = 1f) = permiso(nombre, letra, PermissionsState(ime = true), SAMSUNG, paso)
     private fun protegido(nombre: String, letra: Float = 1f) = permiso(nombre, letra, LISTO.copy(accessibility = false, shielded = true))
 
     @Test fun permisos_ventanas() = ventanas("53-permisos-ventanas-de-xiaomi")
@@ -505,17 +556,104 @@ class Capturas {
     @Test fun permisos_lo_cierra() = lo_cierra("54-permisos-lo-cierra-el-celular")
     @Test @Config(qualifiers = NOCHE) fun permisos_lo_cierra_oscuro() = lo_cierra("54b-oscuro-permisos-lo-cierra-el-celular")
     @Test @Config(qualifiers = MINIMA) fun minima_lo_cierra() = lo_cierra("83c-minima-lo-cierra-el-celular", letra = 2f)
-    @Test fun permisos_bloqueado() = bloqueado("55-permisos-interruptor-bloqueado")
-    @Test @Config(qualifiers = NOCHE) fun permisos_bloqueado_oscuro() = bloqueado("55b-oscuro-permisos-interruptor-bloqueado")
-    @Test @Config(qualifiers = MINIMA) fun minima_bloqueado() = bloqueado("83d-minima-interruptor-bloqueado", letra = 2f)
+    @Test fun permisos_primer_paso() = pasos("55-permisos-paso-1", 1)
+    @Test fun permisos_segundo_paso() = pasos("55a-permisos-paso-2", 2)
+    @Test @Config(qualifiers = NOCHE) fun permisos_tercer_paso_oscuro() = pasos("55b-oscuro-permisos-paso-3", 3)
+    @Test @Config(qualifiers = MINIMA) fun minima_primer_paso() = pasos("83d-minima-permisos-paso-1", 1)
+    @Test @Config(qualifiers = MINIMA) fun minima_segundo_paso_letra() = pasos("83h-minima-permisos-paso-2-letra-200", 2, letra = 2f)
+    @Test @Config(qualifiers = MINIMA) fun minima_primer_paso_letra() = pasos("83f-minima-permisos-paso-1-letra-200", 1, letra = 2f)
+    @Test @Config(qualifiers = MINIMA) fun minima_permisos_final() = foto("83g-minima-permisos-final", letra = 2f, alFinal = true) { Permisos(PermissionsState(), paso = 1) }
+    @Test @Config(qualifiers = TUMBADO) fun tumbado_segundo_paso() = pasos("55c-tumbado-permisos-paso-2", 2)
+    @Test fun permisos_por_ahora() = permiso("57-permisos-listo-por-ahora", estado = LISTO.copy(secureSettings = false, lasting = false))
+    @Test fun permisos_notificaciones() = foto("58-permisos-leer-notificaciones") { Permisos(LISTO.copy(alertsWanted = true)) }
     @Test fun permisos_protegido() = protegido("56-permisos-proteccion-avanzada")
     @Test @Config(qualifiers = NOCHE) fun permisos_protegido_oscuro() = protegido("56b-oscuro-permisos-proteccion-avanzada")
     @Test @Config(qualifiers = MINIMA) fun minima_protegido() = protegido("83e-minima-proteccion-avanzada", letra = 2f)
 
     @Composable
-    private fun Permisos(estado: PermissionsState, marca: Brand = Brand(), bloqueado: Boolean = false) = PermissionsScreen(
-        estado, Permissions.relevant(estado, marca), { Permissions.canFixHere(estado, it) }, {}, {}, brand = marca, locked = bloqueado,
+    private fun Permisos(estado: PermissionsState, marca: Brand = Brand(), paso: Int? = null) = PermissionsScreen(
+        estado, Permissions.relevant(estado, marca), { Permissions.canFixHere(estado, it) }, {}, {}, brand = marca, step = paso,
     )
+
+    // --- Notificaciones en el PC ---
+
+    private fun apps(nombre: String, cuantas: Int, letra: Float = 1f, alFinal: Boolean = false) = foto(nombre, letra, alFinal = alFinal) {
+        AlertAppsScreen(APPS.entries.take(cuantas).associate { it.toPair() }, setOf("com.4"), { _, _ -> }, {})
+    }
+
+    @Test fun apps_una() = apps("70-apps-una", 1)
+    @Test fun apps_cinco() = apps("70b-apps-cinco", 5)
+    @Test fun apps_cuarenta() = apps("70c-apps-cuarenta", 40)
+    @Test fun apps_cuarenta_final() = apps("70d-apps-cuarenta-final", 40, alFinal = true)
+    @Test @Config(qualifiers = NOCHE) fun apps_oscuro() = apps("70e-oscuro-apps", 5)
+    @Test @Config(qualifiers = MINIMA) fun apps_minima() = apps("70f-minima-apps", 5, letra = 2f)
+
+    /** El grupo «Desde el PC» entero, que queda a mitad de Ajustes. */
+    private fun avisos(nombre: String, avisos: AlertsView, deja: Boolean = true, letra: Float = 1f) = foto(nombre, letra) {
+        SettingsScreen(
+            AppSettings(), listOf(PC), setOf(PC.id), PC.id, emptyMap(), "moto g(60)", missing = if (deja) 0 else 1, version = "0.5.0",
+            actions = SettingsActions(licenses = {}), alerts = avisos, alertsAllowed = deja, tile = QuickSpot.PLACED, widget = QuickSpot.PLACED,
+        )
+    }
+
+    @Test @Config(qualifiers = ALTO) fun avisos_apagados() = avisos("71-ajustes-notificaciones-apagadas", AlertsView())
+    @Test @Config(qualifiers = ALTO) fun avisos_sin_permiso() = avisos("71b-ajustes-notificaciones-sin-permiso", AlertsView(on = true), deja = false)
+    @Test @Config(qualifiers = ALTO) fun avisos_encendidos() = avisos("71c-ajustes-notificaciones", AlertsView(on = true, apps = APPS, muted = setOf("com.4")))
+    @Test @Config(qualifiers = "es-w411dp-h2200dp-night-420dpi")
+    fun avisos_oscuro() = avisos("71d-oscuro-ajustes-notificaciones", AlertsView(on = true, outdated = setOf(PC.id), apps = APPS))
+    @Test @Config(qualifiers = "es-w320dp-h5200dp-240dpi")
+    fun avisos_letra() = avisos("71e-minima-ajustes-notificaciones-letra-200", AlertsView(on = true, apps = APPS), deja = false, letra = 2f)
+
+    // --- Compartir desde otra app ---
+
+    /** La hoja sobre lo que haya detrás, ya oscurecido. */
+    private fun hoja(nombre: String, que: Sheet, letra: Float = 1f) = foto(nombre, letra) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) { SlidingSheet(leaving = false, {}, {}) { ShareSheet(que, SheetActions()) } }
+    }
+
+    private fun envio(nombre: String, paso: SendStep, camino: PathKind? = PathKind.LOCAL, letra: Float = 1f, seAvisa: Boolean = true) =
+        hoja(nombre, Sheet.Going(Delivery(1, PC.id, PC.name, FOTOS, null, paso, camino), seAvisa), letra)
+
+    @Test @Config(qualifiers = MOTO) fun compartir_conectando() = envio("100-compartir-conectando", SendStep.Connecting, camino = null)
+    @Test @Config(qualifiers = MOTO) fun compartir_va() = envio("101-compartir-va", VA)
+    /** El bulto a mitad del cable: el PC acaba de confirmar algo más. */
+    @Test @Config(qualifiers = MOTO) fun compartir_viaja() = foto("101b-compartir-viaja", esperar = 1_270) {
+        var paso by remember { mutableStateOf(VA) }
+        LaunchedEffect(Unit) {
+            delay(1_000)
+            paso = VA.copy(sent = 60)
+        }
+        ShareSheet(Sheet.Going(Delivery(1, PC.id, PC.name, FOTOS, null, paso, PathKind.LOCAL)), SheetActions())
+    }
+    @Test @Config(qualifiers = NOCHE) fun compartir_va_de_noche() = envio("101c-oscuro-compartir-va", VA)
+    @Test @Config(qualifiers = MINIMA) fun minima_compartir_va() = envio("101d-minima-compartir-va", VA, letra = 2f)
+    @Test @Config(qualifiers = MINIMA) fun minima_compartir_letra_normal() = envio("101e-minima-compartir-letra-100", VA)
+    @Test @Config(qualifiers = TUMBADO) fun compartir_tumbado() = envio("101f-compartir-tumbado", VA)
+    @Test @Config(qualifiers = "es-w800dp-h1280dp-240dpi") fun compartir_en_tableta() = envio("101g-tableta-compartir", VA)
+    @Test @Config(qualifiers = MOTO) fun compartir_espera_a_la_otra_app() = envio("100b-compartir-espera-a-la-otra-app", SendStep.Preparing(tied = true), camino = null)
+    @Test @Config(qualifiers = MINIMA) fun minima_compartir_espera_a_la_otra_app() =
+        envio("100c-minima-compartir-espera-a-la-otra-app", SendStep.Preparing(tied = true), camino = null, letra = 2f)
+    @Test @Config(qualifiers = MOTO) fun compartir_sin_avisos() = envio("101h-compartir-sin-avisos", VA, seAvisa = false)
+    @Test @Config(qualifiers = NOCHE) fun compartir_sin_avisos_de_noche() = envio("101i-oscuro-compartir-sin-avisos", VA, seAvisa = false)
+    @Test @Config(qualifiers = MINIMA) fun minima_compartir_sin_avisos() = envio("101j-minima-compartir-sin-avisos", VA, letra = 2f, seAvisa = false)
+    @Test @Config(qualifiers = TUMBADO) fun tumbado_compartir_sin_avisos() = envio("101k-tumbado-compartir-sin-avisos", VA, seAvisa = false)
+    @Test @Config(qualifiers = MOTO) fun compartir_se_corto() = envio("102-compartir-se-corto", SendStep.Broken)
+    @Test @Config(qualifiers = MOTO) fun compartir_llego() = envio("103-compartir-llego", SendStep.Done)
+    @Test @Config(qualifiers = NOCHE) fun compartir_llego_de_noche() = envio("103b-oscuro-compartir-llego", SendStep.Done)
+    @Test @Config(qualifiers = MOTO) fun compartir_copiado() =
+        hoja("104-compartir-copiado", Sheet.Going(Delivery(1, PC.id, PC.name, emptyList(), "https://www.ejemplo.com/recetas/pan?pagina=2", SendStep.Done, PathKind.LOCAL)))
+    @Test @Config(qualifiers = MOTO) fun compartir_no_responde() =
+        envio("105-compartir-no-responde", SendStep.Failed(SendProblem.NO_ANSWER, 0, again = true), camino = null)
+    @Test @Config(qualifiers = MOTO) fun compartir_a_medias() = envio("106-compartir-a-medias", SendStep.Failed(SendProblem.NO_SPACE, 1, again = true))
+    @Test @Config(qualifiers = MINIMA) fun minima_compartir_falla() =
+        envio("106b-minima-compartir-falla", SendStep.Failed(SendProblem.CANNOT_WRITE, 0, again = true), letra = 2f)
+    @Test @Config(qualifiers = MOTO) fun compartir_pc_antiguo() = envio("107-compartir-pc-antiguo", SendStep.Failed(SendProblem.OLD_PC, 0, again = false))
+    @Test @Config(qualifiers = MOTO) fun compartir_a_cual() =
+        hoja("108-compartir-a-cual", Sheet.Choose(listOf(PC, PC.copy(id = "b", name = "DESKTOP-4F8J2K1")), PC.id, FOTOS.take(1), null))
+    @Test @Config(qualifiers = NOCHE) fun compartir_a_cual_de_noche() =
+        hoja("108b-oscuro-compartir-a-cual", Sheet.Choose(listOf(PC, PC.copy(id = "b", name = "DESKTOP-4F8J2K1")), PC.id, emptyList(), "Reunión el lunes a las nueve en la sala grande"))
+    @Test @Config(qualifiers = MOTO) fun compartir_sin_pc() = hoja("109-compartir-sin-pc", Sheet.NoPc)
+    @Test @Config(qualifiers = MOTO) fun compartir_no_se_puede() = hoja("110-compartir-no-se-puede", Sheet.Nothing)
 
     // --- Ayudante ---
 
@@ -548,7 +686,7 @@ class Capturas {
     fun televisor_sin_unir() = ayudante("62-ayudante-televisor-sin-unir", null, HelperNeed.PC, televisor = true)
     @Test @Config(qualifiers = TELEVISOR)
     fun televisor_que_dejo_de_serlo() = foto("62b-televisor-que-dejo-de-serlo") { FormerHelperScreen({}) }
-    @Test @Config(qualifiers = "w960dp-h540dp-land-television-night-xhdpi")
+    @Test @Config(qualifiers = "es-w960dp-h540dp-land-television-night-xhdpi")
     fun televisor_oscuro() = ayudante("61f-televisor-oscuro", APAGADO, televisor = true)
     @Test @Config(qualifiers = TELEVISOR)
     fun televisor_dejar() = foto("64-televisor-dejar") {
@@ -559,7 +697,7 @@ class Capturas {
     }
 
     /** La portada de Slipcast entre las aplicaciones de un televisor: de aquí sale `drawable-nodpi/portada.webp`. */
-    @Test @Config(qualifiers = "w320dp-h180dp-land-television-xhdpi")
+    @Test @Config(qualifiers = "es-w320dp-h180dp-land-television-xhdpi")
     fun televisor_portada() = foto("65-portada") {
         Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 22.dp), Arrangement.Center, Alignment.CenterVertically) {
             Image(painterResource(R.drawable.pareja), null, Modifier.size(144.dp))
@@ -579,6 +717,8 @@ class Capturas {
         val APAGADO = vista(PcStatus.Off(AHORA.wall - 3_600_000), Link.NONE)
         val AUSENTE = mapOf("w" to Helper.OFFLINE)
         val LISTO = PermissionsState(true, true, true, true, true, true)
+        val FOTOS = listOf("IMG_20261226_055512.jpg", "WhatsApp Image 2026-12-26 at 05.55.12.jpeg", "Vacaciones.mp4")
+        val VA = SendStep.Going(1, 45, 100)
         /** Como quedará el archivo: primero, de quién es cada cosa; después, cada licencia entera. */
         val LICENCIAS = Licenses.paragraphs(
             """
@@ -602,14 +742,19 @@ class Capturas {
             "Licensor" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License.
             """.trimIndent(),
         )
-        private val MARCAS = Brand.read(File("src/main/res/raw/marcas.json").readText())
+        /** Como las hay: alguna con el nombre largo, y dos que se llaman igual. */
+        val APPS = listOf("WhatsApp", "Gmail", "Mensajes", "Banco", "Aplicación de mensajería de la universidad", "Mensajes")
+            .let { reales -> (reales + (7..40).map { "Aplicación $it" }) }.withIndex().associate { (n, nombre) -> "com.${n + 1}" to nombre }
+        private val IDIOMA = System.getProperty("idioma") ?: "es"
+        private val MARCAS = Brand.read(File("src/main/res/raw${if (IDIOMA == "en") "" else "-$IDIOMA"}/marcas.json").readText())
         val XIAOMI = Brand.pick(MARCAS, "Xiaomi", "Redmi")
         val SAMSUNG = Brand.pick(MARCAS, "samsung", "samsung")
     }
 }
 
-private const val MOTO = "w411dp-h914dp-420dpi"
-private const val NOCHE = "w411dp-h914dp-night-420dpi"
-private const val TUMBADO = "w914dp-h411dp-land-420dpi"
-private const val MINIMA = "w320dp-h533dp-240dpi"
-private const val TELEVISOR = "w960dp-h540dp-land-television-xhdpi"
+private const val MOTO = "es-w411dp-h914dp-420dpi"
+private const val NOCHE = "es-w411dp-h914dp-night-420dpi"
+private const val TUMBADO = "es-w914dp-h411dp-land-420dpi"
+private const val MINIMA = "es-w320dp-h533dp-240dpi"
+private const val ALTO = "es-w411dp-h2200dp-420dpi"
+private const val TELEVISOR = "es-w960dp-h540dp-land-television-xhdpi"

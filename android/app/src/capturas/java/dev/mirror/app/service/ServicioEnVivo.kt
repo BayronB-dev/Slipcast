@@ -22,11 +22,14 @@ import dev.mirror.app.MainActivity
 import dev.mirror.app.control.InputService
 import dev.mirror.app.control.RemoteIme
 import dev.mirror.app.control.UnlockActivity
+import dev.mirror.app.core.Cargo
 import dev.mirror.app.core.Codec
 import dev.mirror.app.core.CoreCommand
 import dev.mirror.app.core.CoreEvent
+import dev.mirror.app.core.DeviceKind
 import dev.mirror.app.core.DisconnectReason
 import dev.mirror.app.core.Glance
+import dev.mirror.app.core.HostState
 import dev.mirror.app.core.Link
 import dev.mirror.app.core.Mood
 import dev.mirror.app.core.PairingError
@@ -35,6 +38,9 @@ import dev.mirror.app.core.PcStatus
 import dev.mirror.app.core.PcView
 import dev.mirror.app.core.PhoneSound
 import dev.mirror.app.core.Quality
+import dev.mirror.app.core.Reachability
+import dev.mirror.app.core.SendEnd
+import dev.mirror.app.core.SendStep
 import dev.mirror.app.core.SessionWant
 import dev.mirror.app.core.StreamEndReason
 import dev.mirror.app.core.StreamKind
@@ -249,6 +255,50 @@ class ServicioEnVivo : ServiceBench() {
         assertEquals("ya no hace falta", CoreCommand.Disconnect("pc"), core.last<CoreCommand.Disconnect>())
     }
 
+    /** Lo que se comparte puede tardar más que eso, y salir por la conexión en la que el PC ve este celular. */
+    @Test
+    fun mientras_se_envia_algo_al_pc_nadie_corta_la_conexion() {
+        startService()
+        watch()
+        val id = parts.sender.send(parts.peers.value.single(), Words)
+        arrive(CoreEvent.Presence("pc", Reachability.LOCAL, HOST))
+        assertEquals(CoreCommand.SendText("pc", 1, "hola"), core.last<CoreCommand.SendText>())
+        assertTrue("con la pantalla apagada, el Wi-Fi se dormiría", held("envios"))
+        cut()
+        assertEquals("deja de verse", StreamEndReason.STOPPED_LOCALLY, core.last<CoreCommand.StreamEnded>()?.reason)
+        repeat(5) { skip(20) }
+        assertNull("pero sigue enviándose", core.last<CoreCommand.Disconnect>())
+        arrive(CoreEvent.SendEnded("pc", 1, SendEnd.SENT))
+        assertEquals(SendStep.Done, parts.sender.state.value.getValue(id).step)
+        assertFalse(held("envios"))
+        skip(61)
+        assertEquals("ya no hace falta", CoreCommand.Disconnect("pc"), core.last<CoreCommand.Disconnect>())
+    }
+
+    private object Words : Cargo {
+        override val files = emptyList<String>()
+        override val text = "hola"
+        override suspend fun load(index: Int) = error("no hay nada que abrir")
+    }
+
+    private fun held(reason: String): Boolean {
+        val locks = MirrorService::class.java.getDeclaredField("locks").apply { isAccessible = true }.get(service.get())
+        return reason in locks.javaClass.getDeclaredField("reasons").apply { isAccessible = true }.get(locks) as Set<*>
+    }
+
+    /** Salir de una sesión no debe dejarlo a medias. */
+    @Test
+    fun se_sabe_de_que_pc_esta_llegando_un_archivo() {
+        FakeMedia.reset()
+        ShadowStatFs.registerStats(Environment.getExternalStorageDirectory(), 10_000_000, 5_000_000, 5_000_000)
+        Robolectric.buildContentProvider(FakeMedia::class.java).create("media")
+        startService()
+        arrive(CoreEvent.Connected("pc", home), CoreEvent.FileOffer("pc", 7, "a.bin", 10))
+        until("que esté llegando") { MirrorService.receiving.value == setOf("pc") }
+        arrive(CoreEvent.FileEnded("pc", 7, true))
+        until("que ya no") { MirrorService.receiving.value.isEmpty() }
+    }
+
     // --- El sonido ---
 
     private val sounds get() = core.sent.toList().filterIsInstance<CoreCommand.SetPhoneSound>().map { it.state }
@@ -361,7 +411,7 @@ class ServicioEnVivo : ServiceBench() {
     fun al_girar_cambia_la_forma_de_la_imagen() {
         startService()
         watch()
-        RuntimeEnvironment.setQualifiers("w895dp-h393dp-land-440dpi")
+        RuntimeEnvironment.setQualifiers("es-w895dp-h393dp-land-440dpi")
         until("la imagen girada") { core.captures.size == 2 }
         val (width, height) = core.captures.last().substringAfter("pc ").substringBefore('@').split('x').map { it.toInt() }
         assertTrue(width > height)
@@ -548,5 +598,9 @@ class ServicioEnVivo : ServiceBench() {
         arrive(CoreEvent.FileOffer("pc", 10, "c.bin", 10))
         until("rechazarlo") { core.last<CoreCommand.RefuseFile>() == CoreCommand.RefuseFile("pc", 10) }
         assertEquals(setOf(1L, 3L), FakeMedia.rows.keys)
+    }
+
+    private companion object {
+        val HOST = HostState(DeviceKind.PC, "PC de la sala", "0.5.0", true, false, false, emptyList(), true, true, listOf(Codec.H264))
     }
 }

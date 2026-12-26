@@ -2,6 +2,7 @@
 
 use super::Plain;
 use crate::names::{is_inside, APP_EXE};
+use mirror_proto::language::both;
 use std::io;
 use std::path::{Path, PathBuf};
 use windows::core::{Owned, PWSTR};
@@ -37,7 +38,7 @@ pub fn close(dir: &Path, spared: &[u32]) -> io::Result<Vec<u32>> {
             return Ok(sessions);
         }
     }
-    Err(io::Error::other("se vuelve a abrir solo"))
+    Err(io::Error::other(both("se vuelve a abrir solo", "it keeps opening again")))
 }
 
 fn end(pid: u32) -> io::Result<()> {

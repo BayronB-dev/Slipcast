@@ -83,8 +83,9 @@ class HomeActions(
     val disconnect: () -> Unit = {},
     val settings: () -> Unit = {},
     val permissions: () -> Unit = {},
-    /** Lo que se contesta al ofrecer «Entrar al abrir». */
+    /** Lo que se contesta al ofrecer «Entrar al abrir», y manejar también este celular desde el PC. */
     val answerOffer: (Boolean) -> Unit = {},
+    val answerControl: (Boolean) -> Unit = {},
     /** Volver a unirlos: el PC olvidó a este celular. */
     val join: () -> Unit = {},
 )
@@ -105,14 +106,15 @@ private fun HomeActions.shownIn(scene: EscenaEstado) = HomeActions(
         cancelPower()
         scene.orden()
     },
-    disconnect, settings, permissions, answerOffer, join,
+    disconnect, settings, permissions, answerOffer, answerControl, join,
 )
 
 /**
  * Cómo está el PC y la acción que toca. [unsaved]: lo emparejado no se pudo guardar.
  * [cannotControl]: algún PC puede manejar este celular, pero falta la accesibilidad. [cannotShow]: puede verlo, pero la
  * marca no deja abrir la ventana que hace falta. [closed]: el celular cerró Slipcast por su cuenta. [newVersion]: lo que
- * se cuenta de la versión nueva; null si nada. [offerEnter]: ofrecer «Entrar al abrir». [helpers]: ver [Features.HELPERS].
+ * se cuenta de la versión nueva; null si nada. [offerControl]: recién unidos sin cable, ofrecer que el PC maneje también este
+ * celular. [offerEnter]: ofrecer «Entrar al abrir». [helpers]: ver [Features.HELPERS].
  */
 @Composable
 fun HomeScreen(
@@ -125,6 +127,7 @@ fun HomeScreen(
     cannotShow: Boolean = false,
     closed: Boolean = false,
     newVersion: (@Composable (Modifier) -> Unit)? = null,
+    offerControl: Boolean = false,
     offerEnter: Boolean = false,
     helpers: Boolean = Features.HELPERS,
     now: () -> Now,
@@ -182,6 +185,11 @@ fun HomeScreen(
                 offerEnter -> Aviso(R.drawable.pareja, stringResource(R.string.ofrecer_entrar), below) {
                     Accion(stringResource(R.string.ofrecer_entrar_si), { actions.answerOffer(true) })
                     Accion(stringResource(R.string.ofrecer_entrar_no), { actions.answerOffer(false) })
+                }
+                // La de arriba solo sale una vez aunque no se conteste. Esta espera.
+                offerControl -> Aviso(R.drawable.celular_despierto, stringResource(R.string.ofrecer_manejar, view.peer.name), below) {
+                    Accion(stringResource(R.string.ofrecer_manejar_si), { actions.answerControl(true) })
+                    Accion(stringResource(R.string.nueva_ahora_no), { actions.answerControl(false) })
                 }
             }
         }

@@ -6,36 +6,46 @@
 //! - [`link`] y [`pipe`]: conversación con el servicio.
 //! - [`app`]: decide qué hacer con lo que llega de todas partes; [`state`], lo que se deduce.
 //! - [`screen`] y [`tray`]: bandeja y ventana; [`window`], su forma y su sitio; [`geometry`], sus medidas.
+//! - [`toast`]: los avisos de Windows, y los clics en ellos.
 //! - [`channel`] y [`flow`]: camino del video y de la entrada del celular; [`speaker`], el del sonido.
+//! - [`recorder`]: graba ese celular en video; [`h264`] entiende su imagen, [`aac`] comprime su sonido y [`mp4`] los
+//!   junta en un archivo.
 //! - [`contract`]: mensajes con la página.
 //! - [`cable`]: prepara el celular por USB.
 //! - [`report`]: el informe para contar un problema; [`picture`], las capturas; [`shell`], lo que se le pide a Windows.
+//! - [`language`]: en qué idioma se dice todo.
 #![cfg(windows)]
 
+mod aac;
 pub mod app;
 pub mod cable;
 pub mod channel;
 pub mod contract;
 pub mod flow;
 pub mod geometry;
+mod h264;
 mod journal;
+pub mod language;
 pub mod link;
+mod mp4;
 mod picture;
 pub mod pipe;
+mod recorder;
 mod report;
 pub mod screen;
 mod shell;
 mod speaker;
 pub mod state;
+pub mod toast;
 pub mod tray;
 mod window;
 
 use app::{App, Job};
 use mirror_proto::ipc::UI_PIPE;
 use tauri::{Manager, RunEvent};
-use tauri_plugin_notification::NotificationExt;
 
-/// Arranca solo con la bandeja; así se inicia con Windows.
+/// Arranca solo con la bandeja; así se inicia con Windows, y también cuando se pulsa un aviso con la app cerrada: qué abrir
+/// lo dice después el clic.
 pub const ONLY_TRAY: &str = "--bandeja";
 /// Abre la ventana donde se une el primer celular; así la abre el instalador la primera vez.
 pub const PAIR: &str = "--unir";
@@ -86,11 +96,10 @@ pub fn run() -> tauri::Result<()> {
                 app.push(job);
             }
         }))
-        .plugin(tauri_plugin_notification::init())
         .setup(move |setup| {
             let app = app::start(setup.handle(), &pipe_name)?;
             let clicked = app.clone();
-            setup.notification().on_action(move |_| clicked.push(Job::OpenMain))?;
+            toast::answer_clicks(move |action| clicked.push(Job::Clicked(action)));
             first.into_iter().for_each(|job| app.push(job));
             setup.manage(app);
             Ok(())
@@ -147,6 +156,8 @@ mod tests {
         assert!(matches!(wanted(&[]), Some(Job::OpenMain)));
         assert!(matches!(wanted(&["--otra-cosa"]), Some(Job::OpenMain)));
         assert!(wanted(&[ONLY_TRAY]).is_none());
+        // Lo que añade Windows cuando la abre por un aviso.
+        assert!(wanted(&[ONLY_TRAY, "-Embedding"]).is_none());
         assert!(matches!(wanted(&[PAIR]), Some(Job::OpenPairing)));
         // Quien pide ver algo, lo ve.
         assert!(matches!(wanted(&[ONLY_TRAY, PAIR]), Some(Job::OpenPairing)));

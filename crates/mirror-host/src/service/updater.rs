@@ -10,6 +10,7 @@ use super::updates::{Job, News, Terms, Updates};
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use mirror_core::clock::unix_ms;
 use mirror_proto::ipc::UpdateProblem;
+use mirror_proto::language::both;
 use mirror_setup::fetch::{self, Trouble};
 use mirror_setup::keys::KEYS;
 use mirror_setup::names::{Paths, GO_BACK_ARG, TRAY_ARG};
@@ -245,7 +246,10 @@ impl Worker {
 
     fn finish(&self, proven: bool) -> Result<State, Failure> {
         let system = self.machine.system().map_err(|source| Failure {
-            error: SetupError::Windows { what: "No se pudo consultar Windows", source },
+            error: SetupError::Windows {
+                what: both("No se pudo consultar Windows", "Windows couldn't be checked"),
+                source,
+            },
             aftermath: Aftermath::Kept,
         })?;
         if proven {

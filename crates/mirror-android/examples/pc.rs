@@ -126,6 +126,10 @@ impl Pc {
                 }
                 self.endpoint.send(Command::Bulk { peer, msg: BulkMsg::Done { id } });
             }
+            // Lo que comparte la persona. Los que no lo entienden callan, y el celular lo sabe por su versión.
+            Event::Bulk { peer, msg: BulkMsg::Text { id, .. } } => {
+                self.endpoint.send(Command::Bulk { peer, msg: BulkMsg::Accept { id } });
+            }
             _ => {}
         }
     }

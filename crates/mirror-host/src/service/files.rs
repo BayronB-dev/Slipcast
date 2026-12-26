@@ -6,17 +6,23 @@
 
 use super::orders::{Input, Orders, Output, UiId};
 use crate::ipc::Pipe;
+use crate::win::reason;
 use crossbeam_channel::{unbounded, Sender};
 use mirror_core::Command;
 use mirror_proto::ipc::UiEvent;
+use mirror_proto::language::{both, Both};
 use mirror_proto::session::BulkMsg;
-use mirror_proto::DeviceId;
+use mirror_proto::{say, DeviceId, Language};
 use std::fs::File;
 use std::io;
 use std::os::windows::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{
+    ERROR_BAD_NETPATH, ERROR_BAD_NET_NAME, ERROR_LOCK_VIOLATION, ERROR_NETNAME_DELETED,
+    ERROR_NETWORK_UNREACHABLE, ERROR_NOT_READY, ERROR_SHARING_VIOLATION, WIN32_ERROR,
+};
 
 const CHUNK: u32 = 64 * 1024;
 /// Lo que puede haber en camino sin que el celular lo confirme.
@@ -32,9 +38,21 @@ const STALL_PATIENCE: Duration = Duration::from_secs(45);
 /// Lo que cuenta el hilo que lee el archivo.
 #[derive(Debug, PartialEq, Eq)]
 pub enum News {
-    Opened { size: u64 },
-    Data { piece: Piece, data: Vec<u8> },
-    Failed(String),
+    Opened {
+        size: u64,
+    },
+    Data {
+        piece: Piece,
+        data: Vec<u8>,
+    },
+    /// Por qué no se pudo leer.
+    Failed(Both),
+}
+
+impl News {
+    pub fn failed(error: &io::Error) -> Self {
+        Self::Failed(explain(error))
+    }
 }
 
 /// Trozo que hay que leer, y para qué oferta: si se vuelve a empezar, los que se
@@ -59,8 +77,8 @@ enum Stage {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum What {
-    /// Lo pidió esa ventana, que lo ve avanzar.
-    File { ui: UiId, name: String },
+    /// Lo pidió esa ventana, que lo ve avanzar y lo lee en ese idioma.
+    File { ui: UiId, language: Language, name: String },
     /// La app de esta versión. Quien la pidió, y quien lo cuenta, es el celular.
     App { version: String },
 }
@@ -91,8 +109,24 @@ pub struct Transfers {
 }
 
 impl Transfers {
-    pub fn request(&mut self, ui: UiId, peer: DeviceId, path: String, now: Instant, out: &mut Orders) {
-        let transfer = self.add(What::File { ui, name: name_of(Path::new(&path)) }, peer, now);
+    /// El de algo nuevo que se cuenta a las ventanas. Lo que llega de los celulares lleva la misma cuenta: las ventanas
+    /// solo los distinguen por él, y cancelan los dos igual.
+    pub fn number(&mut self) -> u32 {
+        self.last_id += 1;
+        self.last_id
+    }
+
+    /// `asker`: la ventana que lo pide, y su idioma.
+    pub fn request(
+        &mut self,
+        asker: (UiId, Language),
+        peer: DeviceId,
+        path: String,
+        now: Instant,
+        out: &mut Orders,
+    ) {
+        let (ui, language) = asker;
+        let transfer = self.add(What::File { ui, language, name: name_of(Path::new(&path)) }, peer, now);
         out.push(Output::OpenFile { transfer, ui, path });
     }
 
@@ -107,9 +141,9 @@ impl Transfers {
     }
 
     fn add(&mut self, what: What, peer: DeviceId, now: Instant) -> u32 {
-        self.last_id += 1;
+        let id = self.number();
         self.list.push(Transfer {
-            id: self.last_id,
+            id,
             offer: 0,
             what,
             peer,
@@ -122,7 +156,7 @@ impl Transfers {
             moved_at: now,
             told_at: None,
         });
-        self.last_id
+        id
     }
 
     /// Para qué celular es un envío.
@@ -173,8 +207,14 @@ impl Transfers {
             }
             News::Failed(reason) => {
                 match &transfer.what {
-                    What::File { ui, name } => {
-                        out.ui(*ui, UiEvent::Error { text: format!("No se pudo enviar «{name}»: {reason}") });
+                    What::File { ui, language, name } => {
+                        let reason = reason.text(*language);
+                        let text = say!(
+                            language,
+                            "No se pudo enviar «{name}»: {reason}.",
+                            "Couldn't send “{name}”: {reason}."
+                        );
+                        out.ui(*ui, UiEvent::Error { text });
                     }
                     // Quien la espera se cansa solo: no hay forma de decirle que no.
                     What::App { .. } => log::warn!("no se le pudo dar la app a un celular: {reason}"),
@@ -184,15 +224,17 @@ impl Transfers {
         }
     }
 
-    /// Lo que dice el celular sobre los archivos.
+    /// Lo que dice el celular de los archivos que le envía este PC. De los suyos se ocupa [`super::arrivals`].
     pub fn message(&mut self, peer: DeviceId, msg: BulkMsg, now: Instant, out: &mut Orders) {
         let id = match msg {
-            // El PC todavía no sabe recibir archivos.
-            BulkMsg::Offer { id, .. } | BulkMsg::OfferApp { id, .. } => {
+            // Un celular numera lo suyo de otra manera. Con un número de este lado no se sabría de cuál se habla.
+            BulkMsg::Offer { id, .. } | BulkMsg::OfferApp { id, .. } | BulkMsg::Text { id, .. } => {
                 return out.core(Command::Bulk { peer, msg: BulkMsg::Refuse { id } });
             }
             // Quien sabe qué versión hay que darle es el estado central: ver `want_app`.
             BulkMsg::WantApp => return,
+            // Solo lo dice un PC.
+            BulkMsg::Declined { .. } => return,
             BulkMsg::Accept { id }
             | BulkMsg::Refuse { id }
             | BulkMsg::Chunk { id, .. }
@@ -349,7 +391,7 @@ impl Transfer {
 
     fn tell(&mut self, failed: bool, now: Instant, out: &mut Orders) {
         self.told_at = Some(now);
-        let What::File { ui, name } = &self.what else { return };
+        let What::File { ui, name, .. } = &self.what else { return };
         let event = UiEvent::FileProgress {
             transfer: self.id,
             id: self.peer,
@@ -357,6 +399,7 @@ impl Transfer {
             sent: self.confirmed,
             size: self.size,
             failed,
+            incoming: false,
         };
         out.ui(*ui, event);
     }
@@ -394,13 +437,13 @@ fn serve(
                 tell(News::Opened { size });
                 file
             }
-            Err(error) => return tell(News::Failed(explain(&error))),
+            Err(error) => return tell(News::failed(&error)),
         };
         for piece in orders {
             let mut data = vec![0; piece.len as usize];
             match read_exact_at(&file, &mut data, piece.offset) {
                 Ok(()) => tell(News::Data { piece, data }),
-                Err(error) => return tell(News::Failed(explain(&error))),
+                Err(error) => return tell(News::failed(&error)),
             }
         }
     })?;
@@ -415,7 +458,7 @@ fn open_regular(path: &Path) -> io::Result<(File, u64)> {
     let file = File::open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "no es un archivo"));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, both("no es un archivo", "it isn't a file")));
     }
     Ok((file, metadata.len()))
 }
@@ -426,7 +469,7 @@ fn read_exact_at(file: &File, mut data: &mut [u8], mut offset: u64) -> io::Resul
         if read == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
-                "el archivo cambió mientras se enviaba",
+                both("el archivo cambió mientras se enviaba", "the file changed while it was being sent"),
             ));
         }
         offset += read as u64;
@@ -435,16 +478,45 @@ fn read_exact_at(file: &File, mut data: &mut [u8], mut offset: u64) -> io::Resul
     Ok(())
 }
 
-fn explain(error: &io::Error) -> String {
+/// Lo que sigue a «No se pudo enviar «playa.jpg»:». Lo que la persona puede arreglar se dice con palabras.
+fn explain(error: &io::Error) -> Both {
+    match error.raw_os_error().map(|code| WIN32_ERROR(code as u32)) {
+        Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION) => {
+            return both("lo está usando otro programa", "another program is using it");
+        }
+        // Sacaron la memoria USB, o el equipo que comparte la carpeta está apagado.
+        Some(
+            ERROR_NOT_READY
+            | ERROR_BAD_NETPATH
+            | ERROR_BAD_NET_NAME
+            | ERROR_NETNAME_DELETED
+            | ERROR_NETWORK_UNREACHABLE,
+        ) => {
+            return both(
+                "no se puede llegar a la unidad o a la carpeta de red donde está",
+                "the drive or network folder it's in can't be reached",
+            );
+        }
+        _ => {}
+    }
     match error.kind() {
-        io::ErrorKind::NotFound => "no existe".into(),
-        io::ErrorKind::PermissionDenied => "no tienes permiso para leerlo".into(),
-        _ => error.to_string(),
+        io::ErrorKind::NotFound => both("no existe", "it doesn't exist"),
+        io::ErrorKind::PermissionDenied => {
+            both("no tienes permiso para leerlo", "you don't have permission to read it")
+        }
+        _ if error.raw_os_error().is_some() => {
+            let number = reason(error);
+            both(
+                format!("Windows no pudo leerlo ({number})"),
+                format!("Windows couldn't read it ({number:+})"),
+            )
+        }
+        _ => reason(error),
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::super::store::tests::Folder;
     use super::*;
     use crate::ipc::{random_name, Access, Listener};
@@ -534,7 +606,9 @@ mod tests {
         }
 
         fn send(&mut self) {
-            self.act(|t, now, out| t.request(UI, PHONE, r"C:\fotos\playa ñ.jpg".into(), now, out));
+            self.act(|t, now, out| {
+                t.request((UI, Language::Es), PHONE, r"C:\fotos\playa ñ.jpg".into(), now, out)
+            });
         }
 
         fn opened(&mut self, id: u32, connected: bool) {
@@ -725,7 +799,7 @@ mod tests {
 
         // Si no se puede leer tampoco se le cuenta a ninguna ventana, y se puede volver a pedir.
         bench.act(want);
-        bench.act(|t, now, out| t.news(2, News::Failed("no existe".into()), true, now, out));
+        bench.act(|t, now, out| t.news(2, News::failed(&io::ErrorKind::NotFound.into()), true, now, out));
         assert!(!bench.transfers.busy(PHONE) && bench.errors.is_empty() && bench.told.is_empty());
         bench.act(want);
         bench.opened(3, true);
@@ -816,7 +890,39 @@ mod tests {
 
         assert!(matches!(opened_by(Identity::Own, &folder.0).0, News::Failed(_)), "una carpeta no se envía");
         let missing = opened_by(Identity::Own, &folder.0.join("nada")).0;
-        assert_eq!(missing, News::Failed("no existe".into()));
+        assert_eq!(missing, News::failed(&io::ErrorKind::NotFound.into()));
+    }
+
+    /// La frase termina en el motivo, así que tiene que leerse seguida en los dos idiomas.
+    #[test]
+    fn lo_que_no_se_pudo_enviar_se_cuenta_en_el_idioma_de_quien_lo_pidio() {
+        let told = |language, error: io::Error| {
+            let mut bench = Bench::new(1, 1);
+            bench.act(|t, now, out| {
+                t.request((UI, language), PHONE, r"C:\fotos\playa ñ.jpg".into(), now, out);
+                t.news(1, News::failed(&error), true, now, out);
+            });
+            bench.errors.pop().unwrap()
+        };
+        let windows = io::Error::from_raw_os_error;
+        for (code, spanish, english) in [
+            (2, "no existe", "it doesn't exist"),
+            (5, "no tienes permiso para leerlo", "you don't have permission to read it"),
+            (32, "lo está usando otro programa", "another program is using it"),
+            (
+                53,
+                "no se puede llegar a la unidad o a la carpeta de red donde está",
+                "the drive or network folder it's in can't be reached",
+            ),
+            // Uno raro: Windows lo explicaría en su idioma, y como frase aparte.
+            (1117, "Windows no pudo leerlo (error 1117)", "Windows couldn't read it (error 1117)"),
+        ] {
+            assert_eq!(
+                told(Language::Es, windows(code)),
+                format!("No se pudo enviar «playa ñ.jpg»: {spanish}.")
+            );
+            assert_eq!(told(Language::En, windows(code)), format!("Couldn't send “playa ñ.jpg”: {english}."));
+        }
     }
 
     #[test]
@@ -829,7 +935,7 @@ mod tests {
             let wanted = open_own(1, app.into(), news).unwrap();
             (next(&inbox), wanted, inbox)
         };
-        assert_eq!(read(&app).0, News::Failed("no existe".into()));
+        assert_eq!(read(&app).0, News::failed(&io::ErrorKind::NotFound.into()));
         std::fs::write(&app, b"apk de la 0.5.0").unwrap();
         let (opened, wanted, inbox) = read(&app);
         assert_eq!(opened, News::Opened { size: 15 });
@@ -850,12 +956,12 @@ mod tests {
         assert!(matches!(opened_by(Identity::Own, &path).0, News::Opened { .. }));
 
         let (news, ..) = opened_by(Identity::Restricted, &path);
-        assert_eq!(news, News::Failed("no tienes permiso para leerlo".into()));
+        assert_eq!(news, News::failed(&io::ErrorKind::PermissionDenied.into()));
         assert_eq!(std::fs::read(&path).unwrap(), b"secreto", "el servicio recupera su identidad");
     }
 
     /// Un usuario con menos permisos, sin tener que crear otra cuenta.
-    mod identity {
+    pub mod identity {
         use crate::win::{current_user_sid, os_error, own, raw, SecurityDescriptor};
         use std::io::Write;
         use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -885,10 +991,18 @@ mod tests {
         impl Identity {
             pub fn assume(self) -> Assumed {
                 let Self::Restricted = self else { return Assumed(None) };
+                let restricted = self.token();
+                unsafe { ImpersonateLoggedOnUser(raw(&restricted)) }.unwrap();
+                Assumed(Some(restricted))
+            }
+
+            pub fn token(&self) -> OwnedHandle {
                 unsafe {
                     let mut token = HANDLE::default();
-                    OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &mut token).unwrap();
+                    let access = TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_IMPERSONATE;
+                    OpenProcessToken(GetCurrentProcess(), access, &mut token).unwrap();
                     let token = own(token);
+                    let Self::Restricted = self else { return token };
                     let mut sid = PSID::default();
                     ConvertStringSidToSidW(&HSTRING::from(current_user_sid().unwrap()), &mut sid).unwrap();
                     let disabled = [SID_AND_ATTRIBUTES { Sid: sid, Attributes: 0 }];
@@ -896,16 +1010,23 @@ mod tests {
                     let flags = DISABLE_MAX_PRIVILEGE;
                     CreateRestrictedToken(raw(&token), flags, Some(&disabled), None, None, &mut restricted)
                         .unwrap();
-                    let restricted = own(restricted);
-                    ImpersonateLoggedOnUser(raw(&restricted)).unwrap();
-                    Assumed(Some(restricted))
+                    own(restricted)
                 }
             }
         }
 
-        pub fn write_only_for_me(path: &Path, content: &[u8]) {
+        fn only_for_me(inherited: &str) -> SecurityDescriptor {
             let me = current_user_sid().unwrap();
-            let security = SecurityDescriptor::from_sddl(&format!("D:P(A;;FA;;;{me})")).unwrap();
+            SecurityDescriptor::from_sddl(&format!("D:P(A;{inherited};FA;;;{me})")).unwrap()
+        }
+
+        pub fn folder_only_for_me(path: &Path) {
+            let security = only_for_me("OICI");
+            unsafe { CreateDirectoryW(&HSTRING::from(path), Some(&security.attributes())) }.unwrap();
+        }
+
+        pub fn write_only_for_me(path: &Path, content: &[u8]) {
+            let security = only_for_me("");
             let handle = unsafe {
                 CreateFileW(
                     &HSTRING::from(path),

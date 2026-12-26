@@ -84,7 +84,7 @@ fun Fila(
                 ConControl(control, Modifier.weight(1f)) {
                     Column {
                         Text(titulo, Modifier.sinPartir(titulo, Mirror.accion), Mirror.colores.tinta, style = Mirror.accion)
-                        if (detalle != null) Text(detalle, color = Mirror.colores.tintaSuave, style = Mirror.nota)
+                        if (detalle != null) Text(detalle, Modifier.sinPartir(detalle, Mirror.nota), Mirror.colores.tintaSuave, style = Mirror.nota)
                     }
                 }
             }

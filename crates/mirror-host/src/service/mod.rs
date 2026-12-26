@@ -3,6 +3,7 @@
 //! Todo lo que pasa llega a un solo hilo, que se lo cuenta al estado central ([`hub`]) y
 //! hace lo que este decida. Los demás hilos solo mueven datos: ninguno decide nada.
 
+pub mod arrivals;
 pub mod availability;
 pub mod cloud;
 pub mod consent;
@@ -10,9 +11,11 @@ pub mod development;
 pub mod erase;
 pub mod files;
 pub mod hub;
+pub mod landing;
 pub mod launch;
 pub mod machine;
 pub mod network;
+pub mod notices;
 pub mod orders;
 pub mod power;
 pub mod quality;
@@ -22,6 +25,7 @@ pub mod store;
 pub mod supervisor;
 pub mod trial;
 pub mod ui;
+pub mod untold;
 pub mod updater;
 pub mod updates;
 
@@ -35,11 +39,14 @@ use crossbeam_channel::{after, never, select, unbounded, Receiver, Sender};
 use development::Development;
 use files::{News, Piece};
 use hub::{Hub, Setup};
+use landing::Landing;
+use mirror_core::files::Files;
 use mirror_core::identity::Identity;
 use mirror_core::{Command, Endpoint, EndpointConfig, Event};
 use mirror_proto::ipc::UI_PIPE;
+use mirror_proto::session::Declined;
 use mirror_proto::signal::FarewellReason;
-use mirror_proto::{DeviceKind, PC_PORT};
+use mirror_proto::{DeviceId, DeviceKind, PC_PORT};
 use network::NetworkWatch;
 use orders::{Input, Output};
 use power::{NotedPower, PowerControl, WindowsPower};
@@ -58,6 +65,8 @@ use windows::Win32::System::Threading::THREAD_PRIORITY_HIGHEST;
 pub const LOGS: &str = "registro";
 /// La app para el celular, que se instala junto al servicio.
 const APK: &str = "Slipcast.apk";
+/// En la consola, dentro de la carpeta de datos, donde quedan los archivos que llegan.
+pub const RECEIVED: &str = "recibidos";
 /// La de este programa, que es la de todo el proyecto.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -95,6 +104,8 @@ pub struct Options {
     pub version: String,
     /// La app que se le da al celular que la pide. Es de esta misma versión.
     pub app: PathBuf,
+    /// Dónde quedan los archivos que envían los celulares.
+    pub landing: Landing,
     /// Con qué cambia de versión. Sin eso no pregunta por ninguna.
     pub updates: Option<Kit>,
 }
@@ -104,6 +115,7 @@ impl Options {
     /// consola.
     pub fn console(data: PathBuf, agent: Launch) -> Self {
         let app = agent.exe.with_file_name(APK);
+        let landing = Landing::In(data.join(RECEIVED));
         Self {
             data,
             closed_data: false,
@@ -117,6 +129,8 @@ impl Options {
             development: Development::default(),
             version: VERSION.into(),
             app,
+            // Nunca en las Descargas de quien la ejecuta: las pruebas las llenarían de basura.
+            landing,
             // Cambiaría el Slipcast instalado en este PC.
             updates: None,
         }
@@ -179,6 +193,8 @@ pub fn run(
     } else {
         Box::new(NotedPower)
     };
+    let arriving = inbox.clone();
+    let incoming = Files::spawn(DeviceKind::Pc, move |effect| _ = arriving.send(Input::Arriving(effect)))?;
     let updates = options.updates.map(|kit| kit.start(&setup.version, inbox.clone())).transpose()?;
     let (updates, updater) = updates.unzip();
     let mut host = Host {
@@ -190,6 +206,8 @@ pub fn run(
             .ok(),
         saver: Saver::start(store)?,
         files: HashMap::new(),
+        incoming,
+        landing: options.landing,
         core,
         power,
         consent: options.consent,
@@ -218,6 +236,9 @@ struct Host {
     ui: UiServer,
     _network: Option<NetworkWatch>,
     files: HashMap<u32, Sender<Piece>>,
+    /// Quien escribe lo que envían los celulares, y dónde.
+    incoming: Files,
+    landing: Landing,
     power: Box<dyn PowerControl>,
     consent: Consent,
     /// Cómo se lanza el agente, para la prueba de video.
@@ -288,6 +309,7 @@ impl Host {
                     self.hub.handle(Input::PhoneVideoDropped(ui), Instant::now());
                 }
             }
+            Output::InSession { session, uis, event } => self.ui.send_in_session(session, &uis, &event),
             Output::Save(saved) => self.saver.save(*saved),
             Output::OpenFile { transfer, ui, path } => {
                 let client = self.ui.pipe(ui).ok_or(io::ErrorKind::BrokenPipe.into());
@@ -305,6 +327,10 @@ impl Host {
                 }
             }
             Output::CloseFile { transfer } => _ = self.files.remove(&transfer),
+            Output::Receive(peer, msg) => self.incoming.receive(peer, msg),
+            Output::SaveFile { peer, id, name, size } => self.save(peer, id, name, size),
+            Output::DropFile { peer, id } => self.incoming.cancel(peer, id),
+            Output::DropFiles(peer) => self.incoming.gone(peer),
             Output::StayAwake(yes) => self.power.stay_awake(yes),
             Output::TestVideo => {
                 let (launch, data, inbox) = (self.launch.clone(), self.data.clone(), self.inbox.clone());
@@ -313,14 +339,15 @@ impl Host {
                     self.hub.handle(Input::VideoTested(Vec::new()), Instant::now());
                 }
             }
-            Output::Report { ui, lines, mut names, window } => {
+            Output::Report { ui, language, lines, mut names, window } => {
                 let (logs, inbox) = (self.data.join(LOGS), self.inbox.clone());
                 let session = launch::active_session().unwrap_or_default();
-                names.extend(launch::user_name(session).map(|name| (name, "Cuenta".into())));
+                let account = language.pick("Cuenta", "Account");
+                names.extend(launch::user_name(session).map(|name| (name, account.into())));
                 self.aside("informe", move || {
                     // Lo último que pasó suele ser lo que hay que contar.
                     journal::finish();
-                    let text = report::write(&lines, &names, &window, &logs);
+                    let text = report::write(&lines, &names, &window, &logs, language);
                     let _ = inbox.send(Input::Reported { ui, text });
                 });
             }
@@ -329,6 +356,8 @@ impl Host {
                     updater.perform(job);
                 }
             }
+            Output::Attended { uis, events } => self.ui.send_attended(uis, events),
+            Output::Arrived { uis, arrived } => self.ui.send_arrived(uis, arrived),
             Output::SecureAttention => self.power.secure_attention(),
             Output::Power { action, force } => self.power.run(action, force),
             Output::OpenFirmware => self.power.open_firmware(),
@@ -342,11 +371,33 @@ impl Host {
         }
     }
 
+    /// En su propio hilo: Descargas puede estar en una unidad de red apagada, y ahí se tiene la identidad de la persona.
+    fn save(&mut self, peer: DeviceId, id: u32, name: String, size: u64) {
+        let (landing, incoming, inbox) = (self.landing.clone(), self.incoming.clone(), self.inbox.clone());
+        let open = move || {
+            let opened = landing.open(&name, size);
+            let place = match &opened {
+                Ok((place, _)) => Ok(place.clone()),
+                Err((session, _)) => Err(*session),
+            };
+            // Antes de que pueda llegar nada: el estado central lo cuenta desde que tiene sitio.
+            let _ = inbox.send(Input::Landed { peer, id, place });
+            match opened {
+                Ok((_, target)) => incoming.accept(peer, id, target),
+                Err((_, why)) => incoming.decline(peer, id, why),
+            }
+        };
+        if !self.aside("destino", open) {
+            self.hub.handle(Input::Landed { peer, id, place: Err(None) }, Instant::now());
+            self.incoming.decline(peer, id, Declined::CannotWrite);
+        }
+    }
+
     fn keep_open(&mut self, transfer: u32, reader: io::Result<Sender<Piece>>) {
         match reader {
             Ok(reader) => _ = self.files.insert(transfer, reader),
             Err(error) => {
-                let news = News::Failed(error.to_string());
+                let news = News::failed(&error);
                 self.hub.handle(Input::File { transfer, news }, Instant::now());
             }
         }

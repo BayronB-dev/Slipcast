@@ -1,8 +1,9 @@
 //! Prepara lo que se publica para que los PC se actualicen. No sube nada y no ve nunca la clave secreta: la
 //! firma la hace OpenSSL. `scripts/publicar.sh` da los pasos en orden.
 //!
-//! `publicar preparar <paquete> <carpeta> <por firmar> [--novedad <frase>]... [--requiere <condición>]...`
-//!     Parte el paquete en `<carpeta>/partes` y escribe aparte lo que hay que firmar. Conserva la versión
+//! `publicar preparar <paquete> <carpeta> <por firmar> [--novedad <frase>]... [--news <frase>]... [--requiere <condición>]...`
+//!     Parte el paquete en `<carpeta>/partes` y escribe aparte lo que hay que firmar. `--news` son las mismas
+//!     novedades en inglés, en el mismo orden: ninguna, o tantas como `--novedad`. Conserva la versión
 //!     anterior que hubiera en `<carpeta>/estable/aviso`, por si la nueva no sirve en algún PC. Con el paquete
 //!     que ya estaba publicado, solo renueva la fecha.
 //! `openssl pkeyutl -sign -rawin -inkey <clave.pem> -in <por firmar> -out <firma>`
@@ -46,8 +47,7 @@ fn obey() -> Outcome<()> {
     let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
     match words[..] {
         ["preparar", package, folder, unsigned, ref options @ ..] => {
-            let (news, requires) = read_options(options)?;
-            let notice = prepare(Path::new(package), Path::new(folder), news, requires, now_ms)?;
+            let notice = prepare(Path::new(package), Path::new(folder), read_options(options)?, now_ms)?;
             if Path::new(unsigned).parent().is_some_and(|parent| same_folder(parent, Path::new(folder))) {
                 return Err("lo que hay que firmar no puede quedar en la carpeta que se publica".into());
             }
@@ -78,36 +78,52 @@ fn same_folder(one: &Path, other: &Path) -> bool {
     matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one.starts_with(&other))
 }
 
-/// Las novedades y las condiciones.
-fn read_options(options: &[&str]) -> Outcome<(Vec<String>, Vec<String>)> {
-    let (mut news, mut requires) = (Vec::new(), Vec::new());
+/// Lo que se dice de una versión, además del paquete.
+#[derive(Debug, Default, PartialEq)]
+struct Options {
+    news: Vec<String>,
+    news_en: Vec<String>,
+    requires: Vec<String>,
+}
+
+fn read_options(options: &[&str]) -> Outcome<Options> {
+    let mut read = Options::default();
     for option in options.chunks(2) {
         match *option {
-            ["--novedad", text] if text.chars().count() > MAX_NEWS_LEN => {
-                return Err(format!("esa novedad pasa de {MAX_NEWS_LEN} caracteres: {text}").into());
+            ["--novedad", text] => read.news.push(sentence(text)?),
+            // Pasarlas cambiadas es fácil, y nadie lo vería hasta que alguien las leyera en su PC.
+            ["--news", text] if text.contains(['á', 'é', 'í', 'ó', 'ú', 'ñ', '¿', '¡', '«']) => {
+                return Err(format!("--news va en inglés, y esto no lo parece: {text}").into());
             }
-            ["--novedad", text] if text.trim().is_empty() || text.contains(char::is_control) => {
-                return Err("una novedad es una sola frase".into());
-            }
-            ["--novedad", text] => news.push(text.trim().to_owned()),
-            ["--requiere", what] => requires.push(what.to_owned()),
+            ["--news", text] => read.news_en.push(sentence(text)?),
+            ["--requiere", what] => read.requires.push(what.to_owned()),
             _ => return Err(format!("no se entiende {}", option.join(" ")).into()),
         }
     }
-    if news.len() > MAX_NEWS {
-        return Err(format!("caben {MAX_NEWS} novedades y hay {}", news.len()).into());
+    let (spanish, english) = (read.news.len(), read.news_en.len());
+    if spanish > MAX_NEWS {
+        return Err(format!("caben {MAX_NEWS} novedades y hay {spanish}").into());
     }
-    Ok((news, requires))
+    if english != 0 && english != spanish {
+        return Err(
+            format!("hay {spanish} --novedad y {english} --news: son las mismas en los dos idiomas").into()
+        );
+    }
+    Ok(read)
+}
+
+fn sentence(text: &str) -> Outcome<String> {
+    if text.chars().count() > MAX_NEWS_LEN {
+        return Err(format!("esa novedad pasa de {MAX_NEWS_LEN} caracteres: {text}").into());
+    }
+    if text.trim().is_empty() || text.contains(char::is_control) {
+        return Err("una novedad es una sola frase".into());
+    }
+    Ok(text.trim().to_owned())
 }
 
 /// Deja las partes en la carpeta y devuelve el aviso, todavía sin firmar.
-fn prepare(
-    package: &Path,
-    folder: &Path,
-    news: Vec<String>,
-    requires: Vec<String>,
-    now_ms: u64,
-) -> Outcome<Notice> {
+fn prepare(package: &Path, folder: &Path, options: Options, now_ms: u64) -> Outcome<Notice> {
     let bytes = read(package)?;
     let version = Package::open(&bytes).map_err(|_| "el paquete está dañado")?.version().to_owned();
     let parts = folder.join("partes");
@@ -118,7 +134,8 @@ fn prepare(
         Err(_) => None,
     };
     let package = Blob::split(&bytes, |name, piece| fs::write(parts.join(name), piece))?;
-    let release = Release { version, requires, news, package };
+    let Options { news, news_en, requires } = options;
+    let release = Release { version, requires, news, news_en, package };
     // Ningún PC la elegiría, ni siquiera uno que cumpla todo lo que pide.
     let probe =
         Notice { series: 0, issued_ms: 0, expires_ms: 0, base: None, releases: vec![release.clone()] };
@@ -237,7 +254,7 @@ mod tests {
         }
 
         fn prepare(&self, version: &str, now_ms: u64) -> Notice {
-            prepare(&self.package(version), &self.public(), Vec::new(), Vec::new(), now_ms).unwrap()
+            prepare(&self.package(version), &self.public(), Options::default(), now_ms).unwrap()
         }
 
         fn parts(&self) -> usize {
@@ -357,20 +374,41 @@ mod tests {
     #[test]
     fn las_novedades_y_las_condiciones_tienen_su_medida() {
         let read = |options: &[&str]| read_options(options);
-        let (news, requires) =
-            read(&["--novedad", "Conecta más rápido.", "--requiere", "windows-22000"]).unwrap();
-        assert_eq!((news, requires), (vec!["Conecta más rápido.".into()], vec!["windows-22000".into()]));
-        let long = "á".repeat(141);
-        for wrong in
-            [&["--novedad", &long][..], &["--novedad", "a\nb"], &["--novedad"], &["--novedades", "x"]]
-        {
+        let (faster, sound) = ("Conecta más rápido.", "El sonido ya no se corta.");
+        let (faster_en, sound_en) = ("Connects faster.", "The sound no longer cuts out.");
+        let one = read(&["--novedad", faster, "--requiere", "windows-22000"]).unwrap();
+        assert_eq!((one.news, one.requires), (vec![faster.into()], vec!["windows-22000".into()]));
+        assert!(one.news_en.is_empty(), "para renovar un aviso que se publicó sin inglés");
+        // El orden es el de cada idioma, vayan como vayan.
+        let both = read(&["--news", faster_en, "--novedad", faster, "--novedad", sound, "--news", sound_en]);
+        let both = both.unwrap();
+        assert_eq!(
+            (both.news, both.news_en),
+            (vec![faster.into(), sound.into()], vec![faster_en.into(), sound_en.into()])
+        );
+
+        let (long, long_en) = ("á".repeat(141), "a".repeat(141));
+        for wrong in [
+            &["--novedad", &long][..],
+            &["--novedad", "a\nb"],
+            &["--novedad"],
+            &["--novedades", "x"],
+            &["--novedad", "x", "--news", &long_en],
+            &["--novedad", "x", "--news", " "],
+            &["--novedad", "x", "--novedad", "y", "--news", "x"],
+            &["--news", "x"],
+            &["--novedad", faster, "--news", faster],
+        ] {
             assert!(read(wrong).is_err(), "{wrong:?}");
         }
         assert!(read(&["--novedad", "x"].repeat(4)).is_err(), "caben tres");
 
         let temp = Temp::new("condiciones");
         let package = temp.package("0.5.0");
-        let ask = |what: &str| prepare(&package, &temp.public(), Vec::new(), vec![what.into()], NOW).is_ok();
+        let ask = |what: &str| {
+            let options = Options { requires: vec![what.into()], ..Options::default() };
+            prepare(&package, &temp.public(), options, NOW).is_ok()
+        };
         assert!(ask("windows-22000") && ask("desde-0.4.0"));
         assert!(!ask("ventanas-22000") && !ask("desde-0.5.0") && !ask("desde-x"));
     }

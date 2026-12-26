@@ -53,6 +53,13 @@ class ContractTest {
         val events = MirrorJson.decodeFromJsonElement(ListSerializer(CoreEvent.serializer()), examples.getValue("events"))
         assertEquals(PairingError.entries.toSet(), events.filterIsInstance<CoreEvent.PairingFailed>().map { it.reason }.toSet())
         assertEquals(NoPictureReason.entries.toSet(), events.filterIsInstance<CoreEvent.NoPicture>().map { it.why }.toSet())
+        assertEquals(SendEnd.entries.toSet(), events.filterIsInstance<CoreEvent.SendEnded>().map { it.how }.toSet())
+    }
+
+    /** Uno más largo no cabría en un mensaje, y el PC nunca contestaría. */
+    @Test
+    fun los_dos_lados_cortan_el_texto_por_el_mismo_sitio() {
+        assertEquals(MAX_SHARED_TEXT, examples.getValue("max_shared_text").jsonPrimitive.content.toInt())
     }
 
     @Test

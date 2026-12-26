@@ -19,7 +19,7 @@ use mirror_proto::CodecError;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
-const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/muestras/0.4.0.txt");
+const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/muestras/0.5.0.txt");
 
 /// La misma función para el tipo que nombra una línea.
 macro_rules! for_type {
@@ -68,8 +68,8 @@ fn lo_de_la_version_anterior_se_lee_y_se_escribe_igual() {
     samples.iter().for_each(|[name, binary, json]| for_type!(&name[..], check(binary, json)));
     assert_eq!(
         samples.len(),
-        85,
-        "19 señales, 18 órdenes, 9 de archivos, 10 rápidos, 10 de unirse y 19 de la nube"
+        90,
+        "21 señales, 19 órdenes, 11 de archivos, 10 rápidos, 10 de unirse y 19 de la nube"
     );
 }
 

@@ -72,6 +72,10 @@ Con movimiento reducido cambian sin animación.
 - Las acciones que acompañan van en fila, con su icono de arcilla y la palabra debajo.
 - **Unir** es la misma pantalla en la bienvenida y desde Ajustes, y toda la unión pasa en ella. Mientras busca, el PC está ausente y gris; cuando aparece en la red toma color, y el botón pasa a ser «Unir con» su nombre. El número son seis fichas que salen del celular. Al faltar el sí de Windows, el enchufe espera junto al PC.
 
+- **Permisos** enseña los pasos como fichas numeradas: verde lo hecho, azul lo que toca, hueco lo que falta. Su botón se queda abajo y a la vista, también en la pantalla más pequeña y con la letra al doble.
+- **Lo que se ofrece una sola vez,** como manejar también el celular, es un aviso del inicio con dos respuestas. Nunca un diálogo que se abre solo.
+- **Compartir** es una hoja pequeña sobre la app de la que viene: a qué PC va, el bulto que recorre el cable hacia él y Cancelar. Se quita sola al terminar, y con **Ocultar** lo que falte sigue en un aviso de Android.
+
 ## Ventana del PC (880 × 580, mínimo 720 × 520)
 
 ```
@@ -129,7 +133,14 @@ Sin ningún equipo unido, el inicio ofrece primero lo que no pide nada: «Une tu
 
 `herramientas/paso.mjs` lo fotografía paso a paso.
 
-Con el celular a la vista solo hay imagen, con esquinas redondas, y una columna fina de botones (Atrás, Inicio, Recientes, Teclado, Sonido, Captura de pantalla, Enviar archivo, Volver). Sonido despliega una tira sobre la imagen con silenciar, bajar, el nivel en un surco y subir. Con el celular tumbado los botones se aplanan hasta caber todos, y las palabras van al lado de las figuras. Ningún aviso tapa la imagen mientras se usa: o se quita, o se aparta al tocarla. Solo la cuenta atrás de apagado la cubre entera, sin cortarla. Si el celular corta o no contesta se ofrece reintentar y, al lado, volver.
+Con el celular a la vista solo hay imagen, con esquinas redondas, y una columna fina de botones (Atrás, Inicio, Recientes, Teclado, Sonido, Captura de pantalla, Grabar video, Enviar archivo, Volver). Sonido despliega una tira sobre la imagen con silenciar, bajar, el nivel en un surco y subir. Grabar video queda pulsado mientras graba, en el color de los errores, con el icono de detener y el tiempo dentro de su ficha: nada tapa la imagen que se está grabando. Con el celular tumbado los botones se aplanan hasta caber todos, si hace falta de dos en dos y nunca a menos de 24 px, y las palabras van al lado de las figuras. Ningún aviso tapa la imagen mientras se usa: o se quita, o se aparta al tocarla. Cuando ya no hay imagen van arriba, y las figuras encogen para hacerles sitio: abajo taparían lo que hay que leer y pulsar. Solo la cuenta atrás de apagado la cubre entera, sin cortarla. Si el celular corta o no contesta se ofrece reintentar y, al lado, volver.
+
+## Avisos de Windows
+
+- Dicen quién y qué, en una frase cada cosa. Lo de un celular lleva debajo «WhatsApp · moto g60».
+- Al pulsar uno se llega a aquello de lo que habla: la carpeta, con el archivo elegido, si algo llegó o se grabó; si no, Slipcast. El botón dice lo mismo con palabras: **Abrir carpeta**, **Ver celular**.
+- Lo que ya se ve en la ventana no se avisa. Las notificaciones de un celular esperan a que se desbloquee Windows, y con alguien mirando este PC van sin cartel ni sonido.
+- Lo que cuenta la propia app deja de ser verdad enseguida, y se quita a los cinco minutos. Lo demás espera doce horas.
 
 ## Componentes
 
@@ -147,6 +158,8 @@ Con el celular a la vista solo hay imagen, con esquinas redondas, y una columna 
 
 Español neutro, de tú, frases cortas, sin signos de exclamación. Un celular y un PC se **unen**, no se emparejan. El nombre de otro equipo va entre comillas (“moto g(60)”) si lo está pidiendo, porque lo escribe él. Los botones dicen lo que hacen: "Entrar", "Despertar", "Ver celular". Los errores dicen qué pasó y cómo arreglarlo, sin disculparse.
 
+Todo se lee también en inglés, igual de llano: solo la primera palabra con mayúscula y las comillas “así”. Los dos textos se escriben a la vez y juntos, porque el inglés suele ser más corto y un botón tiene que caber en los dos. Cada idioma se llama como en él: Español, English.
+
 | Situación | Texto |
 |---|---|
 | Sin unir | Une tu PC con tu celular. |
@@ -162,5 +175,8 @@ Español neutro, de tú, frases cortas, sin signos de exclamación. Un celular y
 | PC sin respuesta, ayudante activo | Tu PC no responde, pero hay corriente en casa. Puede estar apagado de golpe. |
 | PC y ayudante sin respuesta | No hay señal de tu casa. Puede faltar internet o corriente. |
 | Apagar sin ayudante, fuera de casa | Si lo apagas ahora, no podrás encenderlo hasta volver a casa. |
+| Unido sin cable, una sola vez | ¿Manejar también este celular desde Despacho-PC? |
+| Llegan archivos del celular | moto g60 envió 3 archivos. Están en Descargas, carpeta Slipcast. |
+| Llega un texto del celular | moto g60 envió un texto. Ya está copiado: pégalo donde quieras. |
 | Falta accesibilidad, en el PC | Para manejar este celular desde el PC, abre Slipcast en él y entra en Ajustes > Permisos. |
 | El celular dejó de mostrarse, en el PC | La detuvieron en el celular, o Android la cortó al bloquearse. |

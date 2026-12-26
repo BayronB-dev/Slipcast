@@ -17,22 +17,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
@@ -45,6 +50,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -52,6 +58,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.mirror.app.control.InputService
+import dev.mirror.app.core.AlertsView
 import dev.mirror.app.core.AppSettings
 import dev.mirror.app.core.Closures
 import dev.mirror.app.core.DeviceKind
@@ -95,6 +102,7 @@ import dev.mirror.app.ui.pair.JoinActions
 import dev.mirror.app.ui.pair.JoinScreen
 import dev.mirror.app.ui.pair.ScanActions
 import dev.mirror.app.ui.pair.ScanContent
+import dev.mirror.app.ui.settings.AlertAppsScreen
 import dev.mirror.app.ui.settings.PermissionsPlace
 import dev.mirror.app.ui.settings.PermissionsScreen
 import dev.mirror.app.ui.settings.QuickSpot
@@ -121,7 +129,7 @@ import org.robolectric.shadows.ShadowSystemClock
 /** Lo que pasa al tocar, sin celular. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = Application::class, sdk = [31], qualifiers = "w411dp-h914dp-420dpi")
+@Config(application = Application::class, sdk = [31], qualifiers = "es-w411dp-h914dp-420dpi")
 class Interaccion {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -184,6 +192,21 @@ class Interaccion {
         tocar("Cancelar", enDialogo = true)
         tocar("Reiniciar")
         rule.onNodeWithText("Se cerrará lo que tenga abierto. Podrás entrar otra vez en un par de minutos.").assertIsDisplayed()
+    }
+
+    /** Recién unidos sin cable. No tapa nada: entrar sigue donde estaba. */
+    @Test
+    fun recien_unidos_se_ofrece_manejar_tambien_el_celular() {
+        var ofrece by mutableStateOf(true)
+        ver { HomeScreen(vista(PcStatus.On(near = true)), HomeActions(enter = { hecho += "entrar" }, answerControl = { hecho += it }), offerControl = ofrece, now = { Now(0, 0) }) }
+        rule.onNodeWithText("¿Manejar también este celular desde PC de la sala?").assertIsDisplayed()
+        tocar("Prepararlo")
+        tocar("Ahora no")
+        tocar("Entrar")
+        assertEquals(listOf<Any>(true, false, "entrar"), hecho)
+        ofrece = false
+        esperar()
+        rule.onAllNodesWithText("Prepararlo").assertCountEquals(0)
     }
 
     @Test
@@ -816,6 +839,69 @@ class Interaccion {
         rule.onNode(isHeading() and hasText("Slipcast 0.4.0")).assertExists()
     }
 
+    // --- Las notificaciones de este celular en el PC ---
+
+    @Test
+    fun las_notificaciones_dicen_lo_que_les_falta_para_llegar() {
+        var avisos by mutableStateOf(AlertsView())
+        var deja by mutableStateOf(false)
+        ver(conEscena = false) {
+            SettingsScreen(
+                AppSettings(), listOf(PC), setOf(PC.id), PC.id, emptyMap(), "moto g(60)", 0, "0.5.0",
+                SettingsActions(alerts = { hecho += it }, alertsPermission = { hecho += "permiso" }, alertApps = { hecho += "apps" }), alerts = avisos, alertsAllowed = deja,
+            )
+        }
+        fun fila() = rule.onNodeWithText("Notificaciones en el PC")
+        fila().performScrollTo().assertIsOff()
+        rule.onAllNodesWithText("Qué apps avisan").assertCountEquals(0)
+        rule.onAllNodesWithText("Falta un permiso de Android").assertCountEquals(0)
+        tocar("Notificaciones en el PC")
+        avisos = AlertsView(on = true, outdated = setOf(PC.id))
+        esperar()
+        fila().assertIsOn()
+        rule.onNodeWithText("Actualiza Slipcast en PC de la sala para verlas allí.").assertExists()
+        rule.onNodeWithText("Falta un permiso de Android").performScrollTo().performClick()
+        rule.onNodeWithText("Todas. Cuando una avise en el PC, aquí podrás quitarla.").assertExists()
+        tocar("Qué apps avisan")
+        assertEquals("aún no hay ninguna que quitar", listOf<Any>(true, "permiso"), hecho)
+        deja = true
+        avisos = AlertsView(on = true, apps = APPS, muted = setOf("com.a", "ya no está"))
+        esperar()
+        rule.onAllNodesWithText("Falta un permiso de Android").assertCountEquals(0)
+        rule.onNodeWithText("Todas menos una").assertExists()
+        rule.onNodeWithText("Qué apps avisan").performScrollTo()
+        tocar("Qué apps avisan")
+        assertEquals("apps", hecho.last())
+        avisos = avisos.copy(muted = setOf("com.a", "com.b"))
+        esperar()
+        rule.onNodeWithText("Todas menos 2").assertExists()
+    }
+
+    @Test
+    fun cada_app_se_quita_y_se_pone_sin_moverse_de_sitio() {
+        var quitadas by mutableStateOf(emptySet<String>())
+        ver(conEscena = false) { AlertAppsScreen(APPS, quitadas, { app, si -> quitadas = if (si) quitadas - app else quitadas + app }, {}) }
+        val antes = rule.onNodeWithText("WhatsApp").assertIsOn().fetchSemanticsNode().boundsInRoot
+        tocar("WhatsApp")
+        assertEquals(setOf("com.whatsapp"), quitadas)
+        assertEquals(antes, rule.onNodeWithText("WhatsApp").assertIsOff().fetchSemanticsNode().boundsInRoot)
+        tocar("WhatsApp")
+        assertEquals(emptySet<String>(), quitadas)
+        // Se llaman igual: se distinguen por su identificador.
+        rule.onNode(hasText("Mensajes") and hasText("com.a")).assertIsOn()
+        tocar("com.b")
+        assertEquals(setOf("com.b"), quitadas)
+    }
+
+    @Test
+    fun las_notificaciones_se_explican_antes_de_encenderlas() {
+        ver { ExplainAlerts { hecho += it } }
+        rule.onNodeWithText("Viajan cifradas de un equipo al otro", substring = true).assertIsDisplayed()
+        tocar("Ahora no", enDialogo = true)
+        tocar("Continuar", enDialogo = true)
+        assertEquals(listOf<Any>(false, true), hecho)
+    }
+
     // --- Permisos ---
 
     @Test
@@ -839,8 +925,11 @@ class Interaccion {
         val losDeSiempre = Permission.entries - Permission.WINDOWS - Permission.STAY
         ver { PermissionsScreen(PermissionsState(accessibility = true), losDeSiempre, { it != Permission.SECURE_SETTINGS }, { hecho += it }, {}) }
         tocar("Activar")
+        // Con el reloj a mano, desplazarse también lo es.
+        rule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        esperar()
         for (otro in listOf("Seguir disponible en reposo", "Escribir desde el PC", "Repararse solo")) {
-            rule.onNodeWithText(otro).performScrollTo().performClick()
+            rule.onNodeWithText(otro).assertIsDisplayed().performClick()
             esperar()
         }
         assertEquals("el que solo da el PC no se puede pulsar", listOf<Any>(Permission.CAPTURE, Permission.BATTERY, Permission.KEYBOARD), hecho)
@@ -990,7 +1079,8 @@ class Interaccion {
         val cierres = Closures(notas, ambito, System::currentTimeMillis)
         ver {
             val pendiente by cierres.due.collectAsState()
-            PermissionsPlace(estado().copy(stay = !pendiente), marca, cierres) {}
+            var elegido by remember { mutableStateOf<Permission?>(null) }
+            PermissionsPlace(estado().copy(stay = !pendiente), marca, cierres, {}, elegido, { elegido = it }) { hecho += "encenderlas" }
         }
         return cierres
     }
@@ -1004,44 +1094,161 @@ class Interaccion {
         esperar()
     }
 
-    /** Desde Android 13. Que esté bloqueado no se puede preguntar: se cuenta a quien lo intentó y volvió sin conseguirlo. */
+    private val pasos = listOf("Inténtalo.", "Permítelo en ⋮.", "Inténtalo otra vez.")
+
+    /** En qué paso va: los de antes están hechos, y los de después no dicen nada. */
+    private fun vaPorElPaso(cual: Int) = pasos.forEachIndexed { n, paso ->
+        val dice = if (n + 1 < cual) "Hecho" else if (n + 1 == cual) "El paso que toca" else null
+        val nodo = rule.onNodeWithText(paso).fetchSemanticsNode()
+        assertEquals(paso, dice, nodo.config.getOrNull(SemanticsProperties.StateDescription))
+    }
+
+    private fun sinPasos() = pasos.forEach { rule.onAllNodesWithText(it).assertCountEquals(0) }
+
+    /** Desde Android 13. Que esté bloqueado no se puede preguntar: los pasos están antes de intentarlo, y avanzan con la persona. */
     @Test @Config(sdk = [36])
-    fun el_interruptor_bloqueado_se_explica_al_volver_sin_conseguirlo() {
+    fun los_pasos_para_desbloquear_un_permiso_se_ven_antes_de_intentarlo() {
         var estado by mutableStateOf(PermissionsState(capture = true, battery = true, notifications = true))
-        permisosDeVerdad(Brand(restricted = "Permítelo antes.")) { estado }
-        rule.onAllNodesWithText("Permítelo antes.").assertCountEquals(0)
+        permisosDeVerdad(Brand(restricted = pasos)) { estado }
+        vaPorElPaso(1)
+        rule.onNodeWithText("Con el cable USB se hace solo: en el PC, Preparar por cable.").assertExists()
         tocar("Activar")
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, abierto())
-        rule.onAllNodesWithText("Permítelo antes.").assertCountEquals(0)
         irYVolver()
-        rule.onNodeWithText("Permítelo antes.").assertIsDisplayed()
+        vaPorElPaso(2)
         tocar("Abrir la información de Slipcast")
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, abierto())
         irYVolver()
-        // Ya permitido, vuelve a ofrecer lo de siempre.
+        vaPorElPaso(3)
         tocar("Activar")
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, abierto())
-        estado = estado.copy(accessibility = true)
         irYVolver()
+        // Tampoco esta vez: es que no llegó a permitirlo.
+        vaPorElPaso(2)
+        tocar("Abrir la información de Slipcast")
+        abierto()
+        irYVolver()
+        estado = estado.copy(accessibility = true)
+        esperar()
+        sinPasos()
         rule.onNodeWithText("No falta ningún permiso.", substring = true).assertIsDisplayed()
+    }
+
+    /** Con la pantalla mínima y la letra grande no cabe ni un paso entero: al volver se ve el que toca, no el que ya se hizo. */
+    @Test @Config(sdk = [36], qualifiers = "es-w320dp-h533dp-240dpi", fontScale = 1.5f)
+    fun el_paso_que_toca_se_trae_a_la_vista() {
+        permisosDeVerdad(SAMSUNG) { PermissionsState() }
+        val (_, segundo, tercero) = SAMSUNG.restricted
+        rule.onNodeWithText(tercero).assertIsNotDisplayed()
+        tocar("Activar")
+        irYVolver()
+        rule.onNodeWithText(segundo).assertIsDisplayed()
+        tocar("Abrir la información de Slipcast")
+        irYVolver()
+        rule.onNodeWithText(tercero).assertIsDisplayed()
+    }
+
+    /** El lector de pantalla no sabe leer los tres puntos del menú. */
+    @Test @Config(sdk = [36])
+    fun los_tres_puntos_se_dicen_con_palabras() {
+        permisosDeVerdad(Brand(restricted = pasos)) { PermissionsState() }
+        rule.onNodeWithContentDescription("Permítelo en los tres puntos.").assertExists()
     }
 
     /** Recién activada, o en un celular que tarda en ponerla en marcha, no es que Android no dejara. */
     @Test @Config(sdk = [36])
     fun si_ya_figura_como_activada_no_esta_bloqueada() {
-        permisosDeVerdad(Brand(restricted = "Permítelo antes.")) { PermissionsState(capture = true, battery = true, notifications = true) }
+        permisosDeVerdad(Brand(restricted = pasos)) { PermissionsState(capture = true, battery = true, notifications = true) }
         tocar("Activar")
         Settings.Secure.putString(rule.activity.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, InputService.id(rule.activity))
         irYVolver()
-        rule.onAllNodesWithText("Permítelo antes.").assertCountEquals(0)
+        vaPorElPaso(1)
+    }
+
+    /** El cable ya lo permitió. Si aun así Android no deja, los pasos hacen falta igual. */
+    @Test @Config(sdk = [36])
+    fun preparado_por_cable_los_pasos_solo_salen_si_no_se_consigue() {
+        permisosDeVerdad(Brand(restricted = pasos)) { PermissionsState(capture = true, secureSettings = true, battery = true, notifications = true) }
+        sinPasos()
+        rule.onNodeWithText("Activa Slipcast en Accesibilidad.", substring = true).assertIsDisplayed()
+        tocar("Activar")
+        esperar(8_000)
+        irYVolver()
+        vaPorElPaso(2)
+    }
+
+    /**
+     * El desbloqueo es de la app entera, y con uno dado lo normal es que el otro no pida nada. Pero al actualizar con un APK
+     * descargado Android vuelve a bloquear los que falten: si se vuelve sin él, los pasos.
+     */
+    @Test @Config(sdk = [36])
+    fun con_un_permiso_ya_dado_los_pasos_solo_salen_si_el_otro_no_se_consigue() {
+        permisosDeVerdad(Brand(restricted = pasos)) { PermissionsState(capture = true, accessibility = true, ime = true, battery = true, notifications = true, alertsWanted = true) }
+        sinPasos()
+        tocar("Activar")
+        assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, abierto())
+        rule.onNodeWithText("Para enseñar en tu PC las notificaciones de este celular.").assertIsDisplayed()
+        irYVolver()
+        tocar("Abrir la información de Slipcast")
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, abierto())
     }
 
     @Test
     fun en_android_12_no_hay_interruptor_bloqueado() {
-        permisosDeVerdad(Brand(restricted = "Permítelo antes.")) { PermissionsState(capture = true) }
+        permisosDeVerdad(Brand(restricted = pasos)) { PermissionsState(capture = true) }
+        sinPasos()
         tocar("Activar")
         irYVolver()
-        rule.onAllNodesWithText("Permítelo antes.").assertCountEquals(0)
+        sinPasos()
+    }
+
+    /** Leer las notificaciones lo bloquea Android igual. Pedido desde la lista, al volver se sigue con él aunque falten otros. */
+    @Test @Config(sdk = [36])
+    fun leer_las_notificaciones_tiene_los_mismos_pasos() {
+        var estado by mutableStateOf(PermissionsState(alertsWanted = true))
+        permisosDeVerdad(Brand(restricted = pasos)) { estado }
+        rule.onNode(isHeading() and hasText("Manejarlo desde el PC")).assertExists()
+        rule.onNode(hasText("Leer las notificaciones") and hasText("Falta")).performScrollTo().performClick()
+        esperar()
+        assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, abierto())
+        irYVolver()
+        rule.onNode(isHeading() and hasText("Leer las notificaciones")).assertExists()
+        vaPorElPaso(2)
+        // El desbloqueo es de la app entera: con uno dado, los demás ya se dejan.
+        estado = estado.copy(alerts = true)
+        esperar()
+        rule.onNode(isHeading() and hasText("Manejarlo desde el PC")).assertExists()
+        sinPasos()
+    }
+
+    /** Darlo sin encenderlas no serviría de nada: primero se explica y se encienden. */
+    @Test
+    fun leer_las_notificaciones_es_opcional_hasta_que_se_encienden() {
+        permisosDeVerdad(Brand()) { PermissionsState(true, true, true, true, true, true) }
+        rule.onNodeWithText("No falta ningún permiso.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Opcional. Para enseñar en tu PC las notificaciones de este celular.").performScrollTo().performClick()
+        esperar()
+        assertEquals(listOf<Any>("encenderlas"), hecho)
+        assertEquals(null, abierto())
+    }
+
+    /** Sin el cable, dura hasta que se reinicie: decir que está todo listo sería mentira. */
+    @Test
+    fun verlo_aceptado_a_mano_no_es_para_siempre() {
+        var dura by mutableStateOf(false)
+        permisosDeVerdad(Brand()) { PermissionsState(true, true, true, true, true, true, lasting = dura) }
+        rule.onNodeWithText("Listo por ahora. Conecta el cable una vez", substring = true).assertIsDisplayed()
+        rule.onNode(hasText("Verlo sin preguntar") and hasText("Listo por ahora")).assertExists()
+        dura = true
+        esperar()
+        rule.onAllNodesWithText("Listo por ahora", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun repararse_solo_es_opcional() {
+        permisosDeVerdad(Brand()) { PermissionsState(capture = true, accessibility = true, ime = true, battery = true, notifications = true) }
+        rule.onNodeWithText("No falta ningún permiso.", substring = true).assertIsDisplayed()
+        rule.onNode(hasText("Repararse solo") and hasText("Opcional. Lo concede el PC por el cable.", substring = true)).assertExists()
     }
 
     /** Se llega por el aviso del inicio: es lo primero que se ve, aunque falte algo más. */
@@ -1191,7 +1398,8 @@ class Interaccion {
         val PC = Peer("a", DeviceKind.PC, "PC de la sala", listOf(listOf(1, 2, 3, 4, 5, 6)))
         fun vista(estado: PcStatus) = PcView(PC, estado, if (estado is PcStatus.On) Link.HOME else Link.NONE)
         const val OFERTA = "¿Oír este celular en tu PC?"
-        const val TELEVISOR = "w960dp-h540dp-land-television-xhdpi"
-        val SAMSUNG = Brand.pick(Brand.read(File("src/main/res/raw/marcas.json").readText()), "samsung", "samsung")
+        val APPS = mapOf("com.whatsapp" to "WhatsApp", "com.a" to "Mensajes", "com.b" to "Mensajes")
+        const val TELEVISOR = "es-w960dp-h540dp-land-television-xhdpi"
+        val SAMSUNG = Brand.pick(Brand.read(File("src/main/res/raw-es/marcas.json").readText()), "samsung", "samsung")
     }
 }

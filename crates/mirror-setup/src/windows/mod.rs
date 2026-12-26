@@ -13,10 +13,12 @@ mod shortcut;
 mod tests;
 
 use crate::life::Life;
-use crate::names::{is_inside, Paths, FOLDER, SERVICE, SHORTCUT};
+use crate::names::{is_inside, Paths, ACTIVATOR, ACTIVATOR_ID, FOLDER, SERVICE, SHORTCUT};
+use crate::shown::{self, Shown};
 use crate::state::{Change, State};
 use crate::system::{Data, OnFailure, Rule, Service, System, Value};
 use access::Rights;
+use mirror_proto::language::both;
 use std::any::Any;
 use std::io::{self, Read};
 use std::os::windows::process::CommandExt;
@@ -24,8 +26,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use windows::core::{s, w, Owned, BOOL, GUID};
-use windows::Win32::Foundation::HANDLE;
+use windows::core::{s, w, Owned, BOOL, GUID, HSTRING, PWSTR};
+use windows::Win32::Foundation::{HANDLE, HMODULE};
 use windows::Win32::Security::{
     AdjustTokenPrivileges, GetTokenInformation, IsWellKnownSid, LookupPrivilegeValueW, TokenElevation,
     TokenUser, WinLocalSystemSid, LUID_AND_ATTRIBUTES, SE_BACKUP_NAME, SE_DEBUG_NAME, SE_PRIVILEGE_ENABLED,
@@ -35,8 +37,8 @@ use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
 use windows::Win32::System::LibraryLoader::{
-    GetModuleHandleW, GetProcAddress, SetDefaultDllDirectories, SetDllDirectoryW,
-    LOAD_LIBRARY_SEARCH_SYSTEM32,
+    GetModuleHandleW, GetProcAddress, LoadLibraryExW, SetDefaultDllDirectories, SetDllDirectoryW,
+    LOAD_LIBRARY_AS_DATAFILE, LOAD_LIBRARY_AS_IMAGE_RESOURCE, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
 use windows::Win32::System::Registry::{HKEY, HKEY_LOCAL_MACHINE};
 use windows::Win32::System::SystemInformation::{
@@ -189,6 +191,32 @@ pub fn is_arm() -> bool {
     }
 }
 
+/// Con qué se apunta en Windows un texto que lleva `program`, para que cada cuenta lo lea en su idioma. Las versiones
+/// anteriores a la 0.5.0 no llevan ninguno y se puede volver a ellas: entonces va escrito y en español, como lo ponían
+/// ellas, porque en Servicios saldría un error en su lugar.
+pub fn reference(program: &Path, text: &Shown) -> String {
+    if carries(program, text.number) {
+        format!("@{},-{}", program.display(), text.number)
+    } else {
+        let (spanish, _) = text.text;
+        spanish.into()
+    }
+}
+
+/// Si ese programa lleva un texto con ese número. Se mira en él y no con lo que usa el Explorador, que contestaría lo que
+/// recuerda de otra versión.
+fn carries(program: &Path, number: u16) -> bool {
+    windows::core::link!("user32.dll" "system" fn LoadStringW(module: HMODULE, number: u32, text: PWSTR, len: i32) -> i32);
+    let as_data = LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE;
+    unsafe {
+        let Ok(module) = LoadLibraryExW(&HSTRING::from(program), None, as_data) else { return false };
+        // Se suelta enseguida: mientras tanto, su carpeta no se podría mover.
+        let module = Owned::new(module);
+        let mut start = [0u16; 8];
+        LoadStringW(*module, number.into(), PWSTR(start.as_mut_ptr()), start.len() as i32) > 0
+    }
+}
+
 /// Un administrador puede cerrar programas de otras sesiones y mover carpetas cuyos permisos lo
 /// excluyen, pero tiene que activarlo. Sin esto, otra cuenta podría impedir la instalación.
 fn use_privileges() {
@@ -256,7 +284,7 @@ fn await_life(
     // Se cuentan las vueltas y no el reloj, que sigue corriendo mientras el PC duerme: con el inicio rápido de Windows,
     // quien lo apaga a mitad de un cambio lo encuentra al día siguiente justo donde estaba.
     let mut turns = limit.as_millis() / LISTEN_EVERY.as_millis();
-    let mut last = "no dijo nada".to_owned();
+    let mut last = both("no dijo nada", "it said nothing");
     loop {
         match Life::heard(file).map(|life| life.proves(change)) {
             Some(Ok(())) => return Ok(()),
@@ -264,7 +292,8 @@ fn await_life(
             None => {}
         }
         if !running()? {
-            return Err(io::Error::other(format!("se detuvo; antes, {last}")));
+            let es = format!("se detuvo; antes, {last}");
+            return Err(io::Error::other(both(es, format!("it stopped; before that, {last:+}"))));
         }
         if turns == 0 {
             return Err(io::Error::other(last));
@@ -395,7 +424,8 @@ impl System for Windows {
     }
 
     fn put_service(&self, command: &str) -> io::Result<()> {
-        service::put(SERVICE, command)
+        // El del sitio de siempre, aunque el servicio apuntado sea el rescate: esa copia dura lo que dura el cambio.
+        service::put(SERVICE, command, &reference(&self.paths.host(), &shown::SERVICE))
     }
 
     fn on_failure(&self, what: OnFailure) -> io::Result<()> {
@@ -463,9 +493,14 @@ impl System for Windows {
 
     fn put_shortcut(&self, at: &Path) -> io::Result<()> {
         if !self.is_ours(at)? {
-            return Err(io::Error::other("la carpeta del escritorio la creó otra cuenta"));
+            return Err(io::Error::other(both(
+                "la carpeta del escritorio la creó otra cuenta",
+                "another account created the desktop folder",
+            )));
         }
-        shortcut::write(at, &self.paths.app())
+        let activator = self.read_value(ACTIVATOR)?.map(|_| ACTIVATOR_ID);
+        let description = reference(&self.paths.host(), &shown::SHORTCUT);
+        shortcut::write(at, &self.paths.app(), &description, activator)
     }
 
     fn remove_shortcut(&self, at: &Path) -> io::Result<()> {

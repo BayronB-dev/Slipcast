@@ -2,6 +2,7 @@
 
 use super::screens::{Card, Place, NVIDIA};
 use anyhow::{Context, Result};
+use mirror_proto::language::both;
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use windows::core::{s, w, Interface};
@@ -42,9 +43,11 @@ impl Gpu {
                 Some(&mut context),
             )
         }
-        .context("no se pudo abrir la tarjeta gráfica")?;
-        let device = device.context("D3D11 no devolvió el dispositivo")?;
-        let context = context.context("D3D11 no devolvió el contexto")?;
+        .context(both("no se pudo abrir la tarjeta gráfica", "couldn't open the graphics card"))?;
+        let device =
+            device.context(both("D3D11 no devolvió el dispositivo", "D3D11 didn't return the device"))?;
+        let context =
+            context.context(both("D3D11 no devolvió el contexto", "D3D11 didn't return the context"))?;
         Ok(Self { device, context, place, card: Card::of(&adapter)? })
     }
 

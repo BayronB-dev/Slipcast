@@ -750,6 +750,9 @@ fn everything(lab: &Lab) -> Vec<SignalBody> {
     };
     let helper = Friend { kind: Watcher, ..friend.clone() };
     let candidate = IceCandidate { addr: at([1, 2, 3, 4], 5), kind: CandidateKind::Host };
+    let text = String::from("x");
+    let alert =
+        Alert { key: 1, package: text.clone(), app: text.clone(), title: text.clone(), text: text.clone() };
     vec![
         SignalBody::Probe,
         SignalBody::ProbeAck { probe: 1, state: state(Phone, "x") },
@@ -776,6 +779,8 @@ fn everything(lab: &Lab) -> Vec<SignalBody> {
         SignalBody::IntroduceAck { request: 1 },
         SignalBody::CancelPower,
         SignalBody::Here { kind: Watcher, name: "x".into(), addrs: vec![at([1, 2, 3, 4], 5)] },
+        SignalBody::Alert(alert),
+        SignalBody::AlertGone { key: 1 },
     ]
 }
 

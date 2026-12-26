@@ -9,6 +9,8 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.util.Log
 import dev.mirror.app.BuildConfig
+import dev.mirror.app.Language
+import dev.mirror.app.R
 import dev.mirror.app.core.DecoderInfo
 import dev.mirror.app.core.DeviceKind
 import dev.mirror.app.core.LOG_TAG
@@ -16,6 +18,7 @@ import dev.mirror.app.core.MirrorJson
 import dev.mirror.app.core.NativeCore
 import dev.mirror.app.core.PcView
 import dev.mirror.app.core.Peer
+import dev.mirror.app.inLanguage
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -29,7 +32,8 @@ private const val MAX_LINE = 500
 
 /**
  * El informe que la persona guarda para contar un problema: cómo es este celular, cómo ve al PC y lo último que anotó
- * Slipcast. Es un texto que se puede leer antes de enviarlo, y nadie lo recibe solo.
+ * Slipcast. Es un texto que se puede leer antes de enviarlo, y nadie lo recibe solo. Va siempre en español, como lo que anota
+ * la app.
  *
  * [name]: el nombre que se le puso a este celular; vacío si ninguno. [log]: lo último que anotó la app.
  */
@@ -86,7 +90,9 @@ internal class Report(
         "La instaló" to { context.packageManager.getInstallSourceInfo(context.packageName).run { "$installingPackageName, a petición de $initiatingPackageName" } },
         "Permisos" to {
             val state = Permissions.refresh(context)
-            Permissions.relevant(state, Brand.of(context)).joinToString { "${context.getString(it.title)}: ${if (state[it]) "sí" else "no"}" }
+            // El resto del informe está en español, lo lea quien lo lea: es para quien arregla la app.
+            val spanish = context.inLanguage(Language.SPANISH)
+            Permissions.relevant(state, Brand.of(context)).joinToString { "${spanish.getString(it.title)}: ${if (state[it]) "sí" else "no"}" }
         },
         "Decodificadores" to { DecoderInfo.available().joinToString { "${it.name} (${it.codec}${if (it.hardware) "" else ", sin chip"})" } },
         "Red" to ::network,
@@ -112,7 +118,8 @@ internal class Report(
 
     companion object {
         /** Con puntos en la hora: los dos puntos no valen en el nombre de un archivo. */
-        fun fileName(now: LocalDateTime): String = "Informe de Slipcast ${DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm").format(now)}.txt"
+        fun fileName(context: Context, now: LocalDateTime): String =
+            context.getString(R.string.informe_archivo, DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm").format(now))
 
         private fun stamp(at: Long) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
     }

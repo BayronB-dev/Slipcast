@@ -88,10 +88,14 @@ class SessionStateTest {
         val later = taken.through(
             CoreEvent.FirstFrame(pc),
             CoreEvent.Interrupted(pc),
-            CoreEvent.Disconnected(pc, DisconnectReason.REMOTE),
+            CoreEvent.Disconnected(pc, DisconnectReason.LOST),
         )
         assertEquals(Phase.ENDED, later.phase)
         assertEquals(Ending.TAKEN, later.ending)
+        assertEquals("la que ya no se usa la cierra este celular", Ending.TAKEN, taken.after(CoreEvent.Disconnected(pc, DisconnectReason.LOCAL)).ending)
+        assertEquals("si cuelga el PC, la cortaron en él", Ending.CLOSED, taken.after(CoreEvent.Disconnected(pc, DisconnectReason.REMOTE)).ending)
+        val off = taken.through(CoreEvent.Farewell(pc, FarewellReason.SHUTDOWN), CoreEvent.Disconnected(pc, DisconnectReason.REMOTE))
+        assertEquals("se apagó, y lo tenía otro", Ending.TAKEN, off.ending)
         assertEquals(Phase.SEARCHING, taken.searching().phase)
         assertNull(taken.searching().ending)
     }

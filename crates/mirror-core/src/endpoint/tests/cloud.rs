@@ -8,7 +8,7 @@ use mirror_proto::cloud::{gone_text, Why};
 
 impl Lab {
     /// Un PC y un celular unidos y con nube, que ya se dijeron todo.
-    fn with_cloud() -> Self {
+    pub(super) fn with_cloud() -> Self {
         let mut lab = Self::strangers();
         lab.command(PC, Command::SetCloudUrl(Some(URL.into())));
         lab.pair(PHONE);
@@ -18,7 +18,7 @@ impl Lab {
     }
 
     /// Lo de antes no cuenta.
-    fn quiet(&mut self) {
+    pub(super) fn quiet(&mut self) {
         self.forget_events();
         for device in &mut self.devices {
             device.ups.clear();
@@ -45,7 +45,7 @@ impl Lab {
     }
 
     /// Mensajes que le costó a la nube lo que se dijeron. Los paga quien los envía.
-    fn cloud_sends(&self, who: usize) -> usize {
+    pub(super) fn cloud_sends(&self, who: usize) -> usize {
         self.devices[who].ups.iter().filter(|up| matches!(up, CloudUp::Send { .. })).count()
     }
 

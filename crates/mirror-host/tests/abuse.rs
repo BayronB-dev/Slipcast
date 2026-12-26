@@ -7,6 +7,7 @@ mod service_util;
 
 use mirror_core::proto::pairing::PAIR_MAGIC;
 use mirror_core::*;
+use mirror_host::service::RECEIVED;
 use mirror_proto::ipc::*;
 use mirror_proto::session::*;
 use mirror_proto::signal::*;
@@ -53,6 +54,39 @@ fn frames_in(phone: &Phone, time: Duration) -> usize {
         assert!(!cut, "{event:?}");
     });
     events.filter(|event| matches!(event, Event::Video { .. })).count()
+}
+
+/// Lo que hay en la carpeta donde quedan los archivos que envían los celulares.
+fn received(place: &Place) -> Vec<String> {
+    let files = std::fs::read_dir(place.folder.join(RECEIVED)).into_iter().flatten();
+    files.map(|file| file.unwrap().file_name().into_string().unwrap()).collect()
+}
+
+/// Conecta sin pedir nada, como la app cuando solo tiene algo que enviar.
+fn visit(phone: &Phone, pc: DeviceId) {
+    phone.endpoint.send(Command::Connect { peer: pc, want: SessionWant::default(), view: None });
+    phone.find(|event| matches!(event, Event::Connected { .. }).then_some(()));
+}
+
+fn send(phone: &Phone, peer: DeviceId, msg: BulkMsg) {
+    phone.endpoint.send(Command::Bulk { peer, msg });
+}
+
+/// Lo siguiente que dice el PC de un archivo.
+fn answer(phone: &Phone) -> BulkMsg {
+    phone.find(|event| match event {
+        Event::Bulk { msg, .. } => Some(msg),
+        Event::Disconnected { .. } => panic!("{event:?}"),
+        _ => None,
+    })
+}
+
+/// Ofrece uno y lo deja a la mitad.
+fn half(phone: &Phone, pc: DeviceId, id: u32) {
+    send(phone, pc, BulkMsg::Offer { id, name: "video.mp4".into(), size: 200_000 });
+    assert_eq!(answer(phone), BulkMsg::Accept { id });
+    send(phone, pc, BulkMsg::Chunk { id, offset: 0, data: vec![7; 60_000] });
+    assert_eq!(answer(phone), BulkMsg::Progress { id, received: 60_000 });
 }
 
 fn watching() -> (Pc, Phone, PeerRecord, IdentitySeed) {
@@ -180,6 +214,46 @@ fn si_el_servicio_se_reinicia_el_celular_vuelve_solo() {
     println!("imagen a los {:?} de relanzarlo", restarted.elapsed());
     assert!(restarted.elapsed() < Duration::from_secs(8));
     assert_eq!(done(&place)[before..], ["soltar todo"], "el botón que quedó pulsado");
+}
+
+/// Medio video no sirve, y nadie sabría que es medio. Ni cancelando, ni yéndose, ni matando el servicio de golpe.
+#[test]
+fn de_un_archivo_a_medias_no_queda_nada() {
+    let place = Place::new();
+    let port = free_port();
+    let console = Console::start(&place, port, &["--sintetico"]);
+    let ui = place.ui();
+    let phone = Phone::open(&identity::Identity::generate_seed(), Vec::new());
+    phone.endpoint.send(Command::AcceptInvite { text: ui.invite(), cable: false });
+    let pc = phone.find(|event| match event {
+        Event::PeerUpdated { peer, newly_paired: true } => Some(peer.id),
+        _ => None,
+    });
+    ui.joined();
+    let gone = |how: &str| {
+        let deadline = Instant::now() + LONG;
+        while !received(&place).is_empty() {
+            assert!(Instant::now() < deadline, "{how} deja {:?}", received(&place));
+            std::thread::sleep(ms(10));
+        }
+    };
+    visit(&phone, pc);
+    half(&phone, pc, PHONE_TRANSFER | 1);
+    assert_eq!(received(&place), ["video.mp4"]);
+    send(&phone, pc, BulkMsg::Cancel { id: PHONE_TRANSFER | 1 });
+    gone("cancelar");
+
+    half(&phone, pc, PHONE_TRANSFER | 2);
+    phone.endpoint.send(Command::Disconnect { peer: pc });
+    gone("irse");
+    phone.find(|event| matches!(event, Event::Disconnected { .. }).then_some(()));
+
+    visit(&phone, pc);
+    half(&phone, pc, PHONE_TRANSFER | 3);
+    // El emparejamiento se guarda en otro hilo.
+    std::thread::sleep(ms(300));
+    drop(console);
+    gone("matar el servicio");
 }
 
 /// El disco estropeó el archivo principal: los emparejamientos siguen ahí.
@@ -458,6 +532,11 @@ fn un_celular_emparejado_que_manda_disparates_no_rompe_nada() {
         BulkMsg::Done { id: 0 },
         BulkMsg::Cancel { id: 0 },
         BulkMsg::Refuse { id: 7 },
+        BulkMsg::Chunk { id: PHONE_TRANSFER, offset: u64::MAX, data: vec![1; 60_000] },
+        BulkMsg::Progress { id: PHONE_TRANSFER, received: u64::MAX },
+        BulkMsg::Declined { id: PHONE_TRANSFER, why: Declined::NoSpace },
+        BulkMsg::Offer { id: u32::MAX, name: String::new(), size: u64::MAX },
+        BulkMsg::Done { id: u32::MAX },
     ];
     bulk.into_iter().for_each(|msg| phone.endpoint.send(Command::Bulk { peer, msg }));
     let events = |i: u16| {
@@ -525,6 +604,83 @@ fn un_celular_emparejado_que_manda_disparates_no_rompe_nada() {
     // Y al revés: el que se despide porque sí no deja nada a medias.
     phone.endpoint.send(Command::Signal { peer, body: SignalBody::Unpair });
     pc.place.ui().until(|state| state.devices.is_empty().then_some(()));
+}
+
+/// Lo que puede intentar con los archivos un celular averiado o robado. Sus archivos caben en la carpeta de la persona, y
+/// nada más.
+#[test]
+fn un_celular_que_ofrece_disparates_no_llena_el_pc() {
+    let pc = Pc::start();
+    let (phone, record, _) = Phone::paired(&pc);
+    let peer = record.id;
+    visit(&phone, peer);
+    let gift = |n: u32| PHONE_TRANSFER | n;
+    let offer = |id, size| BulkMsg::Offer { id, name: r"..\..\Windows\x.dll".into(), size };
+
+    // Con los números del PC no se sabría de cuál habla después.
+    for msg in [offer(7, 1), BulkMsg::Text { id: 7, text: "a".into() }] {
+        send(&phone, peer, msg);
+        assert_eq!(answer(&phone), BulkMsg::Refuse { id: 7 });
+    }
+    send(&phone, peer, offer(gift(1), u64::MAX));
+    assert_eq!(answer(&phone), BulkMsg::Declined { id: gift(1), why: Declined::NoSpace });
+    // Datos de algo que nadie ofreció, y de algo que todavía no se ha aceptado.
+    let data = |id| BulkMsg::Chunk { id, offset: 0, data: vec![1; 9] };
+    send(&phone, peer, data(gift(99)));
+    send(&phone, peer, BulkMsg::Offer { id: gift(2), name: "pronto.txt".into(), size: 9 });
+    send(&phone, peer, data(gift(2)));
+    let first = answer(&phone);
+    // Si dio tiempo a abrirlo, llegó bien; si no, es que se adelantó.
+    assert!([BulkMsg::Cancel { id: gift(2) }, BulkMsg::Accept { id: gift(2) }].contains(&first), "{first:?}");
+    send(&phone, peer, BulkMsg::OfferApp { id: gift(3), version: "9.0.0".into(), size: 5 });
+    phone.find(|event| {
+        matches!(event, Event::Bulk { msg, .. } if msg == BulkMsg::Refuse { id: gift(3) }).then_some(())
+    });
+    let long = "ñ".repeat(MAX_SHARED_TEXT / 2 + 1);
+    send(&phone, peer, BulkMsg::Text { id: gift(4), text: long });
+    assert_eq!(answer(&phone), BulkMsg::Refuse { id: gift(4) });
+
+    // Muchos a la vez: unos cuantos se aceptan, y a los demás se les dice por qué no.
+    (100..500).for_each(|n| send(&phone, peer, offer(gift(n), 50)));
+    let (mut accepted, mut declined) = (Vec::new(), 0);
+    while accepted.len() + declined < 400 {
+        match answer(&phone) {
+            BulkMsg::Accept { id } => accepted.push(id),
+            BulkMsg::Declined { why: Declined::TooMany, .. } => declined += 1,
+            other => panic!("{other:?}"),
+        }
+    }
+    println!("{} aceptados de golpe, {declined} no", accepted.len());
+    assert!((1..=32).contains(&accepted.len()));
+    // Ofrecer y arrepentirse sin parar.
+    for n in 1_000..1_300 {
+        send(&phone, peer, offer(gift(n), 50));
+        send(&phone, peer, BulkMsg::Cancel { id: gift(n) });
+    }
+    accepted.into_iter().for_each(|id| send(&phone, peer, BulkMsg::Cancel { id }));
+
+    // Después de todo eso, uno normal llega, y de los demás no queda nada.
+    let last = gift(5_000);
+    send(&phone, peer, BulkMsg::Offer { id: last, name: "bien.txt".into(), size: 9 });
+    let about = |id| {
+        phone.find(|event| match event {
+            Event::Bulk {
+                msg: BulkMsg::Accept { id: sent } | BulkMsg::Progress { id: sent, .. }, ..
+            } if sent == id => Some(()),
+            _ => None,
+        })
+    };
+    about(last);
+    send(&phone, peer, data(last));
+    about(last);
+    let deadline = Instant::now() + LONG;
+    while !received(&pc.place).iter().all(|name| ["bien.txt", "pronto.txt"].contains(&name.as_str())) {
+        assert!(Instant::now() < deadline, "{:?}", received(&pc.place));
+        std::thread::sleep(ms(20));
+    }
+    assert!(received(&pc.place).contains(&"bien.txt".to_owned()));
+    let outside = std::fs::read_dir(&pc.place.folder).unwrap().map(|file| file.unwrap().file_name());
+    assert!(!outside.into_iter().any(|name| name.to_string_lossy().contains("x.dll")));
 }
 
 /// Un programa se conecta a la tubería de la interfaz, pide ver el celular y no lee nada.
@@ -735,7 +891,25 @@ impl App {
             ..ViewRequest::new(StreamKind::PcScreen)
         };
         let down = dice.below(2) == 0;
-        match dice.below(16) {
+        match dice.below(18) {
+            16 => {
+                let id = PHONE_TRANSFER | (1 + dice.below(4) as u32);
+                let data = vec![5; [0, 9, 40_000][dice.below(3) as usize]];
+                let size = data.len() as u64;
+                for msg in [
+                    BulkMsg::Offer { id, name: "de la app.bin".into(), size },
+                    BulkMsg::Chunk { id, offset: 0, data },
+                    BulkMsg::Done { id },
+                ] {
+                    self.send(|peer| Command::Bulk { peer, msg });
+                    // A veces se adelanta a que lo acepten.
+                    std::thread::sleep(ms(dice.below(15)));
+                }
+            }
+            17 => {
+                let msg = BulkMsg::Text { id: PHONE_TRANSFER | 9, text: "copiado".into() };
+                self.send(|peer| Command::Bulk { peer, msg });
+            }
             0..=2 => {
                 let want = SessionWant { view_pc: true, view_phone: false };
                 self.send(|peer| Command::Connect { peer, want, view: Some(view) });

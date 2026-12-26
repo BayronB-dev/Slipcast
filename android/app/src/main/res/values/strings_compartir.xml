@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- La hoja que sale al compartir algo con Slipcast desde otra app. %1$s suele ser el nombre del PC. -->
+    <string name="compartir_titulo">Send to your PC</string>
+    <string name="compartir_enviando">Sending to %1$s</string>
+    <string name="compartir_enviado">Sent to %1$s</string>
+    <string name="compartir_copiado">Copied to %1$s</string>
+    <string name="compartir_ocultar">Hide</string>
+    <string name="compartir_listo">Done</string>
+    <string name="compartir_cerrar">Close</string>
+
+    <!-- Qué va -->
+    <string name="compartir_archivos">%1$d files</string>
+    <string name="compartir_cual">%1$d of %2$d</string>
+    <string name="compartir_enlace">Link</string>
+    <string name="compartir_texto">Text</string>
+    <!-- Un texto muy largo va como archivo, con la fecha y la hora: «Text 2026-12-26 05.55.txt» -->
+    <string name="compartir_texto_archivo">Text %1$s.txt</string>
+    <string name="compartir_donde">It\'s in Downloads, in the Slipcast folder.</string>
+    <string name="compartir_donde_varios">They\'re in Downloads, in the Slipcast folder.</string>
+    <string name="compartir_pegar">Paste it wherever you like.</string>
+
+    <!-- Cómo va, dentro de la barra que se llena -->
+    <string name="compartir_preparando">Preparing</string>
+    <string name="compartir_conectando">Connecting</string>
+    <string name="compartir_espera">Waiting its turn</string>
+    <string name="compartir_volviendo">Reconnecting</string>
+    <string name="compartir_avance">%1$d%%</string>
+    <!-- Por qué todavía no se puede ocultar -->
+    <string name="compartir_entrega">Waiting for the other app to hand over the file.</string>
+    <string name="compartir_entrega_varios">Waiting for the other app to hand over the files.</string>
+    <string name="compartir_sin_avisos">Slipcast can\'t notify you when it\'s done, so keep this open until then.</string>
+
+    <!-- A quién -->
+    <string name="compartir_a_cual">Which PC?</string>
+    <string name="compartir_ultimo">The last one you used</string>
+    <string name="compartir_sin_pc">You haven\'t paired a PC yet</string>
+    <string name="compartir_sin_pc_detalle">Open Slipcast and pair yours. Then you can send it files, text, and links from here.</string>
+    <string name="compartir_abrir">Open Slipcast</string>
+    <string name="compartir_nada">This can\'t be sent</string>
+    <string name="compartir_nada_detalle">The app it comes from doesn\'t let Slipcast read it. Save it on the phone and share it from the files app.</string>
+
+    <!-- Por qué no pudo ser, y qué hacer -->
+    <string name="compartir_fallo">Couldn\'t send to %1$s</string>
+    <string name="compartir_a_medias">Not all of them arrived: %1$d of %2$d</string>
+    <string name="compartir_sin_respuesta">%1$s isn\'t responding. Make sure it\'s on and connected.</string>
+    <string name="compartir_interrumpido">Slipcast closed partway through. Share it again.</string>
+    <string name="compartir_cortado">The connection to %1$s closed. Try again.</string>
+    <string name="compartir_pc_antiguo">Update Slipcast on %1$s to send it files.</string>
+    <string name="compartir_celular_antiguo">%1$s has a newer version of Slipcast. Update it on this phone too.</string>
+    <string name="compartir_sin_espacio">%1$s is out of space. Free some up and try again.</string>
+    <string name="compartir_sin_nadie">No one is signed in to Windows. Sign in to your account on %1$s and try again.</string>
+    <string name="compartir_sin_permiso">Windows didn\'t allow saving in Downloads, in the Slipcast folder. On %1$s, make sure files can be saved there.</string>
+    <string name="compartir_sin_copiar">Windows didn\'t allow copying it. Wait a moment and try again.</string>
+    <string name="compartir_demasiados">%1$s is receiving too many files at once. Wait a moment and try again.</string>
+    <string name="compartir_detenido">It was stopped on %1$s.</string>
+    <string name="compartir_ilegible">The app it comes from didn\'t let Slipcast read it. Save it on the phone and share it from the files app.</string>
+    <string name="compartir_sin_espacio_aqui">There isn\'t enough space on this phone to prepare it. Free some up and share it again.</string>
+</resources>

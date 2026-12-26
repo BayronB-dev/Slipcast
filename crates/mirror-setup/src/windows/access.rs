@@ -3,6 +3,7 @@
 //! El servicio corre como SYSTEM: quien pueda cambiar sus archivos manda en todo el equipo.
 
 use super::{files, Plain};
+use mirror_proto::language::both;
 use std::fs;
 use std::io;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
@@ -118,7 +119,10 @@ pub fn secure_dir(dir: &Path, rights: &Rights) -> io::Result<()> {
             _ => {}
         }
     }
-    Err(io::Error::other("otra cuenta vuelve a crear la carpeta una y otra vez"))
+    Err(io::Error::other(both(
+        "otra cuenta vuelve a crear la carpeta una y otra vez",
+        "another account keeps creating the folder again",
+    )))
 }
 
 /// Cierra una carpeta que ya existía. Devuelve `false` si no es de fiar.

@@ -11,7 +11,8 @@ const file = (path) => {
   const [from, to] = INSTALLER.find(([from]) => path.startsWith(from)) ?? ["/", "dist/"];
   return to + path.slice(from.length);
 };
-export const PORT = 4175;
+/** Con `PUERTO`, otro: para probar a la vez dos copias del proyecto. */
+export const PORT = Number(process.env.PUERTO ?? 4175);
 
 /** `asked` recibe la ruta de cada cosa que pide la página. */
 export function servePages(asked = () => {}) {

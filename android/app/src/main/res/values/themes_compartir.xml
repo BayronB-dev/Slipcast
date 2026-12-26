@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- La hoja sale sobre la app desde la que se comparte, que se sigue viendo detrás. Sube ella sola: ver ShareSheet. -->
+    <style name="Theme.Mirror.Hoja" parent="Theme.Mirror.Invisible">
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

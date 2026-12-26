@@ -2,6 +2,7 @@
 //   index.html?estado=instalar    y el recorrido entero al pulsar el botón
 //   index.html?estado=desinstalar-hecho&queda=resto|datos
 //   demo.html                     todos los estados a la vez
+// Con &idioma=en, o ?idioma=en en demo.html, en inglés.
 "use strict";
 
 const BASE = { version: "0.5.0", installed: null, size_mb: 54 };
@@ -15,17 +16,18 @@ const START = {
 };
 /** Lo que cuenta quien quitó Slipcast desde dentro de su carpeta, o con otro programa usando los datos. */
 const NOTES = {
-  resto: "Windows borrará el último archivo cuando reinicies el PC.",
-  datos: "Otro programa está usando C:\\ProgramData\\Slipcast. Ciérralo y borra esa carpeta.",
+  resto: say("Windows borrará el último archivo cuando reinicies el PC.", "Windows will delete the last file when you restart the PC."),
+  datos: say("Otro programa está usando C:\\ProgramData\\Slipcast. Ciérralo y borra esa carpeta.", "Another program is using C:\\ProgramData\\Slipcast. Close it and delete that folder."),
 };
 const STEPS = [
-  ["Copiando archivos", 55], ["Cerrando Slipcast", 60], ["Poniendo la versión nueva", 64],
-  ["Preparando Windows", 78], ["Poniendo Slipcast en marcha", 99],
+  [say("Copiando archivos", "Copying files"), 55], [say("Cerrando Slipcast", "Closing Slipcast"), 60],
+  [say("Poniendo la versión nueva", "Putting the new version in place"), 64],
+  [say("Preparando Windows", "Getting Windows ready"), 78], [say("Poniendo Slipcast en marcha", "Starting Slipcast"), 99],
 ];
 const FAILURE = {
   kind: "failed",
-  text: "El servicio de Slipcast no arrancó.",
-  detail: "se detuvo al arrancar, código 1067",
+  text: say("El servicio de Slipcast no arrancó.", "The Slipcast service didn't start."),
+  detail: say("se detuvo al arrancar, código 1067", "it stopped while starting, code 1067"),
   aftermath: "kept",
 };
 
@@ -50,8 +52,8 @@ backend = {
     }
     return done;
   },
-  open: () => alert("Aquí se abre Slipcast"),
-  close: () => alert("Aquí se cierra el instalador"),
+  open: () => alert(say("Aquí se abre Slipcast", "This is where Slipcast opens")),
+  close: () => alert(say("Aquí se cierra el instalador", "This is where the installer closes")),
 };
 start = START[name];
 if (query.has("conservar")) keep.click();

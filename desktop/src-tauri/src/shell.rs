@@ -1,5 +1,6 @@
 //! Lo que se le pide a Windows fuera de las ventanas de la app: abrir algo con su programa, y un aviso suyo.
 
+use mirror_proto::Language;
 use std::ffi::OsStr;
 use std::io;
 use std::path::Path;
@@ -17,8 +18,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub const OPTIONAL_FEATURES: &str = "ms-settings:optionalfeatures";
 /// La página de Microsoft de donde cualquiera puede instalar WebView2.
 const WEBVIEW_PAGE: &str = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
-const NO_WEBVIEW: &str = "A este Windows le falta WebView2, una pieza gratuita de Microsoft con la que Slipcast \
-                          dibuja sus ventanas. Pulsa Aceptar para abrir su página, instálala y vuelve a abrir Slipcast.";
 
 /// Abre un archivo o una dirección con el programa que tenga puesto la persona. Nunca algo que venga de una
 /// página.
@@ -54,11 +53,23 @@ pub fn show_file(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Una carpeta de Slipcast que se puede abrir: si todavía no está, la de Windows donde iría.
+pub fn nearest(own: &Path) -> &Path {
+    own.ancestors().find(|folder| folder.is_dir()).unwrap_or(own)
+}
+
 /// Sin WebView2 no se puede dibujar ninguna ventana: lo cuenta con un aviso de Windows y ofrece la página de donde
 /// se instala.
 pub fn explain_missing_webview() {
+    // El botón lo escribe Windows, en su idioma: el texto dice para qué sirve, y no solo cómo se llama.
+    let text = Language::current().pick(
+        "A este Windows le falta WebView2, una pieza gratuita de Microsoft con la que Slipcast dibuja sus ventanas. \
+         Pulsa Aceptar para abrir su página, instálala y vuelve a abrir Slipcast.",
+        "This Windows is missing WebView2, a free component from Microsoft that Slipcast uses to draw its windows. \
+         Click OK to open its page, install it, and open Slipcast again.",
+    );
     let style = MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND;
-    if unsafe { MessageBoxW(None, &HSTRING::from(NO_WEBVIEW), w!("Slipcast"), style) } != IDOK {
+    if unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Slipcast"), style) } != IDOK {
         return;
     }
     if let Err(e) = open(WEBVIEW_PAGE.as_ref()) {
@@ -78,5 +89,11 @@ mod tests {
         let missing = std::env::temp_dir().join("mirror-no-existe.txt");
         assert!(open(missing.as_os_str()).is_err());
         assert!(show_file(&missing).is_err());
+        // Las carpetas de los avisos son siempre unas que se pueden abrir.
+        for own in [crate::picture::downloads(), crate::picture::videos()] {
+            let own = own.unwrap();
+            assert!(own.ends_with("Slipcast") && nearest(&own).is_dir(), "{own:?}");
+        }
+        assert_eq!(Some(nearest(&missing)), missing.parent());
     }
 }

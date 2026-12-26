@@ -4,6 +4,7 @@
 use crate::journal;
 use mirror_proto::ipc::UiState;
 use mirror_proto::report::clean;
+use mirror_proto::{say, Language};
 use windows::core::{w, Owned, PCWSTR};
 use windows::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST;
 use windows::Win32::System::Services::*;
@@ -17,7 +18,8 @@ const SERVICE: PCWSTR = w!("Slipcast");
 /// Cómo se llama el archivo si la persona no dice otra cosa.
 pub fn file_name() -> String {
     // En el nombre de un archivo no puede haber dos puntos.
-    format!("Informe de Slipcast {}.txt", date().replace(':', "."))
+    let date = date().replace(':', ".");
+    say!(Language::current(), "Informe de Slipcast {date}.txt", "Slipcast report {date}.txt")
 }
 
 fn date() -> String {
@@ -31,27 +33,37 @@ pub fn window_log(state: Option<&UiState>) -> String {
     without_names(&journal::tail(LOG), state)
 }
 
-/// El informe sin el servicio: qué le pasa, según Windows, y lo que anotó la ventana.
+/// El informe sin el servicio: qué le pasa, según Windows, y lo que anotó la ventana. El registro va siempre en español.
 pub fn without_service(state: Option<&UiState>) -> String {
-    format!(
+    let language = Language::current();
+    say!(
+        language,
         "Informe de Slipcast\n{}\n\nVersión: {}\nWindows: compilación {}\nServicio: {}\nWebView2: {}\n\n\
          Ventana\n-------\n{}",
+        "Slipcast report\n{}\n\nVersion: {}\nWindows: build {}\nService: {}\nWebView2: {}\n\n\
+         Window\n------\n{}",
         date(),
         env!("CARGO_PKG_VERSION"),
         windows_build(),
-        service_status(),
-        tauri::webview_version().unwrap_or_else(|_| "no se encontró".into()),
+        service_status(language),
+        tauri::webview_version().unwrap_or_else(|_| language.pick("no se encontró", "not found").into()),
         window_log(state)
     )
 }
 
 fn without_names(text: &str, state: Option<&UiState>) -> String {
+    // Lo que se pone en su lugar va como en el resto del informe.
+    let language = Language::current();
+    let this_pc = || language.pick("Este PC", "This PC").to_owned();
     let own = |variable| std::env::var(variable).unwrap_or_default();
-    let mut names = vec![(own("USERNAME"), "Cuenta".to_owned()), (own("COMPUTERNAME"), "Este PC".to_owned())];
+    let mut names =
+        vec![(own("USERNAME"), language.pick("Cuenta", "Account").into()), (own("COMPUTERNAME"), this_pc())];
     if let Some(state) = state {
-        names.push((state.name.clone(), "Este PC".into()));
+        names.push((state.name.clone(), this_pc()));
         let devices = state.devices.iter().zip(1..);
-        names.extend(devices.map(|(device, n)| (device.name.clone(), format!("Dispositivo {n}"))));
+        names.extend(
+            devices.map(|(device, n)| (device.name.clone(), say!(language, "Dispositivo {n}", "Device {n}"))),
+        );
     }
     clean(&without_serials(text), &names)
 }
@@ -80,7 +92,7 @@ fn windows_build() -> u32 {
 }
 
 /// Cómo está el servicio, según Windows, que se lo cuenta a cualquiera.
-fn service_status() -> String {
+fn service_status(language: Language) -> String {
     let ask = || unsafe {
         let manager = Owned::new(OpenSCManagerW(None, None, SC_MANAGER_CONNECT)?);
         let service = Owned::new(OpenServiceW(*manager, SERVICE, SERVICE_QUERY_STATUS)?);
@@ -89,15 +101,23 @@ fn service_status() -> String {
         windows::core::Result::Ok(status)
     };
     match ask() {
-        Ok(SERVICE_STATUS { dwCurrentState: SERVICE_RUNNING, .. }) => "en marcha, pero no contesta".into(),
-        Ok(SERVICE_STATUS { dwCurrentState: SERVICE_START_PENDING, .. }) => "arrancando".into(),
-        Ok(SERVICE_STATUS { dwCurrentState: SERVICE_STOP_PENDING, .. }) => "deteniéndose".into(),
-        Ok(SERVICE_STATUS { dwCurrentState: SERVICE_STOPPED, dwWin32ExitCode: code, .. }) => {
-            format!("detenido, con el código {code}")
+        Ok(SERVICE_STATUS { dwCurrentState: SERVICE_RUNNING, .. }) => {
+            say!(language, "en marcha, pero no contesta", "running, but not answering")
         }
-        Ok(status) => format!("en el estado {}", status.dwCurrentState.0),
-        Err(e) if e.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult() => "no está instalado".into(),
-        Err(e) => format!("no se pudo saber: {e}"),
+        Ok(SERVICE_STATUS { dwCurrentState: SERVICE_START_PENDING, .. }) => {
+            say!(language, "arrancando", "starting")
+        }
+        Ok(SERVICE_STATUS { dwCurrentState: SERVICE_STOP_PENDING, .. }) => {
+            say!(language, "deteniéndose", "stopping")
+        }
+        Ok(SERVICE_STATUS { dwCurrentState: SERVICE_STOPPED, dwWin32ExitCode: code, .. }) => {
+            say!(language, "detenido, con el código {code}", "stopped, with code {code}")
+        }
+        Ok(status) => say!(language, "en el estado {}", "in state {}", status.dwCurrentState.0),
+        Err(e) if e.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult() => {
+            say!(language, "no está instalado", "not installed")
+        }
+        Err(e) => say!(language, "no se pudo saber: {e}", "couldn't be determined: {e}"),
     }
 }
 
@@ -170,7 +190,8 @@ mod tests {
             assert!(text.contains(part), "falta «{part}» en:\n{text}");
         }
         assert!(windows_build() >= 19041);
-        assert!(!service_status().contains("no se pudo saber"), "{}", service_status());
+        let status = service_status(Language::Es);
+        assert!(!status.contains("no se pudo saber"), "{status}");
     }
 
     #[test]

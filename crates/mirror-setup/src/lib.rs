@@ -5,6 +5,7 @@
 //! - [`system`]: lo que todo eso necesita de Windows.
 //! - [`Windows`]: el de verdad.
 //! - [`names`]: servicio, carpetas y argumentos.
+//! - [`shown`]: lo que Windows enseña de Slipcast a todas las cuentas.
 //! - [`package`]: los archivos que lleva dentro el instalador, y lo que se descarga.
 //! - [`commands`]: las órdenes de `slipcast-host.exe` con las que una versión pone otra.
 //!
@@ -41,6 +42,7 @@ pub mod notice;
 pub mod package;
 pub mod prepare;
 pub mod setup;
+pub mod shown;
 pub mod state;
 pub mod system;
 pub mod version;

@@ -11,16 +11,23 @@ const { check, finish } = checklist();
 const asked = [];
 const pages = servePages((path) => asked.push(path));
 const browser = await launch();
+/** El idioma en que se abre lo siguiente. */
+let spoken = "es";
 const open = async (state, how = {}) => {
-  await browser.open(`http://127.0.0.1:${PORT}/index.html?estado=${state}`, { width: 880, height: 580, ...how });
+  await browser.open(`http://127.0.0.1:${PORT}/index.html?estado=${state}&idioma=${spoken}`, { width: 880, height: 580, ...how });
   await sleep(400);
 };
 const text = () => browser.evaluate("document.body.innerText");
-const shows = async (...parts) => { const all = await text(); return parts.every((part) => all.includes(part)); };
+const reads = async (...parts) => { const all = await text(); return parts.every((part) => all.includes(part)); };
+/** Todo eso está a la vista, o llega a estarlo: con el equipo ocupado tarda más. */
+const shows = (...parts) => browser.until(() => reads(...parts), 5000);
+/** Eso no está, o deja de estarlo. */
+const lacks = (...parts) => browser.until(async () => !(await reads(...parts)), 5000);
 /** Pulsa de verdad, con el ratón, el botón que dice `label` (el número `nth` si hay varios), y espera a que pase. */
 const click = async (label, nth = 0, wait = 350) => {
-  const box = await browser.evaluate(`(() => { const all = [...document.querySelectorAll("button")].filter((b) => !b.closest("[inert]") && (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(label)});
-    all[${nth}]?.scrollIntoView({ block: "nearest" }); const r = all[${nth}]?.getBoundingClientRect(); return r && !all[${nth}].disabled ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
+  const box = await browser.evaluate(`(async () => { const find = () => [...document.querySelectorAll("button")].filter((b) => !b.closest("[inert]") && (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(label)})[${nth}];
+    for (const end = performance.now() + 5000; (find()?.disabled ?? true) && performance.now() < end;) await new Promise((r) => setTimeout(r, 20));
+    const b = find(); b?.scrollIntoView({ block: "nearest" }); const r = b?.getBoundingClientRect(); return r && !b.disabled ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
   if (!box) throw new Error(`no hay ningún botón «${label}» que se pueda pulsar`);
   for (const type of ["mousePressed", "mouseReleased"]) await browser.send("Input.dispatchMouseEvent", { type, ...box, button: "left", clickCount: 1 });
   await sleep(wait);
@@ -36,6 +43,8 @@ const tell = async (...events) => { await browser.evaluate(`tell(${JSON.stringif
 const requests = (type) => browser.evaluate(`asked.filter((r) => r.t === ${JSON.stringify(type)})`);
 /** Lo que dice el botón principal. */
 const main = () => browser.evaluate(`[...document.querySelectorAll("main .boton")].map((b) => b.innerText.trim()).join()`);
+/** Lo que se mide se mide en los dos idiomas: ninguno es siempre el más largo. */
+const LANGUAGES = [["es", ""], ["en", ", en inglés"]];
 
 await open("sin-dispositivos");
 check("sin dispositivos, lo primero es el código, que también descarga la app", await shows("Une tu PC con tu celular", "Escanea un código con el celular para descargar Slipcast en él", "No necesitas cable.", "Preparar por cable") && await main() === "Unir sin cable");
@@ -49,7 +58,7 @@ await click("Preparar por cable");
 await key("Escape", 27);
 check("también desde el cable, si se vino del código", await shows("Escanea este código"));
 await tell({ t: "invite", text: "SLIPCAST1:D60JR3TECT3S.1L3+MV-V/GSN5K4QLXZNGYCY321CDCLBYALA0", ttl_secs: 120 });
-check("si el código no lleva a la página, no promete descargar nada", await shows("Abre Slipcast en el celular y escanea este código.", "elige este PC en el celular") && !(await shows("descarga Slipcast")));
+check("si el código no lleva a la página, no promete descargar nada", await shows("Abre Slipcast en el celular y escanea este código.", "elige este PC en el celular") && await lacks("descarga Slipcast"));
 await click("Preparar por cable");
 await click("Usar el código");
 await key("Escape", 27);
@@ -58,7 +67,7 @@ check("y desde el código, al inicio", await shows("Une tu PC con tu celular"));
 /** Cómo va el cable: cada paso, y si terminó. */
 const wire = (grant, pair, more) => ({ t: "cable", steps: [["find", "done"], ["install", "done"], ["grant", grant], ["pair", pair]], help: null, problems: [], confirm: null, finished: false, guide: [], ...more });
 const SETTINGS = { lan_only: false, cloud_url: null, allow_control: true, share_audio: true, share_clipboard: true, max_fps: 120, lock_after_session: false, allow_power: true,
-  cloud: "slipcast", notify_updates: true, keep_available: false, sleep_told: false };
+  cloud: "slipcast", notify_updates: true, keep_available: false, sleep_told: false, phone_alerts: true };
 const WAKE = { adapter: null, mac: null, armed: "yes", from_shutdown: "yes", shutdown_option: null, fast_startup_off: true, wired: true, can_open_firmware: true,
   board: "other", model: "", sleep: { after_s: null, modern: false, battery: false } };
 /** Un estado del servicio con esos dispositivos, y con lo que cambie en el resto. */
@@ -69,21 +78,21 @@ const having = (...devices) => state({}, ...devices);
 const joined = { t: "pairing_ended", paired: "moto g60" };
 await open("cable");
 await tell({ t: "pairing_confirm", name: "Otro" }, wire("done", "active"));
-check("por cable, lo que pidió otro con el código ya no cuenta", await shows("Prepara el celular por cable") && !(await shows("Otro")));
+check("por cable, lo que pidió otro con el código ya no cuenta", await shows("Prepara el celular por cable") && await lacks("Otro"));
 await tell({ t: "pairing_confirm", name: "moto g60" });
 check("en el último paso, lo que hay que hacer es aceptar en Windows", await shows("Acepta el aviso de Windows", "“moto g60” espera tu respuesta"));
 await tell(having({ id: "e", name: "moto g60" }), joined);
 check("al unirse por cable sigue ahí para contar cómo quedó", await shows("Prepara el celular por cable"));
 await tell(wire("done", "done", { finished: true }));
 await click("Terminar");
-check("y al terminar, en el inicio no parece que se haya perdido", await shows("moto g60", "Unidos") && !(await shows("Sin conexión")));
+check("y al terminar, en el inicio no parece que se haya perdido", await shows("moto g60", "Unidos") && await lacks("Sin conexión"));
 await open("cable");
 await tell(wire("failed", "done", { help: "Falta algo.", problems: ["Batería"], finished: true }));
 check("y dice lo que falta", await shows("El celular no quedó listo", "Batería", "Dejarlo así"));
 await click("Usar el código");
 check("al cambiar de vista el foco va al título, no se pierde", await browser.evaluate("document.activeElement.innerText") === "Une tu celular");
 await click("Preparar por cable");
-check("y la preparación anterior ya no se ve", !(await shows("Batería")));
+check("y la preparación anterior ya no se ve", await lacks("Batería"));
 await key("Escape", 27);
 check("con el teclado también, y sin contorno: el título no se pulsa", await browser.evaluate("document.activeElement.tagName + getComputedStyle(document.activeElement).outlineStyle") === "H1none");
 
@@ -112,7 +121,7 @@ const first = await drawn();
 await tell(ask(3));
 await sleep(300);
 let now = await slots();
-check("si lo pide uno de cerca, dice quién y ya se puede escribir", await shows(`“${NEW}”`, "quiere unirse", "Escribe el número que ves en él.") && now.focused && !(await shows("Preparar por cable")));
+check("si lo pide uno de cerca, dice quién y ya se puede escribir", await shows(`“${NEW}”`, "quiere unirse", "Escribe el número que ves en él.") && now.focused && await lacks("Preparar por cable"));
 const place = now.at;
 await keys("0a4 8");
 now = await slots();
@@ -153,10 +162,10 @@ await key("Enter", 13);
 check("así el Intro de más no hace nada", await shows("Acepta el aviso de Windows") && await sent() === "048299,048291");
 // El mismo celular, de antes de reinstalar Slipcast en él, sigue en la lista. El servicio los ordena por su clave.
 await tell(having({ id: "e", name: NEW }, { id: "z", name: NEW, last_seen_ms: Date.now() - 86_400_000 }), { t: "pairing_ended", paired: NEW });
-check("al unirse vuelve al inicio, y ahí está el celular", await shows(NEW, "Unidos", `${NEW} ya está unido a este PC`) && !(await shows("Sin conexión")));
+check("al unirse vuelve al inicio, y ahí está el celular", await shows(NEW, "Unidos", `${NEW} ya está unido a este PC`) && await lacks("Sin conexión"));
 check("y del código no queda nada", await browser.evaluate(`!document.querySelector(".code")`));
 await click("Entendido", 0, 800);
-check("quitar el aviso no dice que se perdió", await shows("Unidos") && !(await shows("ya está unido")));
+check("quitar el aviso no dice que se perdió", await shows("Unidos") && await lacks("ya está unido"));
 await click("Ver celular");
 check("y el que se ve es el que se acaba de unir, no otro con su nombre", (await requests("open_phone")).map((r) => r.id).join() === "e" && await browser.evaluate(`!!document.querySelector(".viewer")`));
 await click("Volver", 0, 800);
@@ -164,7 +173,7 @@ await tell(having({ id: "e", name: NEW }));
 await click("Ajustes");
 await sleep(12_000);
 await click("Volver");
-check("mientras el servicio no lo haya buscado, no se dice que no está", await shows("Unidos") && !(await shows("Sin conexión")));
+check("mientras el servicio no lo haya buscado, no se dice que no está", await shows("Unidos") && await lacks("Sin conexión"));
 await tell(having({ id: "e", name: NEW, online: true }));
 check("y en cuanto aparece, se dice cómo está", await shows("Disponible"));
 
@@ -199,7 +208,7 @@ await open("unir-numero");
 await tell({ t: "snapshot", service: "missing", state: null });
 check("si el servicio se va, lo dice, con el foco en el título", await focused() === "Slipcast no está funcionando en este PC");
 await tell(having());
-check("y cuando vuelve hay otro código, sin nada de lo de antes, y el foco también", await focused() === "Une tu celular" && !(await shows("quiere unirse")) && await browser.evaluate(`!!document.querySelector(".code path")`));
+check("y cuando vuelve hay otro código, sin nada de lo de antes, y el foco también", await focused() === "Une tu celular" && await lacks("quiere unirse") && await browser.evaluate(`!!document.querySelector(".code path")`));
 
 await open("unir-cerrado");
 check("si se cerró, hay que pedir otro código", await shows("Hubo demasiados intentos", "Pide otro código para seguir.") && !(await browser.evaluate(`!!document.querySelector(".code path")`)));
@@ -214,16 +223,16 @@ const DENIED = ["Hace falta un administrador", ADMIN];
 /** Los botones que hay, sin contar el de volver ni el de los ajustes. */
 const offers = () => browser.evaluate(`[...document.querySelectorAll("button")].map((b) => b.innerText.trim()).filter((label) => !["Volver", "Ajustes"].includes(label)).join()`);
 await open("sin-dispositivos-corriente");
-check("en una cuenta corriente, sin ninguno unido, el inicio ya lo dice y no ofrece nada", await shows("Une tu PC con tu celular", ADMIN) && await offers() === "" && !(await shows("Escanea un código")));
+check("en una cuenta corriente, sin ninguno unido, el inicio ya lo dice y no ofrece nada", await shows("Une tu PC con tu celular", ADMIN) && await offers() === "" && await lacks("Escanea un código"));
 await open("celular-antiguo-corriente");
-check("ni ofrece actualizar por cable el que ya está unido", await shows("Para actualizarla, entra en Windows con una cuenta de administrador.") && !(await shows("Actualizar por cable")));
+check("ni ofrece actualizar por cable el que ya está unido", await shows("Para actualizarla, entra en Windows con una cuenta de administrador.") && await lacks("Actualizar por cable"));
 await open("unir-corriente");
 check("en una cuenta corriente lo dice, sin código y sin ofrecer nada que no vaya a servir", await shows(...DENIED) && await offers() === "" && !(await browser.evaluate(`!!document.querySelector(".code path")`)));
 check("y un lector de pantalla se entera", (await focused()).startsWith(DENIED[0]) || (await said()).startsWith(DENIED[0]));
 await click("Volver");
 check("y se vuelve al inicio, con los que ya están unidos", await shows("moto g60", "Ver celular"));
 await open("cable-corriente");
-check("por cable también, antes de empezar", await shows(...DENIED) && await offers() === "" && !(await shows("Instalar Slipcast")));
+check("por cable también, antes de empezar", await shows(...DENIED) && await offers() === "" && await lacks("Instalar Slipcast"));
 
 await open("unir");
 check("sin nada enchufado, el cable es la segunda opción", await main() === "" && await shows("Preparar por cable"));
@@ -237,7 +246,7 @@ const moves = [];
 for (const event of [invite(), ask(3), ask(2), { t: "pairing_confirm", name: NEW }, invite("declined")]) {
   await browser.evaluate(`tell([${JSON.stringify(event)}])`);
   await sleep(60);
-  moves.push(await browser.evaluate("document.getAnimations().length"));
+  moves.push(await browser.moving());
 }
 await sleep(300);
 check("con movimiento reducido no se mueve nada, y todo se ve igual", moves.every((count) => count === 0) && await shows("En Windows se contestó que no")
@@ -261,7 +270,8 @@ const cut = (tall) => browser.evaluate(`(() => { const main = document.querySele
 const long = "Samsung Galaxy S24 Ultra de María Fernanda Rodríguez de la Oficina";
 const TIGHT = [[720, 520, "en la ventana más pequeña"], [440, 290, "con la letra al 200 %"], [360, 260, "con la letra al 200 % en la más pequeña"],
   [480, 520, "con la letra al 200 % en media pantalla"], [360, 520, "con la letra al 200 % en la más estrecha"]];
-for (const [width, height, name] of TIGHT) {
+for (const [language, how] of LANGUAGES) for (const [width, height, name] of TIGHT) {
+  spoken = language;
   const missing = [];
   for (const events of [[], [{ t: "plugged", phone: true }], [{ ...ask(3), name: long }], [{ ...ask(3), name: long }, { ...ask(2), name: long }], [{ t: "pairing_confirm", name: long }], ...["expired", "no_answer", "declined", "wrong_digits", "unattended", "reused"].map((why) => [invite(why)]),
     [{ t: "pairing_ended", paired: null, reason: "too_many_attempts" }], [{ t: "pairing_ended", paired: null, reason: "not_admin" }]]) {
@@ -273,21 +283,30 @@ for (const [width, height, name] of TIGHT) {
     await open(denied, { width, height });
     missing.push(...await cut(height > 300));
   }
-  check(`${name} no se corta nada`, missing.length === 0, missing.join(" | "));
+  check(`${name} no se corta nada${how}`, missing.length === 0, missing.join(" | "));
 }
+spoken = "es";
 
 // --- La guía de cada marca, por cable
-const BRANDS = JSON.parse(readFileSync(new URL("../../android/app/src/main/res/raw/marcas.json", import.meta.url), "utf8"));
+const brands = (folder) => JSON.parse(readFileSync(new URL(`../../android/app/src/main/res/${folder}/marcas.json`, import.meta.url), "utf8"));
+const BRANDS = brands("raw-es");
 /** Buscando el celular, con el que se bloqueó la instalación, y con el que se unió pero negó los permisos. */
 const SEARCHING = { steps: [["find", "active"], ["install", "pending"], ["grant", "pending"], ["pair", "pending"]], finished: false };
 const REFUSED = { steps: [["find", "done"], ["install", "failed"], ["grant", "pending"], ["pair", "pending"]], finished: true };
 const guided = (how, help, guide) => ({ ...wire("failed", "done", { finished: true }), ...how, help, guide });
-const guides = Object.entries(BRANDS).flatMap(([brand, { depurar = [], controlador = [], instalar = [], permitir = [] }]) => [
-  [`${brand}, depurar`, SEARCHING, "El celular está conectado, pero falta activar la depuración. Haz esto en él; si algo no aparece, búscalo con la lupa de Ajustes:", depurar],
-  [`${brand}, controlador`, SEARCHING, "Windows no tiene el controlador de este celular. Espera un minuto por si lo está instalando; si no cambia nada, haz esto:", controlador],
-  [`${brand}, instalar`, REFUSED, "El celular bloqueó la instalación. Haz esto:", instalar],
-  [`${brand}, permitir`, {}, "Ya está unido a este PC, pero el celular no dejó dar los permisos. Haz esto en él:", permitir],
-]).filter(([, , , steps]) => steps.length);
+/** Lo que presenta cada guía: activar la depuración, el controlador, la instalación y los permisos. */
+const INTROS = { es: ["El celular está conectado, pero falta activar la depuración. Haz esto en él; si algo no aparece, búscalo con la lupa de Ajustes:",
+  "Windows no tiene el controlador de este celular. Espera un minuto por si lo está instalando; si no cambia nada, haz esto:",
+  "El celular bloqueó la instalación. Haz esto:", "Ya está unido a este PC, pero el celular no dejó dar los permisos. Haz esto en él:"],
+en: ["The phone is connected, but debugging is still off. Do this on it; if you can't find something, use the search in Settings:",
+  "Windows doesn't have the driver for this phone. Wait a minute in case it's being installed; if nothing changes, do this:",
+  "The phone blocked the installation. Do this:", "It's paired with this PC, but the phone didn't allow granting the permissions. Do this on it:"] };
+const guides = Object.entries({ es: BRANDS, en: brands("raw") }).flatMap(([language, all]) => Object.entries(all).flatMap(([brand, { depurar = [], controlador = [], instalar = [], permitir = [] }]) => [
+  [`${brand}, depurar, ${language}`, SEARCHING, INTROS[language][0], depurar],
+  [`${brand}, controlador, ${language}`, SEARCHING, INTROS[language][1], controlador],
+  [`${brand}, instalar, ${language}`, REFUSED, INTROS[language][2], instalar],
+  [`${brand}, permitir, ${language}`, {}, INTROS[language][3], permitir],
+])).filter(([, , , steps]) => steps.length);
 for (const [width, height, name] of [[880, 580, "en la ventana de siempre"], ...TIGHT]) {
   await open("cable", { width, height });
   const missing = [];
@@ -310,7 +329,7 @@ check("un lector de pantalla oye la frase y sus pasos juntos", await browser.eva
 await tell({ ...guided(SEARCHING, "Haz esto en él:", ["Lo mismo.", "Lo mismo."]), problems: ["Y lo mismo.", "Y lo mismo."] });
 check("una guía que repite una frase no estropea la página", await browser.evaluate(`document.querySelectorAll("main :is([aria-live] ol, ul) > li").length`) === 4);
 await tell({ ...guided(SEARCHING, null, []), steps: [["find", "done"], ["install", "active"], ["grant", "pending"], ["pair", "pending"]] });
-check("y al dejar de hacer falta, la guía se va", !(await shows("Número de compilación")) && await shows("No desconectes el cable hasta que termine"));
+check("y al dejar de hacer falta, la guía se va", await lacks("Número de compilación") && await shows("No desconectes el cable hasta que termine"));
 
 await open("recien-instalado");
 check("así la abre el instalador: con el código delante, sin moverse ni poner el foco en nada", await shows("Une tu PC con tu celular") && await main() === "Unir sin cable"
@@ -332,7 +351,7 @@ check("la ventana sale ya puesta", !(await browser.evaluate("arrivals.some((name
 await click("Ajustes", 0, 40);
 const arriving = await browser.evaluate("document.getAnimations().some((a) => a.playState === 'running')");
 await click("Volver", 0, 40);
-check("una vista se puede usar antes de que termine de entrar", arriving && await shows("Ver celular") && !(await shows("Dispositivos")));
+check("una vista se puede usar antes de que termine de entrar", arriving && await shows("Ver celular") && await lacks("Dispositivos"));
 
 await open("sin-dispositivos");
 await click("Unir sin cable");
@@ -377,18 +396,52 @@ if (await shows("Preparar un televisor")) {
 await open("en-uso");
 check("en uso dice quién usa el PC", await shows("Está usando este PC", "lo usa moto g60", "Desconectar"));
 await click("Desconectar");
-check("y se puede cortar", !(await shows("Desconectar")) && await shows("disponible en casa y fuera"));
+check("y se puede cortar", await lacks("Desconectar") && await shows("disponible en casa y fuera"));
 await click("Enviar archivo");
 check("un envío muestra su avance", await shows("Enviando", "12 MB de 84 MB"));
 await click("Cancelar");
-check("cancelarlo no es un fallo", !(await shows("Enviando")) && !(await shows("No se pudo")));
+check("cancelarlo no es un fallo", await lacks("Enviando") && await lacks("No se pudo"));
+
+// --- Lo que envía el celular
+await open("recibiendo");
+check("lo que llega del celular se ve llegar, y no se confunde con un envío", await shows("Recibiendo Vacaciones en la playa.mp4", "31 MB de 84 MB") && await lacks("Enviando") && await browser.evaluate(`!!document.querySelector(".strip progress")`));
+await click("Cancelar");
+check("y se puede cancelar como los demás", await lacks("Recibiendo") && JSON.stringify(await requests("cancel_file")) === '[{"t":"cancel_file","transfer":1}]');
+await tell({ t: "file", transfer: 1, id: "e", name: "Vacaciones en la playa.mp4", sent: 9, size: 10, failed: true, incoming: true });
+check("sin que después parezca un fallo", await lacks("No se pudo"));
+// Una foto llega en menos de lo que se tarda en soltar el botón, y la tira pasa a la siguiente.
+await open("recibiendo");
+const stop = await browser.evaluate(`(() => { const r = [...document.querySelectorAll(".strip button")].find((b) => b.innerText.trim() === "Cancelar").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+await browser.send("Input.dispatchMouseEvent", { type: "mousePressed", ...stop, button: "left", clickCount: 1 });
+await tell({ t: "file", transfer: 1, id: "e", name: "uno.jpg", sent: 10, size: 10, failed: false, incoming: true }, { t: "file", transfer: 2, id: "e", name: "dos.jpg", sent: 1, size: 10, failed: false, incoming: true });
+await browser.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...stop, button: "left", clickCount: 1 });
+check("cancelar vale aunque la foto termine antes de soltar el botón, y una sola vez", JSON.stringify(await requests("cancel_file")) === '[{"t":"cancel_file","transfer":1}]');
+// En los dos sentidos a la vez, y solo hay sitio para uno.
+await open("recibiendo");
+const both = [];
+for (const [sent, coming] of [[5, 40], [6, 50], [7, 60]]) {
+  await tell({ t: "file", transfer: 2, id: "e", name: "a.mp4", sent, size: 10, failed: false, incoming: false });
+  both.push(await shows("Recibiendo Vacaciones", "Cancelar") && await lacks("Enviando"));
+  await tell({ t: "file", transfer: 1, id: "e", name: "Vacaciones en la playa.mp4", sent: coming * 1e6, size: 84e6, failed: false, incoming: true });
+  both.push(await shows("Recibiendo Vacaciones", `${coming} MB de 84 MB`) && await lacks("Enviando"));
+}
+check("con dos en camino, el aviso no salta de uno a otro", !both.includes(false), both.join());
+await click("Cancelar");
+check("cancelar para el que se está leyendo, y se pasa al otro", JSON.stringify(await requests("cancel_file")) === '[{"t":"cancel_file","transfer":1}]' && await shows("Enviando a.mp4"));
+await open("recibido");
+check("al terminar dice dónde quedó", await shows("Vacaciones en la playa.mp4 ya está en Descargas", "En la carpeta Slipcast, 84 MB"));
+await click("Entendido");
+check("y se quita al leerlo", await lacks("ya está en Descargas"));
+await open("recibido-fallido", { width: 440, height: 420 });
+check("si no llegó, dice qué mirar, también en una ventana pequeña", await shows("No se pudo recibir", "que quede espacio en este PC", "Entendido")
+  && await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 
 // --- Los avisos del inicio: uno solo a la vez
 const SLEEPY = { ...WAKE, sleep: { after_s: 900, modern: false, battery: false } };
 const PHONE = { id: "e", name: "moto g60", online: true, phone: { screen_on: true, locked: false, can_control: true, can_capture: true, can_type: true, battery: 82, charging: false } };
 const LIMITED = { ...PHONE, phone: { ...PHONE.phone, can_control: false } };
-const update = (step, more) => ({ t: "update", step, version: "0.5.0", news: ["Conecta más rápido."], checked_at_ms: Date.now(), problem: null, told: false, later: false, ...more });
-const sending = (sent) => ({ t: "file", transfer: 1, id: "e", name: "a.mp4", sent, size: 10, failed: false });
+const update = (step, more) => ({ t: "update", step, version: "0.5.0", news: ["Conecta más rápido."], news_en: ["Connects faster."], checked_at_ms: Date.now(), problem: null, told: false, later: false, ...more });
+const sending = (sent) => ({ t: "file", transfer: 1, id: "e", name: "a.mp4", sent, size: 10, failed: false, incoming: false });
 await open("casa");
 await tell(state({ no_picture: "no_encoder", wake: SLEEPY }, LIMITED), update("available"), { t: "pairing_ended", paired: "Tableta" }, sending(5));
 const seen = [];
@@ -415,7 +468,7 @@ check("y lo que se contestó se pide una vez", JSON.stringify(await requests("up
 
 await open("se-duerme");
 await click("Mantenerlo disponible");
-check("mantenerlo disponible enciende el ajuste, y no se vuelve a preguntar", (await requests("set_settings")).at(-1)?.settings.keep_available === true && !(await shows("se duerme solo")));
+check("mantenerlo disponible enciende el ajuste, y no se vuelve a preguntar", (await requests("set_settings")).at(-1)?.settings.keep_available === true && await lacks("se duerme solo"));
 await click("Ajustes");
 await click("Encendido");
 check("y en Ajustes se ve encendido", await browser.evaluate(`document.querySelector('[aria-label="Mantener este PC disponible"]').ariaChecked`) === "true");
@@ -424,7 +477,7 @@ await open("sin-imagen-pieza");
 await click("Abrir Configuración");
 check("si a Windows le falta una pieza, lleva a donde se agrega", await shows("Media Feature Pack") && (await requests("open_optional_features")).length === 1);
 await open("sin-imagen");
-check("si no tiene arreglo, no se ofrece ninguno", await shows("Sí puedes ver y manejar el celular desde aquí.") && !(await shows("Abrir Configuración")));
+check("si no tiene arreglo, no se ofrece ninguno", await shows("Sí puedes ver y manejar el celular desde aquí.") && await lacks("Abrir Configuración"));
 
 await open("version-lista");
 await click("Actualizar");
@@ -448,7 +501,7 @@ await tell({ t: "snapshot", service: "connecting", state: null });
 check("mientras se instala, que el servicio no conteste es lo esperado", await shows("Instalando Slipcast 0.5.0", "Slipcast se cerrará un momento y volverá solo."));
 await open("version-que-fallo");
 await click("Entendido");
-check("cómo acabó se cuenta una vez", !(await shows("no funcionó en este PC")) && (await requests("update")).at(-1)?.order === "told");
+check("cómo acabó se cuenta una vez", await lacks("no funcionó en este PC") && (await requests("update")).at(-1)?.order === "told");
 
 await open("sin-servicio");
 check("sin servicio solo se habla de eso", !(await browser.evaluate(`!!document.querySelector(".strip")`)));
@@ -480,12 +533,16 @@ check("renombrar cambia el nombre", await shows("Mi celular ñandú"));
 await click("Olvidar");
 check("olvidar pide confirmación", await shows("¿Olvidar Mi celular ñandú?", "Conservar"));
 await click("Olvidar", 0, 600);
-check("y entonces lo quita", !(await shows("Mi celular ñandú")));
+check("y entonces lo quita", await lacks("Mi celular ñandú"));
 await click("Este PC");
 const toggle = "document.querySelector('[role=switch][aria-label=\"Bloquear Windows al terminar\"]').ariaChecked";
 const before = await browser.evaluate(toggle);
 await click("Bloquear Windows al terminar");
 check("un interruptor cambia", before === "false" && await browser.evaluate(toggle) === "true");
+check("las notificaciones del celular vienen permitidas, y dice que se encienden en él", await browser.evaluate(`document.querySelector('[aria-label="Mostrar las notificaciones del celular"]').ariaChecked`) === "true"
+  && await shows("Se encienden en el celular: Ajustes, Desde el PC. Con este PC bloqueado no se ven."));
+await click("Mostrar las notificaciones del celular");
+check("y se pueden apagar aquí", (await requests("set_settings")).at(-1).settings.phone_alerts === false);
 await click("60");
 check("la fluidez cambia", await browser.evaluate("document.querySelector('.fichas [aria-pressed=true]').innerText") === "60");
 /** Si la ficha de arcilla quedó justo debajo de lo elegido. */
@@ -519,11 +576,11 @@ check("si no se duerme solo, no hay nada que encender", await shows("Este PC no 
 await click("Reiniciar y abrir el BIOS");
 check("abrir el BIOS se pregunta, con el foco en no hacerlo", await shows("¿Reiniciar este PC ahora?") && await browser.evaluate("document.activeElement.innerText") === "Ahora no");
 await click("Reiniciar");
-check("y usa la cuenta atrás de siempre", await shows("y abrirá el BIOS", "No reiniciar") && !(await shows("uno de tus dispositivos")));
+check("y usa la cuenta atrás de siempre", await shows("y abrirá el BIOS", "No reiniciar") && await lacks("uno de tus dispositivos"));
 await click("No reiniciar");
 for (const [board, steps, own] of [["msi", 4, "Resume By"], ["gigabyte", 3, "Platform Power"], ["asrock", 3, "PCIE Devices Power On"], ["hp", 3, "S5 Maximum Power Savings"], ["lenovo", 3, "Automatic Power On"]]) {
   await open(`encendido-${board}`);
-  check(`los pasos del BIOS son los de ${board}`, await shows(own) && !(await shows("APM Configuration")) && await browser.evaluate("document.querySelectorAll('ol li').length") === steps);
+  check(`los pasos del BIOS son los de ${board}`, await shows(own) && await lacks("APM Configuration") && await browser.evaluate("document.querySelectorAll('ol li').length") === steps);
 }
 await open("encendido-quiza");
 check("lo que Windows no sabe se dice, y se propone probarlo", await shows("Quizá este PC se pueda encender por la red", "pruébalo", "Reinicia el PC y pulsa Supr o F2 varias veces"));
@@ -539,7 +596,7 @@ check("y cuenta lo que encontró", await shows("Es la última que hay"));
 await click("Avisarme cuando haya una versión nueva");
 check("se puede pedir que no avise", (await requests("set_settings")).at(-1).settings.notify_updates === false);
 await open("ajustes-version-lista");
-check("la que se dejó para después sigue ahí, con todo lo que trae", await shows("Slipcast 0.5.0 está lista", "Conecta más rápido fuera de casa.", "El sonido ya no se corta", "Ahora tienes la 0.4.2.") && !(await shows("Ahora no")));
+check("la que se dejó para después sigue ahí, con todo lo que trae", await shows("Slipcast 0.5.0 está lista", "Conecta más rápido fuera de casa.", "El sonido ya no se corta", "Ahora tienes la 0.4.2.") && await lacks("Ahora no"));
 await tell(update("available", { news: ["Lo mismo.", "Lo mismo."] }));
 check("un aviso que repite una frase no estropea la página", await browser.evaluate(`document.querySelectorAll("main ul li").length`) === 2 && await shows("Lo mismo."));
 
@@ -555,7 +612,7 @@ check("se ven las licencias y se guarda el informe", (await requests("open_licen
 await sleep(3000);
 check("el botón vuelve a ser el de siempre", await shows("Guardar informe"));
 await tell({ t: "snapshot", service: "missing", state: null });
-check("sin servicio no se queda esperando la lista", await shows("Slipcast no está respondiendo en este PC.") && !(await shows("Puede mostrar su pantalla")));
+check("sin servicio no se queda esperando la lista", await shows("Slipcast no está respondiendo en este PC.") && await lacks("Puede mostrar su pantalla"));
 await tell(having(PHONE));
 check("y cuando vuelve, la pide otra vez", await shows("Puede mostrar su pantalla"));
 
@@ -576,18 +633,23 @@ const SIZES = [[880, 580, "en la ventana de siempre"], ...TIGHT, [587, 387, "con
 /** Lo que sigue mal cuando ya está todo en su sitio: al cambiar de tamaño, y más con el equipo ocupado, tarda unos cuadros. */
 const settled = async () => { for (let i = 0; ; i++) { const wrong = await beyond(); if (!wrong.length || i === 20) return wrong; await sleep(50); } };
 /** Y los que salen al pulsar un botón. */
-const NEW_FORMS = [["ajustes-conexion", "Cambiar"], ["encendido", "Reiniciar y abrir el BIOS"], ["ajustes", "Renombrar"], ["ajustes", "Olvidar"]];
-const missing = SIZES.map(() => []);
-for (const [which, button] of [...NEW_STATES.map((which) => [which]), ...NEW_FORMS]) {
-  await open(which, { still: true });
-  if (button) await click(button);
-  for (const [i, [width, height]] of SIZES.entries()) {
-    await browser.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-    await sleep(60);
-    missing[i].push(...(await settled()).map((what) => `${which}: ${what}`));
+const NEW_FORMS = [["ajustes-conexion", { es: "Cambiar", en: "Change" }], ["encendido", { es: "Reiniciar y abrir el BIOS", en: "Restart and open the BIOS" }],
+  ["ajustes", { es: "Renombrar", en: "Rename" }], ["ajustes", { es: "Olvidar", en: "Forget" }]];
+for (const [language, how] of LANGUAGES) {
+  spoken = language;
+  const missing = SIZES.map(() => []);
+  for (const [which, button] of [...NEW_STATES.map((which) => [which]), ...NEW_FORMS]) {
+    await open(which, { still: true });
+    if (button) await click(button[language]);
+    for (const [i, [width, height]] of SIZES.entries()) {
+      await browser.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+      await sleep(60);
+      missing[i].push(...(await settled()).map((what) => `${which}: ${what}`));
+    }
   }
+  SIZES.forEach(([, , name], i) => check(`las ${NEW_STATES.length + NEW_FORMS.length} pantallas nuevas caben ${name}${how}`, missing[i].length === 0, missing[i].slice(0, 8).join(" | ")));
 }
-SIZES.forEach(([, , name], i) => check(`las ${NEW_STATES.length + NEW_FORMS.length} pantallas nuevas caben ${name}`, missing[i].length === 0, missing[i].slice(0, 8).join(" | ")));
+spoken = "es";
 /** Los botones que se salen, o a los que se les parte el texto en varias líneas. */
 const broken = () => browser.evaluate(`[...document.querySelectorAll("main button, footer button")].filter((e) => { const text = document.createRange(); text.selectNodeContents(e.lastChild);
   return new Set([...text.getClientRects()].map((line) => line.top)).size > 1 || e.getBoundingClientRect().right > innerWidth; }).map((e) => e.innerText)`);
@@ -613,7 +675,7 @@ await click("Olvidar", 1);
 check("y qué se pierde al olvidarlo", await shows("¿Olvidar Celular viejo?", "Ya no podrá encender este PC"));
 await open("encendido-incompleto");
 check("si a Windows le falta algo, dice qué hacer", await shows("todavía no se puede encender", "Administrador de dispositivos", "inicio rápido"));
-check("y si el equipo no admite abrir el BIOS, no lo ofrece", !(await shows("Reiniciar y abrir")) && await shows("Reinicia el PC y pulsa Supr varias veces"));
+check("y si el equipo no admite abrir el BIOS, no lo ofrece", await lacks("Reiniciar y abrir") && await shows("Reinicia el PC y pulsa Supr varias veces"));
 
 await open("energia");
 check("la cuenta atrás ocupa la ventana", await shows("Este PC se apagará en", "No apagar"));
@@ -624,19 +686,92 @@ await open("energia");
 await key("Escape", 27);
 check("con Esc también se cancela", await shows("moto g60", "Ver celular") && (await requests("cancel_power")).length === 1);
 
+// --- En inglés
+/** Palabras que en una frase en inglés no salen, y lo que solo se escribe en español. */
+const ONLY_SPANISH = /[áéíóúñ¿¡«»]|\b(el|la|los|las|lo|de|que|para|por|con|sin|en|un|una|se|su|tu|este|esta|ya|hay|más|celular|equipo|dispositivo|ajustes|volver)\b/i;
+/** Lo que se lee y lo que oye quien usa un lector de pantalla. */
+const everything = () => browser.evaluate(`[document.body.innerText, ...[...document.querySelectorAll("*")].flatMap((e) =>
+  ["title", "aria-label", "aria-description", "placeholder", "alt"].map((name) => e.getAttribute(name) ?? ""))].join("\\n")`);
+/** Las líneas que se quedaron en español. El nombre del idioma va siempre en el suyo. */
+const foreign = async () => (await everything()).split("\n").filter((line) => line !== "Español" && ONLY_SPANISH.test(line));
+spoken = "en";
+await open("casa");
+const STATES = await browser.evaluate("states");
+const left = [];
+for (const state of STATES) {
+  await open(state, { still: true });
+  // La pantalla de unir no tiene márgenes propios: se mide como arriba.
+  const wrong = state.startsWith("unir") ? await cut(true) : await settled();
+  left.push(...(await foreign()).map((line) => `${state}: ${line}`), ...wrong.map((what) => `${state}: no cabe ${what}`));
+  const buttons = await broken();
+  if (buttons.length) left.push(`${state}: se parte ${buttons}`);
+}
+check(`en inglés, en los ${STATES.length} estados no queda nada en español, y todo cabe`, STATES.length > 80 && left.length === 0, left.slice(0, 12).join(" | "));
+await open("version-lista");
+check("lo que trae la versión nueva se cuenta en inglés", await shows("Slipcast 0.5.0 is ready", "Connects faster away from home."));
+await tell(update("available", { news: ["Conecta más rápido."], news_en: [] }));
+check("y si solo vino en español, no se mezcla", await shows("Slipcast 0.5.0 is ready", "It takes a few seconds") && (await foreign()).length === 0);
+await open("ajustes-pc");
+check("«Automático» es el de Windows", await browser.evaluate(`document.querySelector(".languages [aria-pressed=true]").innerText`) === "Automatic");
+await click("Español");
+check("y se puede elegir otro", await shows("Permitir que manejen este PC", "Automático"));
+
+spoken = "es";
+await open("diagnostico");
+check("el diagnóstico llega en el idioma de la ventana", await shows("Puede mostrar su pantalla"));
+await click("Este PC");
+const inSpanish = await everything();
+await click("English");
+check("al elegir otro idioma cambia todo en el acto, y el foco no se mueve", (await foreign()).length === 0 && await focused() === "English" && await browser.evaluate("document.documentElement.lang") === "en",
+  (await foreign()).join(" | "));
+check("la losa va con lo elegido", await under(".languages > .arcilla", ".languages [aria-pressed=true]"));
+const remains = [];
+for (const section of ["Devices", "Connection", "Power", "Version", "Diagnostics"]) {
+  await click(section);
+  remains.push(...(await foreign()).map((line) => `${section}: ${line}`));
+}
+check("y las demás secciones, y lo que cuenta el servicio", remains.length === 0 && await shows("Can show its screen"), remains.join(" | "));
+await click("Back");
+check("y el inicio", (await foreign()).length === 0 && await shows("View phone", "This PC: available at home and away"));
+await click("Settings");
+await click("This PC");
+await click("Español");
+check("de vuelta al español, está como estaba", await everything() === inSpanish);
+check("cada cambio se pide una vez", JSON.stringify((await requests("set_language")).map((r) => r.language)) === '["en","es"]');
+
 // --- El instalador: su ventana mide siempre lo mismo, y con la letra grande cabe la mitad
 const [, all] = /`([^`]+)`/.exec(readFileSync(new URL("../instalador/ui/demo.html", import.meta.url), "utf8"));
+const openInstaller = (state, language, how) => browser.open(`http://127.0.0.1:${PORT}/instalador/index.html?estado=${state}&idioma=${language}`, { width: 440, height: 560, still: true, ...how });
+/** Todo lo que dice, también a un lector de pantalla: lo que se ve, una cosa por elemento, y los nombres. */
+const everyText = () => browser.evaluate(`[...document.querySelectorAll("body *")].filter((e) => e.checkVisibility()).flatMap((e) => [e.ariaLabel, e.title, e.alt,
+  ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data)]).map((text) => (text ?? "").trim()).filter(Boolean)`);
+/** Letras que el inglés no tiene, y palabras que solo son del español. */
+const SPANISH = /[áéíóúñ¿¡«»]|\b(?:el|la|los|las|de|en|que|para|con|tu|tus|este|esta|su|y|se|por|celular|dispositivos|instalar|cerrar)\b/i;
+const mixed = [];
+for (const state of all.split(/\s+/)) {
+  await openInstaller(state, "es");
+  const spanish = await everyText();
+  await openInstaller(state, "en");
+  const english = await everyText();
+  mixed.push(...english.filter((text) => SPANISH.test(text)).map((text) => `${state}: ${text}`));
+  // Una frase igual en los dos es que está sin traducir. Lo que solo lleva cifras es igual en todas partes.
+  mixed.push(...english.filter((text) => /[a-z]{3}/i.test(text) && spanish.includes(text)).map((text) => `${state}, sin traducir: ${text}`));
+  if (english.length !== spanish.length) mixed.push(`${state}: dice ${spanish.length} cosas en español y ${english.length} en inglés`);
+  if (await browser.evaluate("document.documentElement.lang") !== "en") mixed.push(`${state}: la página no dice que está en inglés`);
+}
+check("el instalador habla un solo idioma, el que se le dice", mixed.length === 0, mixed.join(" | "));
 for (const [width, height, name] of [[440, 560, "con la letra normal"], [293, 373, "con la letra al 150 %"], [220, 280, "con la letra al 200 %"]]) {
   const wrong = [];
-  for (const state of all.split(/\s+/)) {
-    await browser.open(`http://127.0.0.1:${PORT}/instalador/index.html?estado=${state}`, { width, height, still: true });
+  for (const [state, language] of all.split(/\s+/).flatMap((state) => [[state, "es"], [state, "en"]])) {
+    await openInstaller(state, language, { width, height });
     wrong.push(...(await browser.evaluate(`(() => { const page = document.scrollingElement, wrong = [], inside = document.createRange();
       if (page.scrollWidth > innerWidth) wrong.push("a lo ancho");
       if (innerWidth === 440 && page.scrollHeight > innerHeight) wrong.push("a lo alto");
+      inside.selectNodeContents(document.querySelector("h1")); if (innerWidth === 440 && new Set([...inside.getClientRects()].map((line) => line.top)).size > 1) wrong.push("el título, en dos renglones");
       const shown = [...document.querySelectorAll("button, .avance")].filter((e) => !e.hidden && e.offsetWidth);
       for (const e of shown) { const r = e.getBoundingClientRect(); inside.selectNodeContents(e); const text = inside.getBoundingClientRect(); if (r.right > innerWidth || text.top < r.top - 1 || text.bottom > r.bottom + 1) wrong.push(e.innerText); }
       page.scrollTop = 1e6; if (shown.at(-1)?.getBoundingClientRect().bottom > innerHeight) wrong.push("no se llega al final");
-      return wrong; })()`)).map((what) => `${state}: ${what}`));
+      return wrong; })()`)).map((what) => `${state}, ${language}: ${what}`));
   }
   check(`en el instalador se lee y se alcanza todo ${name}`, wrong.length === 0, wrong.join(" | "));
 }

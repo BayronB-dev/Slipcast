@@ -86,7 +86,7 @@ fun Aviso(
         Row(Modifier.padding(start = if (conFigura) 0.dp else hueco), Arrangement.spacedBy(hueco), Alignment.CenterVertically) {
             if (conFigura) Figura(figura, lado)
             Column(Modifier.weight(1f), Arrangement.spacedBy(hueco)) {
-                Text(texto, color = Mirror.colores.tinta, style = Mirror.accion.copy(lineBreak = LineBreak.Heading))
+                Text(texto, Modifier.sinPartir(texto, Mirror.accion), Mirror.colores.tinta, style = Mirror.accion.copy(lineBreak = LineBreak.Heading))
                 for (punto in puntos) Text(punto, color = Mirror.colores.tintaSuave, style = Mirror.nota)
                 // Alineadas con el texto por la palabra, no por su zona táctil.
                 if (respuestas != null) FlowRow(Modifier.offset(x = -Tokens.Espacio.e3)) { respuestas() }

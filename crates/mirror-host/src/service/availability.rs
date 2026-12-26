@@ -4,6 +4,7 @@
 //! el servicio. El botón, la tapa y «Suspender» siguen mandando, y la pantalla se apaga cuando toque.
 
 use crate::win::{os_error, own, raw};
+use mirror_proto::Language;
 use std::io;
 use std::os::windows::io::OwnedHandle;
 use windows::core::PWSTR;
@@ -16,8 +17,13 @@ use windows::Win32::System::Threading::{
     POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
 };
 
-/// Lo que enseña `powercfg /requests`.
-const REASON: &str = "Slipcast mantiene este PC disponible para tus dispositivos";
+/// Lo que enseña `powercfg /requests`, sea quien sea quien lo ejecute.
+fn why() -> &'static str {
+    Language::of_machine().pick(
+        "Slipcast mantiene este PC disponible para tus dispositivos",
+        "Slipcast is keeping this PC available for your devices",
+    )
+}
 
 /// Mientras exista, este PC no se duerme solo. Windows la da por terminada si alguien lo suspende a mano: al
 /// despertar hay que crear otra.
@@ -25,7 +31,7 @@ pub struct StayAwake(OwnedHandle);
 
 impl StayAwake {
     pub fn begin() -> io::Result<Self> {
-        let mut reason: Vec<u16> = REASON.encode_utf16().chain([0]).collect();
+        let mut reason: Vec<u16> = why().encode_utf16().chain([0]).collect();
         let context = REASON_CONTEXT {
             Version: POWER_REQUEST_CONTEXT_VERSION,
             Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,

@@ -41,7 +41,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import dev.mirror.app.Language
 import dev.mirror.app.R
+import dev.mirror.app.core.AlertsView
 import dev.mirror.app.core.AppSettings
 import dev.mirror.app.core.DeviceKind
 import dev.mirror.app.core.Helper
@@ -68,6 +70,10 @@ class SettingsActions(
     val placeTile: () -> Unit = {},
     val placeWidget: () -> Unit = {},
     val permissions: () -> Unit = {},
+    /** Encender o apagar «Notificaciones en el PC», dar el permiso que le falta y elegir qué apps avisan. */
+    val alerts: (Boolean) -> Unit = {},
+    val alertsPermission: () -> Unit = {},
+    val alertApps: () -> Unit = {},
     val pair: () -> Unit = {},
     val select: (String) -> Unit = {},
     val forget: (String) -> Unit = {},
@@ -76,13 +82,17 @@ class SettingsActions(
     val saveReport: () -> Unit = {},
     /** Null: esta app no las lleva dentro. */
     val licenses: (() -> Unit)? = null,
+    /** Elegir el idioma. Null: el del celular. */
+    val speak: (Language?) -> Unit = {},
 )
 
 /**
  * [allowed]: los PC que pueden ver y manejar este celular. [helpers]: cómo están los ayudantes del PC elegido.
- * [model]: cómo se llama este celular si no se le pone nombre. [missing]: permisos que faltan. [tile] y [widget]: el
- * botón de los ajustes rápidos y el de la pantalla de inicio. [newVersion]: lo que se cuenta de la versión nueva;
- * null si nada. [reported]: si el informe se guardó; null mientras no se haya intentado.
+ * [model]: cómo se llama este celular si no se le pone nombre. [missing]: permisos que faltan. [lasting]: falso si Android
+ * volverá a preguntar para enseñar la pantalla. [alerts]: null si no hay ningún PC al que mandar las notificaciones, y
+ * [alertsAllowed], si Android deja leerlas. [tile] y [widget]: el botón de los ajustes rápidos y el de la pantalla de inicio. [newVersion]: lo que se cuenta de la versión nueva;
+ * null si nada. [reported]: si el informe se guardó; null mientras no se haya intentado. [language]: el idioma elegido; null, el
+ * del celular.
  */
 @Composable
 fun SettingsScreen(
@@ -96,10 +106,14 @@ fun SettingsScreen(
     version: String,
     actions: SettingsActions,
     modifier: Modifier = Modifier,
+    lasting: Boolean = true,
+    alerts: AlertsView? = null,
+    alertsAllowed: Boolean = true,
     tile: QuickSpot = QuickSpot.BY_HAND,
     widget: QuickSpot = QuickSpot.BY_HAND,
     newVersion: (@Composable () -> Unit)? = null,
     reported: Boolean? = null,
+    language: Language? = null,
 ) {
     var forgetting by remember { mutableStateOf<Peer?>(null) }
     var naming by rememberSaveable { mutableStateOf(false) }
@@ -145,8 +159,12 @@ fun SettingsScreen(
                     }
                     FilaEnlace(
                         stringResource(R.string.permisos), actions.permissions,
-                        detalle = if (missing == 0) stringResource(R.string.permisos_listos) else pluralStringResource(R.plurals.permisos_faltan, missing, missing),
+                        detalle = when {
+                            missing > 0 -> pluralStringResource(R.plurals.permisos_faltan, missing, missing)
+                            else -> stringResource(if (lasting) R.string.permisos_listos else R.string.permiso_por_ahora)
+                        },
                     )
+                    if (alerts != null) AlertRows(alerts, alertsAllowed, peers, actions)
                 }
                 Group(R.string.grupo_conexion) {
                     Switch(R.string.solo_casa, settings.lanOnly, R.string.solo_casa_detalle) { value -> update { it.copy(lanOnly = value) } }
@@ -167,6 +185,12 @@ fun SettingsScreen(
                 }
                 Group(stringResource(R.string.version, version)) {
                     newVersion?.invoke()
+                    Choice(
+                        R.string.idioma, language, actions.speak,
+                        Option(null, R.string.idioma_automatico, R.string.idioma_detalle),
+                        Option(Language.SPANISH, R.string.idioma_espanol, R.string.idioma_detalle),
+                        Option(Language.ENGLISH, R.string.idioma_ingles, R.string.idioma_detalle),
+                    )
                     FilaEnlace(
                         stringResource(R.string.informe), actions.saveReport, puesto = reported == true,
                         detalle = stringResource(
@@ -208,6 +232,27 @@ fun SettingsScreen(
             },
             alCerrar = { helping = false }, icono = R.drawable.arcilla_despertar,
         )
+    }
+}
+
+/** Las notificaciones de este celular en el PC. Encendidas, dice qué les falta para llegar. */
+@Composable
+private fun AlertRows(alerts: AlertsView, allowed: Boolean, peers: List<Peer>, actions: SettingsActions) {
+    val outdated = peers.find { alerts.on && it.id in alerts.outdated }
+    FilaInterruptor(
+        stringResource(R.string.notificaciones), alerts.on, actions.alerts,
+        detalle = if (outdated != null) stringResource(R.string.notificaciones_version, outdated.name) else stringResource(R.string.notificaciones_detalle),
+    )
+    if (!alerts.on) return
+    if (!allowed) {
+        FilaEnlace(stringResource(R.string.notificaciones_permiso), actions.alertsPermission, detalle = stringResource(R.string.notificaciones_permiso_detalle))
+    }
+    val name = stringResource(R.string.notificaciones_apps)
+    val muted = alerts.apps.keys.count { it in alerts.muted }
+    when {
+        alerts.apps.isEmpty() -> Fila(name, detalle = stringResource(R.string.notificaciones_ninguna_aun))
+        muted == 0 -> FilaEnlace(name, actions.alertApps, detalle = stringResource(R.string.notificaciones_todas))
+        else -> FilaEnlace(name, actions.alertApps, detalle = pluralStringResource(R.plurals.notificaciones_menos, muted, muted))
     }
 }
 

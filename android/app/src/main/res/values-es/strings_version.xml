@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- El PC lleva una versión más nueva -->
+    <string name="nueva">Tu PC tiene una versión más nueva de Slipcast</string>
+    <string name="nueva_detalle">Ponla también aquí. Tarda menos de un minuto.</string>
+    <string name="nueva_actualizar">Actualizar</string>
+    <string name="nueva_ahora_no">Ahora no</string>
+    <string name="nueva_trayendo">Trayendo la versión nueva desde tu PC</string>
+    <string name="nueva_trayendo_detalle">%1$d de %2$d MB</string>
+    <string name="nueva_instalando">Slipcast se cerrará un momento para actualizarse.</string>
+
+    <!-- El permiso de Android, que se da una sola vez -->
+    <string name="nueva_permiso">Falta un permiso</string>
+    <string name="nueva_permiso_detalle">Android pide permiso para que Slipcast instale su propia versión nueva. Solo hace falta una vez. En la pantalla que se abre, actívalo y vuelve.</string>
+    <!-- Solo en Android 11 -->
+    <string name="nueva_permiso_cierra">Slipcast se cerrará al activarlo. Ábrelo otra vez y seguirá donde iba.</string>
+    <string name="nueva_permiso_abrir">Abrir el permiso</string>
+
+    <!-- Por qué no pudo ser. En algunas marcas, qué hacer lo dice marcas.json. -->
+    <string name="nueva_rechazada">No se instaló</string>
+    <string name="nueva_rechazada_detalle">Puedes hacerlo cuando quieras.</string>
+    <string name="nueva_bloqueada">Este celular no deja instalar apps de fuera de la tienda</string>
+    <string name="nueva_bloqueada_detalle">Para actualizar Slipcast, conéctalo por cable a tu PC.</string>
+    <string name="nueva_fallo">Android no dejó instalar la versión nueva</string>
+    <string name="nueva_fallo_detalle">Conecta el celular por cable a tu PC para actualizarlo.</string>
+    <string name="nueva_sin_espacio">Falta espacio en el celular</string>
+    <string name="nueva_sin_espacio_detalle">Libera 100 MB y vuelve a intentarlo.</string>
+    <string name="nueva_pc_calla">Tu PC dejó de responder</string>
+    <string name="nueva_pc_calla_detalle">Inténtalo cuando esté encendido.</string>
+    <string name="nueva_cortada">Se cortó la conexión con tu PC</string>
+    <string name="nueva_cortada_detalle">La versión nueva no llegó. Toca Actualizar para traerla otra vez.</string>
+    <string name="nueva_entendido">Entendido</string>
+
+    <!-- El aviso de después -->
+    <string name="nueva_canal">Versiones nuevas</string>
+    <string name="nueva_lista">Slipcast está al día</string>
+    <string name="nueva_lista_detalle">Toca para abrirlo.</string>
+</resources>

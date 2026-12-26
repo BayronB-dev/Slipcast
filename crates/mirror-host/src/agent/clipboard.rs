@@ -19,11 +19,17 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const MAX_TEXT: usize = 1024 * 1024;
 /// Hay aplicaciones que copian en varios pasos: se espera a que terminen.
 const SETTLE: Duration = Duration::from_millis(50);
+/// Cada cuánto se vuelve a intentar poner un texto del celular. Al principio lo tendrá ocupado otra aplicación, que tarda
+/// poco. Si después sigue sin poderse, quizá es que Windows está bloqueado, y puede ser toda la noche: al desbloquear tiene
+/// que estar puesto antes de que nadie llegue a pegar.
+const RETRY: Duration = Duration::from_millis(250);
+const MAX_RETRY: Duration = Duration::from_secs(1);
 
 const TEXT: u32 = CF_UNICODETEXT.0 as u32;
 /// Mensaje propio: hay un texto que poner.
 const SET_TEXT: u32 = WM_APP;
 const SETTLE_TIMER: usize = 1;
+const RETRY_TIMER: usize = 2;
 
 /// Al soltarlo termina su hilo.
 pub struct Clipboard {
@@ -87,6 +93,7 @@ fn run(ready: Sender<u32>, texts: Receiver<String>, mut on_change: impl FnMut(St
     unsafe { AddClipboardFormatListener(window) }?;
     let _ = ready.send(unsafe { GetCurrentThreadId() });
 
+    let mut waiting: Option<Waiting> = None;
     let mut message = MSG::default();
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
         match message.message {
@@ -94,6 +101,10 @@ fn run(ready: Sender<u32>, texts: Receiver<String>, mut on_change: impl FnMut(St
                 // Volver a ponerlo reinicia la espera.
                 SetTimer(Some(window), SETTLE_TIMER, SETTLE.as_millis() as u32, None);
             },
+            WM_TIMER if message.wParam.0 == RETRY_TIMER => {
+                let _ = unsafe { KillTimer(Some(window), RETRY_TIMER) };
+                waiting = waiting.and_then(|text| text.put(window, Open::once(window)));
+            }
             WM_TIMER => {
                 let _ = unsafe { KillTimer(Some(window), SETTLE_TIMER) };
                 if let Some(text) = copied_elsewhere(window) {
@@ -103,11 +114,10 @@ fn run(ready: Sender<u32>, texts: Receiver<String>, mut on_change: impl FnMut(St
             SET_TEXT => {
                 // Si llegaron varios seguidos, solo importa el último.
                 if let Some(text) = texts.try_iter().last() {
-                    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
-                    let done =
-                        Open::with(window).is_some_and(|open| open.replace(&[(TEXT, &to_bytes(&text))]));
-                    if !done {
-                        log::warn!("no se pudo poner en el portapapeles el texto del celular");
+                    let text = Waiting::new(&text);
+                    waiting = text.put(window, Open::with(window));
+                    if waiting.is_some() {
+                        log::info!("el portapapeles está ocupado: el texto del celular espera");
                     }
                 }
             }
@@ -117,6 +127,38 @@ fn run(ready: Sender<u32>, texts: Receiver<String>, mut on_change: impl FnMut(St
         }
     }
     unsafe { DestroyWindow(window) }
+}
+
+/// Un texto del celular que hay que poner. A quien lo envió ya se le dijo que estaba copiado: se insiste hasta que lo esté.
+struct Waiting {
+    data: Vec<u8>,
+    /// El número del portapapeles cuando llegó. Cambia con cada copia.
+    copy: u32,
+    retry: Duration,
+}
+
+impl Waiting {
+    fn new(text: &str) -> Self {
+        let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+        Self { data: to_bytes(&text), copy: unsafe { GetClipboardSequenceNumber() }, retry: RETRY }
+    }
+
+    /// Lo devuelve si todavía no se puede, y deja puesto cuándo volver a intentarlo.
+    fn put(mut self, window: HWND, clipboard: Option<Open>) -> Option<Self> {
+        let Some(clipboard) = clipboard else {
+            unsafe { SetTimer(Some(window), RETRY_TIMER, self.retry.as_millis() as u32, None) };
+            self.retry = (self.retry * 2).min(MAX_RETRY);
+            return Some(self);
+        };
+        // Con él abierto ya no cambia. Cero es que Windows no lo dice.
+        let copy = unsafe { GetClipboardSequenceNumber() };
+        if copy != self.copy && copy != 0 && self.copy != 0 {
+            log::info!("se copió otra cosa antes de poder poner el texto del celular");
+        } else if !clipboard.replace(&[(TEXT, &self.data)]) {
+            log::warn!("no se pudo poner en el portapapeles el texto del celular");
+        }
+        None
+    }
 }
 
 /// Contesta los mensajes de otros hilos que están esperando respuesta.
@@ -150,8 +192,8 @@ impl Open {
     /// Otra aplicación puede tenerlo abierto un momento: se insiste.
     fn with(window: HWND) -> Option<Self> {
         for _ in 0..20 {
-            if unsafe { OpenClipboard(Some(window)) }.is_ok() {
-                return Some(Self);
+            if let Some(open) = Self::once(window) {
+                return Some(open);
             }
             // Quien está copiando espera a que conteste el dueño anterior, que
             // puede ser esta misma ventana.
@@ -159,6 +201,10 @@ impl Open {
             sleep(Duration::from_millis(10));
         }
         None
+    }
+
+    fn once(window: HWND) -> Option<Self> {
+        unsafe { OpenClipboard(Some(window)) }.is_ok().then_some(Self)
     }
 
     fn text(&self) -> Option<String> {
@@ -463,6 +509,41 @@ mod tests {
             rest(Duration::from_millis(80));
             drop(busy);
             other.wait_for("con paciencia");
+        });
+    }
+
+    /// A quien lo envió ya se le dijo que estaba copiado.
+    #[test]
+    fn el_texto_del_celular_espera_a_que_se_pueda_poner() {
+        in_own_station("el_texto_del_celular_espera_a_que_se_pueda_poner", |station| {
+            let (clipboard, seen) = station.clipboard();
+            let other = OtherApp::new();
+            for texts in [&["uno"][..], &["dos", "tres"]] {
+                let busy = Open::with(other.0).unwrap();
+                for text in texts {
+                    clipboard.set((*text).into());
+                    rest(Duration::from_millis(700));
+                }
+                drop(busy);
+                other.wait_for(texts.last().unwrap());
+            }
+            assert!(seen.recv_timeout(SETTLE * 4).is_err(), "lo del celular no debe volver");
+        });
+    }
+
+    #[test]
+    fn lo_que_espera_no_pisa_lo_que_se_copia_despues() {
+        in_own_station("lo_que_espera_no_pisa_lo_que_se_copia_despues", |station| {
+            let (clipboard, seen) = station.clipboard();
+            let other = OtherApp::new();
+            let busy = Open::with(other.0).unwrap();
+            clipboard.set("del celular".into());
+            rest(Duration::from_millis(700));
+            assert!(busy.replace(&[(TEXT, &to_bytes("del PC"))]));
+            drop(busy);
+            assert_eq!(next(&seen), "del PC");
+            rest(Duration::from_secs(2));
+            assert_eq!(other.paste().as_deref(), Some("del PC"));
         });
     }
 

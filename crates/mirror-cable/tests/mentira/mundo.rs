@@ -11,6 +11,7 @@ pub const WORLD: &str = "mundo.json";
 pub const CALLS: &str = "ordenes.jsonl";
 pub const INPUT_SERVICE: &str = "control.InputService";
 pub const KEYBOARD: &str = "control.RemoteIme";
+pub const ALERT_LISTENER: &str = "service.AlertListener";
 /// La clave pública del único PC que hay.
 pub const PC_KEY: [u8; 32] = [2; 32];
 
@@ -121,6 +122,11 @@ pub struct App {
     /// Los permisos propios de Xiaomi que tiene, por su número.
     #[serde(default)]
     pub miui: Vec<u32>,
+    /// La persona encendió «Notificaciones en el PC», y Android le deja leerlas.
+    #[serde(default)]
+    pub wants_alerts: bool,
+    #[serde(default)]
+    pub reads_alerts: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

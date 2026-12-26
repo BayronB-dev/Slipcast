@@ -1,63 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="sesion_pantalla">Pantalla del PC</string>
+    <string name="sesion_pantalla">PC screen</string>
 
     <!-- Cómo va la conexión -->
-    <string name="sesion_buscando">Buscando tu PC</string>
-    <string name="sesion_preparando">Conectado. Preparando la imagen</string>
-    <string name="sesion_cortada">Se cortó. Volviendo a conectar</string>
-    <string name="sesion_salir">Salir</string>
-    <string name="sesion_reintentar">Reintentar</string>
-    <string name="sesion_entrar_aqui">Entrar aquí</string>
-    <string name="sesion_entrar_otra_vez">Entrar otra vez</string>
+    <string name="sesion_buscando">Looking for your PC</string>
+    <string name="sesion_preparando">Connected. Getting the picture ready</string>
+    <string name="sesion_cortada">Connection lost. Reconnecting</string>
+    <string name="sesion_salir">Exit</string>
+    <string name="sesion_reintentar">Try again</string>
+    <string name="sesion_entrar_aqui">Enter here</string>
 
     <!-- Por qué terminó, y qué hacer -->
-    <string name="fin_sin_respuesta">Tu PC no responde. Puede estar apagado, suspendido o sin conexión.</string>
-    <string name="fin_perdida">Se perdió la conexión. Revisa la red de este celular y vuelve a intentarlo.</string>
-    <string name="fin_cerrada">La sesión terminó. Puedes volver a entrar cuando quieras.</string>
-    <string name="fin_rechazada">Tu PC no aceptó la conexión. Comprueba que Slipcast tenga la misma versión en los dos equipos.</string>
-    <string name="fin_olvidado">Este celular ya no está unido a tu PC. Vuelve a unirlos para entrar.</string>
-    <string name="fin_otro">Tu PC se abrió en otro celular. Si entras aquí, se cerrará allá.</string>
-    <string name="fin_sin_imagen">No llega la imagen de tu PC. Vuelve a intentarlo y, si sigue igual, reinicia Slipcast en el PC.</string>
-    <string name="fin_pantalla_apagada">La pantalla de tu PC está apagada o desconectada. Enciéndela y vuelve a intentarlo.</string>
-    <string name="fin_no_puede">Este PC no puede mostrar su pantalla aquí. Abre Slipcast en el PC para saber por qué.</string>
-    <string name="fin_apagado">Tu PC se apagó. Podrás entrar cuando vuelva a estar encendido.</string>
-    <string name="fin_reinicio">Tu PC se está reiniciando. Suele tardar alrededor de un minuto.</string>
-    <string name="fin_suspendido">Tu PC se suspendió. Podrás entrar cuando se active.</string>
+    <string name="fin_sin_respuesta">Your PC isn\'t responding. It may be off, asleep, or offline.</string>
+    <string name="fin_perdida">The connection was lost. Check this phone\'s network and try again.</string>
+    <string name="fin_rechazada">Your PC didn\'t accept the connection. Make sure both devices have the same version of Slipcast.</string>
+    <string name="fin_olvidado">This phone is no longer paired with your PC. Pair them again to enter.</string>
+    <string name="fin_otro">Your PC was opened on another phone. If you enter here, it will close there.</string>
+    <string name="fin_sin_imagen">Your PC\'s picture isn\'t coming through. Try again and, if nothing changes, restart Slipcast on the PC.</string>
+    <string name="fin_pantalla_apagada">Your PC\'s screen is off or disconnected. Turn it on and try again.</string>
+    <string name="fin_no_puede">This PC can\'t show its screen here. Open Slipcast on the PC to find out why.</string>
+    <string name="fin_apagado">Your PC shut down. You can enter when it\'s on again.</string>
+    <string name="fin_reinicio">Your PC is restarting. It usually takes about a minute.</string>
+    <string name="fin_suspendido">Your PC went to sleep. You can enter when it wakes up.</string>
 
     <!-- Lo que muestra el PC -->
-    <string name="aviso_administrador">Tu PC pide permiso de administrador</string>
-    <string name="aviso_bloqueado">Tu PC está bloqueado</string>
-    <string name="aviso_inicio">Tu PC espera que inicies sesión</string>
-    <string name="cuenta_bloquear">Tu PC se bloqueará en %1$d s</string>
-    <string name="cuenta_apagar">Tu PC se apagará en %1$d s</string>
-    <string name="cuenta_reiniciar">Tu PC se reiniciará en %1$d s</string>
-    <string name="cuenta_suspender">Tu PC se suspenderá en %1$d s</string>
-    <string name="aviso_no_se_pudo">Tu PC no permite hacerlo desde aquí</string>
-    <string name="aviso_pestana">La pestaña del borde abre el menú. Un toque con tres dedos abre el teclado.</string>
-    <string name="aviso_nada_copiado">No hay texto copiado en este celular</string>
-    <string name="aviso_texto_largo">El texto copiado es demasiado largo</string>
+    <string name="aviso_administrador">Your PC is asking for administrator permission</string>
+    <string name="aviso_bloqueado">Your PC is locked</string>
+    <string name="aviso_inicio">Your PC is waiting for you to sign in</string>
+    <string name="cuenta_bloquear">Your PC will lock in %1$d s</string>
+    <string name="cuenta_apagar">Your PC will shut down in %1$d s</string>
+    <string name="cuenta_reiniciar">Your PC will restart in %1$d s</string>
+    <string name="cuenta_suspender">Your PC will go to sleep in %1$d s</string>
+    <string name="aviso_no_se_pudo">Your PC doesn\'t allow that from here</string>
+    <string name="aviso_pestana">The tab on the edge opens the menu. A three-finger tap opens the keyboard.</string>
+    <string name="aviso_nada_copiado">There\'s no copied text on this phone</string>
+    <string name="aviso_texto_largo">The copied text is too long</string>
 
     <!-- Menú de la pestaña -->
-    <string name="menu_abrir">Abrir el menú de la sesión</string>
-    <string name="menu_cerrar">Cerrar el menú</string>
-    <string name="menu_teclado">Teclado</string>
-    <string name="menu_girar">Girar la pantalla</string>
-    <string name="menu_sonido">Sonido</string>
-    <string name="menu_volumen">Volumen</string>
-    <string name="menu_volumen_bajar">Bajar el volumen</string>
-    <string name="menu_volumen_subir">Subir el volumen</string>
-    <string name="menu_puntero">Puntero</string>
-    <string name="menu_panel">Panel táctil</string>
-    <string name="menu_directo">Toque directo</string>
-    <string name="menu_pantalla">Pantalla</string>
-    <string name="menu_calidad">Calidad</string>
-    <string name="menu_automatica">Automática</string>
-    <string name="menu_fluida">Fluida</string>
-    <string name="menu_nitida">Nítida</string>
-    <string name="menu_datos">Datos de rendimiento</string>
-    <string name="menu_bloquear">Bloquear el PC</string>
-    <string name="menu_desconectar">Desconectar</string>
+    <string name="menu_abrir">Open the session menu</string>
+    <string name="menu_cerrar">Close the menu</string>
+    <string name="menu_teclado">Keyboard</string>
+    <string name="menu_girar">Rotate</string>
+    <string name="menu_sonido">Sound</string>
+    <string name="menu_volumen">Volume</string>
+    <string name="menu_volumen_bajar">Volume down</string>
+    <string name="menu_volumen_subir">Volume up</string>
+    <string name="menu_puntero">Pointer</string>
+    <string name="menu_panel">Touchpad</string>
+    <string name="menu_directo">Direct touch</string>
+    <string name="menu_pantalla">Screen</string>
+    <string name="menu_calidad">Quality</string>
+    <string name="menu_automatica">Automatic</string>
+    <string name="menu_fluida">Smooth</string>
+    <string name="menu_nitida">Sharp</string>
+    <string name="menu_datos">Performance stats</string>
+    <string name="menu_bloquear">Lock PC</string>
+    <string name="menu_desconectar">Disconnect</string>
 
     <!-- Barra de teclas -->
     <string name="tecla_esc" translatable="false">Esc</string>
@@ -65,39 +63,39 @@
     <string name="tecla_ctrl" translatable="false">Ctrl</string>
     <string name="tecla_alt" translatable="false">Alt</string>
     <string name="tecla_win" translatable="false">Win</string>
-    <string name="tecla_mayus">Mayús</string>
-    <string name="tecla_supr">Supr</string>
-    <string name="tecla_inicio">Inicio</string>
-    <string name="tecla_fin">Fin</string>
-    <string name="tecla_re_pag">Re Pág</string>
-    <string name="tecla_av_pag">Av Pág</string>
+    <string name="tecla_mayus">Shift</string>
+    <string name="tecla_supr">Del</string>
+    <string name="tecla_inicio">Home</string>
+    <string name="tecla_fin">End</string>
+    <string name="tecla_re_pag">PgUp</string>
+    <string name="tecla_av_pag">PgDn</string>
     <string name="tecla_f" translatable="false">F%1$d</string>
-    <string name="tecla_izquierda">Flecha izquierda</string>
-    <string name="tecla_derecha">Flecha derecha</string>
-    <string name="tecla_arriba">Flecha arriba</string>
-    <string name="tecla_abajo">Flecha abajo</string>
-    <string name="tecla_una_vez">Para la siguiente tecla</string>
-    <string name="tecla_fija">Fija</string>
+    <string name="tecla_izquierda">Left arrow</string>
+    <string name="tecla_derecha">Right arrow</string>
+    <string name="tecla_arriba">Up arrow</string>
+    <string name="tecla_abajo">Down arrow</string>
+    <string name="tecla_una_vez">For the next key</string>
+    <string name="tecla_fija">Held down</string>
     <string name="barra_funciones" translatable="false">F1–12</string>
-    <string name="barra_atajos">Atajos</string>
-    <string name="barra_volver">Teclas</string>
-    <string name="barra_teclado">Mostrar u ocultar el teclado del celular</string>
+    <string name="barra_atajos">Shortcuts</string>
+    <string name="barra_volver">Keys</string>
+    <string name="barra_teclado">Show or hide the phone\'s keyboard</string>
 
     <!-- Atajos -->
-    <string name="atajo_copiar">Copiar</string>
-    <string name="atajo_pegar">Pegar</string>
-    <string name="atajo_pegar_celular">Pegar del celular</string>
-    <string name="atajo_deshacer">Deshacer</string>
-    <string name="atajo_ventana">Cambiar de ventana</string>
-    <string name="atajo_escritorio">Escritorio</string>
-    <string name="atajo_inicio">Menú Inicio</string>
-    <string name="atajo_tareas">Administrador de tareas</string>
-    <string name="atajo_seguridad">Ctrl+Alt+Supr</string>
+    <string name="atajo_copiar">Copy</string>
+    <string name="atajo_pegar">Paste</string>
+    <string name="atajo_pegar_celular">Paste from the phone</string>
+    <string name="atajo_deshacer">Undo</string>
+    <string name="atajo_ventana">Switch windows</string>
+    <string name="atajo_escritorio">Desktop</string>
+    <string name="atajo_inicio">Start menu</string>
+    <string name="atajo_tareas">Task Manager</string>
+    <string name="atajo_seguridad">Ctrl+Alt+Del</string>
 
     <!-- Datos de rendimiento -->
-    <string name="datos_cuadros">%1$d cuadros/s</string>
-    <string name="datos_retraso">retraso %1$d ms</string>
-    <string name="datos_red">red %1$d ms</string>
-    <string name="datos_tasa">%1$.1f Mbps</string>
-    <string name="datos_perdida">pérdida %1$.1f %%</string>
+    <string name="datos_cuadros">%1$d frames/s</string>
+    <string name="datos_retraso">delay %1$d ms</string>
+    <string name="datos_red">network %1$d ms</string>
+    <string name="datos_tasa" translatable="false">%1$.1f Mbps</string>
+    <string name="datos_perdida">loss %1$.1f%%</string>
 </resources>

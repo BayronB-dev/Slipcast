@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Recién unidos sin cable, en el inicio. Se contesta con «Not now» o con esto -->
+    <string name="ofrecer_manejar">Control this phone from %s too?</string>
+    <string name="ofrecer_manejar_si">Set it up</string>
+
+    <!-- Permisos: los pasos, uno a uno. Los dos primeros los dice el lector de pantalla junto a cada paso -->
+    <string name="paso_hecho">Done</string>
+    <string name="paso_actual">Current step</string>
+    <string name="tres_puntos">the three dots</string>
+    <string name="permisos_con_cable">With the USB cable, it\'s done for you: on the PC, click “Set up with a cable”.</string>
+    <!-- Verlo se aceptó a mano, y Android volverá a preguntar -->
+    <string name="permiso_por_ahora">Ready for now</string>
+
+    <!-- Las notificaciones de este celular en el PC -->
+    <string name="permiso_notificaciones">Read the notifications</string>
+    <string name="permiso_notificaciones_detalle">To show this phone\'s notifications on your PC.</string>
+    <string name="notificaciones">Notifications on the PC</string>
+    <string name="notificaciones_detalle">What this phone notifies you about will also show on the PC.</string>
+    <string name="notificaciones_version">Update Slipcast on %s to see them there.</string>
+    <string name="notificaciones_permiso">An Android permission is missing</string>
+    <string name="notificaciones_permiso_detalle">Tap here to let Slipcast read the notifications.</string>
+    <string name="notificaciones_pregunta">See this phone\'s notifications on your PC?</string>
+    <string name="notificaciones_aviso">The PC will show what they say, such as the messages you get. They travel encrypted from one device to the other: no one else can read them.</string>
+    <string name="notificaciones_apps">Which apps notify you</string>
+    <string name="notificaciones_todas">All of them</string>
+    <plurals name="notificaciones_menos">
+        <item quantity="one">All but one</item>
+        <item quantity="other">All but %d</item>
+    </plurals>
+    <string name="notificaciones_ninguna_aun">All of them. Once an app shows up on the PC, you can turn it off here.</string>
+    <string name="notificaciones_apps_texto">These are the ones that have already shown up on the PC. Turn off any you don\'t want to see there.</string>
+</resources>

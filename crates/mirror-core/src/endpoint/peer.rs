@@ -131,6 +131,8 @@ pub(super) struct Peer {
     pub passing: Telling,
     /// Desde dónde llegó su último mensaje, y cuándo.
     pub heard_from: Option<(SocketAddr, Instant)>,
+    /// No contestó a la última notificación, y desde entonces no se sabe nada de él.
+    pub lost_alert: bool,
     status: Status,
     /// Lo que quiere ver el celular.
     want: SessionWant,
@@ -178,6 +180,7 @@ impl Peer {
             telling: Telling::default(),
             passing: Telling::default(),
             heard_from: None,
+            lost_alert: false,
             status: Status::Idle,
             want: SessionWant::default(),
             view: None,
@@ -1092,6 +1095,14 @@ impl Peer {
     }
 
     pub fn send_bulk(&mut self, msg: BulkMsg, now: Instant) {
+        if let BulkMsg::Cancel { id: cancelled } = msg {
+            // Con una subida lenta, lo que espera tardaría en salir, y si es pequeño llegaría entero.
+            let theirs = |msg: &BulkMsg| match msg {
+                BulkMsg::Chunk { id, .. } | BulkMsg::Done { id } => *id == cancelled,
+                _ => false,
+            };
+            self.files.retain(|msg| !theirs(msg));
+        }
         if self.active(now).is_none() {
             log::debug!("trozo de archivo sin conexión");
         } else if self.files.len() == MAX_FILES {
@@ -1178,7 +1189,7 @@ impl Link {
 }
 
 /// Anota la hora de un mensaje. Falso si es algo más viejo que el último: se quedó por el camino.
-fn in_order(last_ms: &mut u64, sent_ms: u64) -> bool {
+pub(super) fn in_order(last_ms: &mut u64, sent_ms: u64) -> bool {
     let late = last_ms.checked_sub(sent_ms).is_some_and(|ms| (1..REORDERED_MS).contains(&ms));
     if !late {
         *last_ms = sent_ms;

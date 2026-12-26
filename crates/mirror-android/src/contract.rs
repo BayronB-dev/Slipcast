@@ -7,6 +7,7 @@
 //!
 //! Los identificadores de 64 bits viajan como texto, porque no caben en un `Long`.
 
+pub use mirror_core::sending::SendEnd;
 use mirror_core::{DisconnectReason, NearPc, PairingError, PathInfo, Reachability};
 use mirror_proto::cloud::MemberPresence;
 use mirror_proto::ipc::Outdated;
@@ -97,6 +98,21 @@ pub enum CommandJson {
     Farewell {
         reason: FarewellReason,
     },
+    /// Enseñar en el PC una notificación de este celular. Funciona sin sesión abierta. Responde `alert_ended`. Con la
+    /// misma `key` sustituye a la anterior.
+    Alert {
+        peer: DeviceId,
+        key: String,
+        package: String,
+        app: String,
+        title: String,
+        text: String,
+    },
+    /// Esa ya no está en el celular. Responde lo mismo.
+    AlertGone {
+        peer: DeviceId,
+        key: String,
+    },
 
     // --- Con sesión abierta ---
     StartView {
@@ -156,6 +172,17 @@ pub enum CommandJson {
     PhoneSound {
         peer: DeviceId,
         state: PhoneSound,
+    },
+    /// Texto para el portapapeles de ese PC, hasta `MAX_SHARED_TEXT`. Como un archivo entregado con `sendFile`: el `id`
+    /// lo elige la app, hace falta conexión y termina con `send_ended`.
+    SendText {
+        peer: DeviceId,
+        id: u32,
+        text: String,
+    },
+    /// Ya no se quiere enviar ese archivo o ese texto.
+    CancelSend {
+        id: u32,
     },
 }
 
@@ -251,6 +278,12 @@ pub enum EventJson {
     WakeResult {
         peer: DeviceId,
         sent: bool,
+    },
+    /// El PC recibió la notificación, o su retirada; o, sin `ok`, no contestó.
+    AlertEnded {
+        peer: DeviceId,
+        key: String,
+        ok: bool,
     },
 
     // --- Con sesión abierta ---
@@ -354,6 +387,20 @@ pub enum EventJson {
     SetAudio {
         peer: DeviceId,
         enabled: bool,
+    },
+    /// Lo que ese PC confirmó de un archivo que le envía este celular. El primero, con cero, dice que ya le toca; si se
+    /// corta la conexión, vuelve a empezar.
+    SendProgress {
+        peer: DeviceId,
+        id: u32,
+        sent: u64,
+        size: u64,
+    },
+    /// Cada envío termina una sola vez.
+    SendEnded {
+        peer: DeviceId,
+        id: u32,
+        how: SendEnd,
     },
 }
 
@@ -468,8 +515,8 @@ mod tests {
     #[test]
     fn los_ejemplos_coinciden_y_cubren_todo() {
         // Quien añada una variante debe añadir también su ejemplo.
-        assert_eq!(check::<CommandJson>("commands").len(), 31);
-        assert_eq!(check::<EventJson>("events").len(), 41);
+        assert_eq!(check::<CommandJson>("commands").len(), 35);
+        assert_eq!(check::<EventJson>("events").len(), 44);
         assert_eq!(check::<InputJson>("inputs").len(), 7);
         check::<Config>("config");
         check::<DecoderJson>("decoders");
@@ -480,6 +527,13 @@ mod tests {
     fn la_etiqueta_del_registro_es_la_misma_en_los_dos_lados() {
         let all: Value = serde_json::from_str(EXAMPLES).unwrap();
         assert_eq!(all["log_tag"], LOG_TAG);
+    }
+
+    /// Uno más largo no cabría en un mensaje, y el PC nunca contestaría.
+    #[test]
+    fn los_dos_lados_cortan_el_texto_por_el_mismo_sitio() {
+        let all: Value = serde_json::from_str(EXAMPLES).unwrap();
+        assert_eq!(all["max_shared_text"], MAX_SHARED_TEXT);
     }
 
     #[test]

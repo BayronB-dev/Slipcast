@@ -3,6 +3,7 @@
 //! cruzan: cada regla que se rompe es algo que le pasaría a alguien.
 
 use super::*;
+use mirror_core::files::FileEvent;
 use std::collections::BTreeSet;
 
 const PHONES: usize = 3;
@@ -10,6 +11,9 @@ const PHONES: usize = 3;
 const UNUSED: Duration = Duration::from_secs(60);
 /// Lo que tarda en quedar todo en su sitio cuando ya nadie toca nada.
 const CALM: Duration = Duration::from_secs(320);
+/// Lo que puede dormir el PC de una calma a otra, en horas. A las doce se deja de esperar a quien no oyó que le llegó algo,
+/// y eso ya lo prueba `untold`.
+const MAX_SLEEP: u64 = 11;
 
 struct Random(u64);
 
@@ -52,6 +56,10 @@ struct Phone {
     called: bool,
     /// La oferta que aceptó, y lo que lleva recibido.
     offer: Option<(u32, u64)>,
+    /// Lo que está enviando él, y lo que mide.
+    sending: Option<(u32, u64)>,
+    /// Lo que se canceló durante un corte: el PC no lo sabe hasta que vuelve.
+    given_up: Option<u32>,
     idle_since: Option<Instant>,
     /// Lo que el PC le dice durante un corte llega al volver.
     held: Vec<CtlMsg>,
@@ -92,6 +100,10 @@ enum What {
     AgentReady,
     AgentFrame(u32),
     AgentGone,
+    /// Ya se sabe si hay dónde dejar ese archivo.
+    Landing(usize, u32),
+    /// Se escribe otro trozo.
+    Write(usize, u32),
 }
 
 enum Step {
@@ -112,6 +124,14 @@ struct Day {
     machine: Machine,
     windows: BTreeMap<UiId, Window>,
     last_ui: UiId,
+    /// Hace de quien escribe los archivos que envían los celulares: los que tiene, y lo que lleva de cada uno.
+    writing: BTreeMap<(usize, u32), u64>,
+    last_offer: u32,
+    /// Los que llegaron enteros de cada celular y todavía no se han contado.
+    untold: [u32; PHONES],
+    awake: bool,
+    /// Las horas que lleva dormido desde la última calma.
+    slept: u64,
     due: BTreeMap<(Instant, u64), What>,
     order: u64,
     /// La puerta está abierta en el núcleo, y a quién se le preguntó.
@@ -140,6 +160,11 @@ impl Day {
             machine,
             windows: BTreeMap::new(),
             last_ui: 0,
+            writing: BTreeMap::new(),
+            last_offer: PHONE_TRANSFER,
+            untold: [0; PHONES],
+            awake: false,
+            slept: 0,
             due: BTreeMap::new(),
             order: 0,
             door: false,
@@ -242,7 +267,85 @@ impl Day {
                 }
             }
             What::AgentFrame(_) => {}
+            What::Landing(n, id) => self.land(n, id),
+            What::Write(n, id) => self.write(n, id),
         }
+    }
+
+    // --- Los archivos que envían los celulares
+
+    fn offer(&mut self, n: usize, size: u64) {
+        self.last_offer += 1;
+        let id = self.last_offer;
+        self.phones[n].sending = Some((id, size));
+        // Siempre el mismo nombre: así también se cruza uno con otro.
+        let msg = BulkMsg::Offer { id, name: "x".into(), size };
+        self.core(Event::Bulk { peer: Self::id(n), msg });
+    }
+
+    /// Lo que le llega a quien los escribe, que contesta desde otro hilo.
+    fn received(&mut self, n: usize, msg: BulkMsg) {
+        let peer = Self::id(n);
+        match msg {
+            BulkMsg::Offer { id, name, size } => {
+                self.writing.insert((n, id), 0);
+                self.arrives(FileEvent::Offered { peer, id, name, size });
+            }
+            BulkMsg::Cancel { id } => self.unwritten(n, id),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn arrives(&mut self, event: FileEvent) {
+        self.later(Duration::ZERO, What::Input(Input::Arriving(Effect::Event(event))));
+    }
+
+    fn answers(&mut self, n: usize, msg: BulkMsg) {
+        self.later(Duration::ZERO, What::Input(Input::Arriving(Effect::Send(Self::id(n), msg))));
+    }
+
+    /// Ya no se escribe más de ese, y no está entero.
+    fn unwritten(&mut self, n: usize, id: u32) {
+        if self.writing.remove(&(n, id)).is_some() {
+            self.arrives(FileEvent::Ended { peer: Self::id(n), id, ok: false });
+        }
+    }
+
+    fn land(&mut self, n: usize, id: u32) {
+        let found = !self.random.one_in(8);
+        let place = if found { Ok(place()) } else { Err(Some(place().session)) };
+        self.give(Input::Landed { peer: Self::id(n), id, place });
+        if !self.writing.contains_key(&(n, id)) {
+            // Se canceló mientras tanto.
+            self.arrives(FileEvent::Ended { peer: Self::id(n), id, ok: false });
+        } else if found {
+            self.answers(n, BulkMsg::Accept { id });
+            self.later(Duration::from_millis(5), What::Write(n, id));
+        } else {
+            self.answers(n, BulkMsg::Declined { id, why: Declined::NoSpace });
+            self.unwritten(n, id);
+        }
+    }
+
+    fn write(&mut self, n: usize, id: u32) {
+        let peer = Self::id(n);
+        let sending =
+            self.phones[n].sending.filter(|(sent, _)| *sent == id && self.phones[n].link == Link::Up);
+        let Some(received) = self.writing.get_mut(&(n, id)) else { return };
+        if let Some((_, size)) = sending {
+            *received = (*received + size / 3 + 1).min(size);
+            let received = *received;
+            if received == size {
+                self.writing.remove(&(n, id));
+                self.untold[n] += 1;
+                self.give(Input::Arriving(Effect::Event(FileEvent::Progress { peer, id, received, size })));
+                self.give(Input::Arriving(Effect::Event(FileEvent::Ended { peer, id, ok: true })));
+                return self.answers(n, BulkMsg::Progress { id, received });
+            }
+            self.give(Input::Arriving(Effect::Event(FileEvent::Progress { peer, id, received, size })));
+        }
+        let delay = self.random.ms(20, 900);
+        self.later(delay, What::Write(n, id));
     }
 
     fn secure(&mut self, secure: bool) {
@@ -276,6 +379,17 @@ impl Day {
                 let want = SessionWant { view_pc: view.is_some(), view_phone: false };
                 self.core(Event::Connecting { peer, want, view, asked: false });
                 self.connected(n);
+                if let Some(id) = self.phones[n].given_up.take() {
+                    self.core(Event::Bulk { peer, msg: BulkMsg::Cancel { id } });
+                }
+                // Lo que iba a medias se perdió con la conexión anterior: empieza otra vez.
+                if let Some((id, size)) = self.phones[n].sending {
+                    // Si la app se cerró y se volvió a compartir, ya no hay quien diga que aquel no sigue.
+                    if !self.random.one_in(4) {
+                        self.core(Event::Bulk { peer, msg: BulkMsg::Cancel { id } });
+                    }
+                    self.offer(n, size);
+                }
             }
             Step::Lost if self.phones[n].link == Link::Interrupted => {
                 self.drop_link(n);
@@ -381,14 +495,20 @@ impl Day {
                 Output::Core(command) => self.command(command),
                 Output::Agent(message) => self.agent_hears(message),
                 Output::Ui(ui, event) => self.told(ui, event),
+                Output::InSession { uis, event, .. } => {
+                    uis.into_iter().for_each(|ui| self.told(ui, event.clone()));
+                }
                 Output::RestartAgent => {
                     let delay = self.random.ms(5, 200);
                     self.later(delay, What::AgentGone);
                 }
                 Output::OpenFile { transfer, .. } | Output::OpenApp { transfer } => {
                     let size = [0, 100, 90_000, 2_000_000][self.random.below(4) as usize];
-                    let news =
-                        if self.random.one_in(10) { News::Failed("x".into()) } else { News::Opened { size } };
+                    let news = if self.random.one_in(10) {
+                        News::failed(&std::io::ErrorKind::NotFound.into())
+                    } else {
+                        News::Opened { size }
+                    };
                     let delay = self.random.ms(1, 400);
                     self.later(delay, What::Input(Input::File { transfer, news }));
                 }
@@ -402,6 +522,22 @@ impl Day {
                     let delay = self.random.ms(600, 60_000);
                     self.later(delay, What::Input(Input::Answered { token, answer }));
                 }
+                Output::Receive(peer, msg) => self.received(Self::of(peer), msg),
+                Output::SaveFile { peer, id, .. } => {
+                    let delay = self.random.ms(1, 700);
+                    self.later(delay, What::Landing(Self::of(peer), id));
+                }
+                Output::DropFile { peer, id } => {
+                    self.answers(Self::of(peer), BulkMsg::Cancel { id });
+                    self.unwritten(Self::of(peer), id);
+                }
+                Output::DropFiles(peer) => {
+                    let n = Self::of(peer);
+                    let left: Vec<_> = self.writing.keys().filter(|(of, _)| *of == n).copied().collect();
+                    left.into_iter().for_each(|(n, id)| self.unwritten(n, id));
+                }
+                Output::StayAwake(yes) => self.awake = yes,
+                Output::Arrived { uis, arrived } => self.finds_out(&uis, arrived),
                 Output::TestVideo => {
                     self.later(Duration::from_secs(25), What::Input(Input::VideoTested(Vec::new())));
                 }
@@ -423,10 +559,15 @@ impl Day {
                 self.step_later(n, delay, Step::Answer);
             }
             Command::Disconnect { peer } => {
+                let phone = &self.phones[Self::of(peer)];
+                // Durante un corte puede no haberse enterado de que ya no se quiere.
+                let busy = phone.link == Link::Up && phone.sending.is_some();
+                self.rule(!busy, "se le cuelga a un celular que está enviando algo");
                 self.phones[Self::of(peer)].called = false;
                 self.hang_up(Self::of(peer), DisconnectReason::Local);
             }
             Command::Forget { peer } => {
+                self.untold[Self::of(peer)] = 0;
                 let phone = &mut self.phones[Self::of(peer)];
                 (phone.paired, phone.called) = (false, false);
                 self.hang_up(Self::of(peer), DisconnectReason::Forgotten);
@@ -493,7 +634,14 @@ impl Day {
 
     fn bulk(&mut self, n: usize, msg: BulkMsg) {
         let delay = self.random.ms(1, 60);
+        let sending = self.phones[n].sending.map(|(id, _)| id);
         let answer = match msg {
+            // Lo que se contesta a lo que envía él: falló, o ya está entero.
+            BulkMsg::Declined { id, .. } | BulkMsg::Cancel { id } | BulkMsg::Progress { id, .. }
+                if sending == Some(id) =>
+            {
+                return self.phones[n].sending = None;
+            }
             BulkMsg::Offer { id, .. } | BulkMsg::OfferApp { id, .. } => match self.random.below(8) {
                 0 => BulkMsg::Refuse { id },
                 1 if !self.calm => return,
@@ -564,6 +712,23 @@ impl Day {
         }
     }
 
+    /// Lo que llegó de un celular solo lo oye quien lo recibió, y puede no estar.
+    fn finds_out(&mut self, uis: &[UiId], arrived: Arrived) {
+        self.rule(
+            uis.iter().all(|ui| self.windows.contains_key(ui)),
+            "se le cuenta algo a una ventana cerrada",
+        );
+        if !self.calm && self.random.one_in(4) {
+            let delay = self.random.ms(1, 50);
+            return self.later(delay, What::Input(Input::Untold(arrived.into())));
+        }
+        if let UiEvent::FilesReceived { id, count, .. } = arrived.event {
+            let left = self.untold[Self::of(id)].checked_sub(count);
+            self.rule(left.is_some(), "se cuentan más archivos de los que llegaron");
+            self.untold[Self::of(id)] = left.unwrap_or_default();
+        }
+    }
+
     // --- Lo que hace la gente, y lo que le pasa al equipo
 
     fn open_window(&mut self) {
@@ -580,7 +745,7 @@ impl Day {
         let n = self.random.below(PHONES as u64) as usize;
         let ui = *self.windows.keys().nth(self.random.below(self.windows.len() as u64) as usize).unwrap();
         let (peer, link) = (Self::id(n), self.phones[n].link);
-        let what = self.random.below(41);
+        let what = self.random.below(46);
         self.note(|| format!("{what} con {n} ({link:?}) y la ventana {ui}"));
         match what {
             0..=4 if self.phones[n].paired && link == Link::Down => self.connecting(n, true),
@@ -688,10 +853,27 @@ impl Day {
             }
             37 if link == Link::Up => self.core(Event::Input { peer, events: press() }),
             38 if link == Link::Up => self.core(Event::Bulk { peer, msg: BulkMsg::WantApp }),
-            39 if self.random.one_in(4) => self.sleep(),
+            39 if self.slept < MAX_SLEEP && self.random.one_in(4) => self.sleep(),
             40 => {
                 let locked = !self.bench.hub.session.1;
                 self.give(Input::Desktop { user_session: true, locked });
+            }
+            41..=43 if link == Link::Up && self.phones[n].sending.is_none() => {
+                let size = [0, 100, 90_000][self.random.below(3) as usize];
+                self.offer(n, size);
+            }
+            // La persona lo cancela en el celular.
+            44 => {
+                let sending = self.phones[n].sending.take().map(|(id, _)| id);
+                match (link, sending) {
+                    (Link::Up, Some(id)) => self.core(Event::Bulk { peer, msg: BulkMsg::Cancel { id } }),
+                    (Link::Interrupted, Some(id)) => self.phones[n].given_up = Some(id),
+                    _ => {}
+                }
+            }
+            45 if link == Link::Up => {
+                let msg = BulkMsg::Text { id: PHONE_TRANSFER, text: "x".into() };
+                self.core(Event::Bulk { peer, msg });
             }
             _ => {}
         }
@@ -707,7 +889,9 @@ impl Day {
     fn sleep(&mut self) {
         self.give(Input::Leaving(FarewellReason::Suspend));
         self.pass(Duration::from_millis(5));
-        let hours = Duration::from_secs(3600 * (1 + self.random.below(9)));
+        let hours = (1 + self.random.below(9)).min(MAX_SLEEP - self.slept);
+        self.slept += hours;
+        let hours = Duration::from_secs(3600 * hours);
         self.bench.now += hours;
         // Dormido no pasó nada: lo que venía de camino sigue de camino.
         self.due = std::mem::take(&mut self.due)
@@ -760,9 +944,13 @@ impl Day {
     /// Con todo sano y sin que nadie toque nada, cada cosa acaba en su sitio.
     fn settle(&mut self) {
         self.note(|| "calma".into());
-        self.calm = true;
+        (self.calm, self.slept) = (true, 0);
         self.recover();
-        self.give(Input::Desktop { user_session: true, locked: false });
+        // Quien no estaba para oír lo que llegó vuelve y desbloquea.
+        self.pass(Duration::from_millis(100));
+        for locked in [true, false] {
+            self.give(Input::Desktop { user_session: true, locked });
+        }
         // La persona cierra la pantalla de unir y no deja ninguna cuenta atrás a medias.
         for ui in self.windows.keys().copied().collect::<Vec<_>>() {
             if std::mem::take(&mut self.windows.get_mut(&ui).unwrap().joining) {
@@ -785,6 +973,9 @@ impl Day {
         let hub = &self.bench.hub;
         let sending = hub.transfers.any_peer().map(|id| (Self::of(id), hub.link(id)));
         self.rule(sending.is_none(), &format!("un envío no termina nunca: {sending:?}"));
+        self.rule(!hub.arrivals.any() && self.writing.is_empty(), "algo no termina de llegar nunca");
+        self.rule(self.untold == [0; PHONES], "llegaron archivos y nadie lo contó");
+        self.rule(!self.awake, "el PC ya no se duerme solo");
         for window in self.windows.values() {
             self.rule(window.phone.is_none() || recent(window.frame_at), "un visor se quedó llamando");
             self.rule(!window.counting, "una ventana sigue contando para apagar el PC");
@@ -809,7 +1000,7 @@ impl Day {
         let now = self.bench.now;
         for n in 0..PHONES {
             let phone = &mut self.phones[n];
-            let unused = phone.link == Link::Up && !phone.sees && !phone.shows;
+            let unused = phone.link == Link::Up && !phone.sees && !phone.shows && phone.sending.is_none();
             if !unused {
                 phone.idle_since = None;
             } else if now >= *phone.idle_since.get_or_insert(now) + UNUSED {

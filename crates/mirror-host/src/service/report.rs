@@ -5,6 +5,7 @@
 use super::machine::webview_version;
 use crate::journal::{last_lines, tail};
 use mirror_proto::report::clean;
+use mirror_proto::Language;
 use std::path::Path;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
@@ -16,19 +17,29 @@ const WINDOW: (usize, usize) = (200, 64 * 1024);
 const VERSIONS: (usize, usize) = (80, 12 * 1024);
 
 /// `lines`: lo de Diagnóstico. `names`: los nombres propios que se conocen, y con qué cambiarlos. `window`: el
-/// registro de la ventana, que el servicio no puede leer.
-pub fn write(lines: &[(String, String)], names: &[(String, String)], window: &str, logs: &Path) -> String {
+/// registro de la ventana, que el servicio no puede leer. `language`: el de la persona que lo guarda, que lo puede leer
+/// antes de enviarlo. Los registros van como están, en español.
+pub fn write(
+    lines: &[(String, String)],
+    names: &[(String, String)],
+    window: &str,
+    logs: &Path,
+    language: Language,
+) -> String {
     let now = unsafe { GetLocalTime() };
     let (year, month, day, hour, minute) = (now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute);
-    let mut text = format!("Informe de Slipcast\n{year}-{month:02}-{day:02} {hour:02}:{minute:02}\n\n");
+    let title = language.pick("Informe de Slipcast", "Slipcast report");
+    let mut text = format!("{title}\n{year}-{month:02}-{day:02} {hour:02}:{minute:02}\n\n");
     lines.iter().for_each(|(name, value)| text += &format!("{name}: {value}\n"));
-    text += &format!("WebView2: {}\n", webview_version().as_deref().unwrap_or("no se encontró"));
+    let webview = webview_version();
+    let webview = webview.as_deref().unwrap_or(language.pick("no se encontró", "not found"));
+    text += &format!("WebView2: {webview}\n");
     text = clean(&text, names);
     let logs = [
-        ("Servicio", tail(logs, "servicio", SERVICE.0, SERVICE.1)),
-        ("Agente", tail(logs, "agente", AGENT.0, AGENT.1)),
-        ("Ventana", last_lines(window, WINDOW.0, WINDOW.1).to_owned()),
-        ("Versiones", tail(logs, "version", VERSIONS.0, VERSIONS.1)),
+        (language.pick("Servicio", "Service"), tail(logs, "servicio", SERVICE.0, SERVICE.1)),
+        (language.pick("Agente", "Agent"), tail(logs, "agente", AGENT.0, AGENT.1)),
+        (language.pick("Ventana", "Window"), last_lines(window, WINDOW.0, WINDOW.1).to_owned()),
+        (language.pick("Versiones", "Versions"), tail(logs, "version", VERSIONS.0, VERSIONS.1)),
     ];
     for (title, log) in logs {
         let log = without_quoted(&clean(&log, names), names);
@@ -122,7 +133,7 @@ mod tests {
         let folder = logs(&service, &agent);
         let versions = format!("{stamp}«actualizar» falló: no se llegó a tocar «Tablet de Luis»\n");
         std::fs::write(folder.0.join("version.log"), versions).unwrap();
-        let text = write(&lines, &names(), &window, &folder.0);
+        let text = write(&lines, &names(), &window, &folder.0, Language::Es);
         for bait in BAITS {
             assert!(!text.to_lowercase().contains(&bait.to_lowercase()), "«{bait}» sigue en:\n{text}");
         }
@@ -145,14 +156,37 @@ mod tests {
             |what: &str| (0..5_000).map(|n| format!("{what} {n} {}\n", "x ".repeat(100))).collect::<String>();
         let folder = logs(&many("servicio"), &many("agente"));
         std::fs::write(folder.0.join("version.log"), many("version")).unwrap();
-        let text = write(&[], &[], &many("ventana"), &folder.0);
+        let text = write(&[], &[], &many("ventana"), &folder.0, Language::Es);
         assert!(text.len() <= 256 * 1024, "{} bytes", text.len());
         for last in ["servicio 4999 ", "agente 4999 ", "ventana 4999 ", "version 4999 "] {
             assert!(text.contains(last), "{last}");
         }
         assert!(!text.contains("servicio 4000 ") && !text.contains("ventana 4000 "));
         // Sin ningún registro también se puede guardar.
-        let text = write(&[("Versión".into(), "0.4.0".into())], &[], "", &folder.0.join("nada"));
+        let nowhere = folder.0.join("nada");
+        let text = write(&[("Versión".into(), "0.4.0".into())], &[], "", &nowhere, Language::Es);
         assert!(text.starts_with("Informe de Slipcast") && text.contains("Versión: 0.4.0"), "{text}");
+    }
+
+    /// Quien lo guarda tiene que poder leer qué manda. Quien arregla el problema lee los registros en español.
+    #[test]
+    fn los_titulos_van_en_el_idioma_de_quien_lo_guarda() {
+        let folder = logs("«Celular de Ana» conectado (Local)\n", "agente listo\n");
+        let names = [("Celular de Ana".to_owned(), "Phone 1".to_owned())];
+        let lines = [("Celular de Ana".to_owned(), "local network".to_owned())];
+        let text = write(&lines, &names, "la ventana se abrió\n", &folder.0, Language::En);
+        assert!(
+            text.starts_with("Slipcast report\n") && text.contains("\nPhone 1: local network\n"),
+            "{text}"
+        );
+        for (title, log) in [
+            ("Service", "«Phone 1» conectado (Local)"),
+            ("Agent", "agente listo"),
+            ("Window", "la ventana se abrió"),
+            ("Versions", ""),
+        ] {
+            let section = format!("\n{title}\n{}\n{log}", "-".repeat(title.len()));
+            assert!(text.contains(&section), "falta {section:?} en:\n{text}");
+        }
     }
 }

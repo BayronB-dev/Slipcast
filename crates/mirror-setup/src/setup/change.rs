@@ -21,7 +21,9 @@ use windows::Win32::Foundation::ERROR_SHUTDOWN_IN_PROGRESS;
 mod tests;
 
 /// Lo que se anota cuando un cambio se quedó a medias.
-const CUT: &str = "se cortó a la mitad";
+const CUT: Said = ("se cortó a la mitad", "it was cut short");
+pub(super) const NOT_STARTED: Said =
+    ("El servicio de Slipcast no arrancó", "The Slipcast service didn't start");
 /// Lo que se espera a que la versión recién puesta diga que está bien, sin nadie delante y con la anterior
 /// parada.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -35,7 +37,8 @@ pub fn update(sys: &dyn System, package: &Package, report: Report) -> Result<(),
     let paths = sys.paths();
     let to = package.version();
     let result = attempt(sys, |undo| {
-        const WHAT: &str = "No se pudo poner a prueba la versión nueva";
+        const WHAT: Said =
+            ("No se pudo poner a prueba la versión nueva", "The new version couldn't be put on trial");
         if !sys.exists(&paths.host()) {
             return Err(SetupError::Incomplete(paths.host()));
         }
@@ -53,13 +56,17 @@ pub fn update(sys: &dyn System, package: &Package, report: Report) -> Result<(),
         let mut change = state.change.take().unwrap_or_default();
         change.trial = true;
         state.change = Some(change.clone());
-        state.outcome = Some(Outcome { version: to.into(), how: How::Installed, detail: None, told: false });
+        let (version, how) = (to.to_owned(), How::Installed);
+        state.outcome = Some(Outcome { version, how, detail: None, told: false, detail_en: None });
         sys.remember(&state).during(WHAT)?;
         let mut prove = || {
             // Antes de arrancarla. Si se cae a la primera, Windows espera un momento, y aquí se nota mucho antes.
             protect(sys).during(WHAT)?;
             start(sys, undo, report)?;
-            sys.await_life(&change, PATIENCE).during("La versión nueva no dijo que estuviera bien")
+            sys.await_life(&change, PATIENCE).during((
+                "La versión nueva no dijo que estuviera bien",
+                "The new version never said it was working",
+            ))
         };
         match prove() {
             // Como si se fuera la luz: la nueva se queda, y al volver se comprueba ella misma.
@@ -79,7 +86,7 @@ pub fn update(sys: &dyn System, package: &Package, report: Report) -> Result<(),
 /// ahora, parado se queda.
 fn leave_one_running(sys: &dyn System, result: Result<Turn, Failure>) -> Result<(), Failure> {
     if result.is_err() {
-        let _ = attempt(sys, |_| resume(sys).during("El servicio de Slipcast no arrancó"));
+        let _ = attempt(sys, |_| resume(sys).during(NOT_STARTED));
     }
     result.map(drop)
 }
@@ -100,17 +107,21 @@ pub fn go_back(sys: &dyn System, version: &str, now_ms: u64, report: Report) -> 
 fn try_back(sys: &dyn System, version: &str, now_ms: u64, report: Report) -> Result<Turn, Failure> {
     let paths = sys.paths();
     attempt(sys, |undo| {
-        const WHAT: &str = "No se pudo volver a la versión anterior";
+        const WHAT: Said =
+            ("No se pudo volver a la versión anterior", "Slipcast couldn't go back to the previous version");
         let state = sys.recall();
         let failing = |change: &&Change| change.from == version && change.failing(now_ms);
         let failing = state.change.as_ref().filter(failing).filter(|_| sys.exists(&paths.previous_host()));
         let Some(change) = failing else {
             log::info!("no hay motivos para volver a la versión anterior");
-            return resume(sys).during("El servicio de Slipcast no arrancó");
+            return resume(sys).during(NOT_STARTED);
         };
-        let why =
-            if change.failed { "su agente se cerraba una y otra vez" } else { "se caía una y otra vez" };
-        log::warn!("la {} {why}: vuelve la {version}", change.to);
+        let (es, en) = if change.failed {
+            ("su agente se cerraba una y otra vez", "its agent kept closing")
+        } else {
+            ("se caía una y otra vez", "it kept crashing")
+        };
+        log::warn!("la {} {es}: vuelve la {version}", change.to);
         let mut after = state.clone();
         after.reopen_in(shut_down(sys, undo, report, 5)?);
         stand_by(sys, undo, &paths.previous_host())?;
@@ -119,7 +130,7 @@ fn try_back(sys: &dyn System, version: &str, now_ms: u64, report: Report) -> Res
         let mut again = after.clone();
         again.change.iter_mut().for_each(|change| (change.failed, change.starts) = (false, Vec::new()));
         undo.push("recordar que está a prueba", move |s| s.remember(&again));
-        after.give_up(How::Undone, why);
+        after.give_up(How::Undone, &both(es, en));
         // Sin sitio en el disco también hay que volver: ya lo anotará la que vuelve.
         if let Err(error) = sys.remember(&after) {
             log::error!("no se pudo anotar que vuelve la anterior: {error}");
@@ -142,7 +153,8 @@ pub fn rescue(sys: &dyn System) -> Result<(), Failure> {
     // arrancaría el de verdad ni lo volvería a intentar si algo de aquí falla.
     let armed = sys.on_failure(OnFailure::Restart);
     let result = attempt(sys, |_| {
-        const WHAT: &str = "No se pudo recuperar la versión anterior";
+        const WHAT: Said =
+            ("No se pudo recuperar la versión anterior", "The previous version couldn't be recovered");
         let trays = restore(sys, true).during(WHAT)?;
         let before = sys.recall();
         let mut state = before.clone();
@@ -192,7 +204,8 @@ pub fn settle(sys: &dyn System, version: &str) -> Result<State, Failure> {
 }
 
 fn finish(sys: &dyn System, version: &str, proven: bool) -> Result<State, Failure> {
-    const WHAT: &str = "No se pudo terminar el cambio de versión";
+    const WHAT: Said =
+        ("No se pudo terminar el cambio de versión", "The version change couldn't be finished");
     let paths = sys.paths();
     let mut state = State::default();
     let _turn = attempt(sys, |undo| {
@@ -238,5 +251,6 @@ fn finish(sys: &dyn System, version: &str, proven: bool) -> Result<State, Failur
 fn give_up_cut(state: &mut State) {
     let Some(change) = &state.change else { return };
     let how = if change.was_failing() { How::Undone } else { How::NotStarted };
-    state.give_up(how, CUT);
+    let (es, en) = CUT;
+    state.give_up(how, &both(es, en));
 }

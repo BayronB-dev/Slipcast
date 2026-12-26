@@ -150,6 +150,8 @@ data class Nearby(
 data class Notes(
     /** El PC elegido. */
     val pc: String? = null,
+    /** El último al que se le envió algo con «Compartir»: lo recuerda [FileSender]. */
+    val sharedWith: String? = null,
     val farewells: Map<String, SavedFarewell> = emptyMap(),
     val wakeMs: Long? = null,
     val wakes: Map<String, SavedWake> = emptyMap(),
@@ -163,6 +165,13 @@ data class Notes(
     val laterVersion: String? = null,
     /** Ya se ofreció oír este celular en el PC: lo recuerda [SoundOffer]. */
     val soundOffered: Boolean = false,
+    /** El PC para el que falta ofrecer manejar este celular: lo recuerda [ControlOffer]. */
+    val controlOffer: String? = null,
+    /** Ya se explicó qué pasa con las notificaciones que van al PC. */
+    val alertsTold: Boolean = false,
+    /** Lo que recuerda [Alerts]: la versión que dijo llevar cada PC, y las apps que ya avisaron, con su nombre. */
+    val versions: Map<String, String> = emptyMap(),
+    val alertApps: Map<String, String> = emptyMap(),
 )
 
 @Serializable

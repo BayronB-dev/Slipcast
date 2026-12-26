@@ -2,6 +2,7 @@
  * Lo que se dicen la app y su página. La otra mitad está en
  * `src-tauri/src/contract.rs`; los tipos del servicio, en `mirror-proto/src/ipc.rs`.
  */
+import type { Language } from "./language.svelte";
 
 export type DeviceId = string;
 export type DeviceKind = "pc" | "phone" | "watcher";
@@ -66,6 +67,8 @@ export interface Settings {
   keep_available: boolean;
   /** Ya se contó que este PC se duerme solo. */
   sleep_told: boolean;
+  /** Enseñar en este PC las notificaciones que manden sus celulares. */
+  phone_alerts: boolean;
 }
 
 /** Lo que Windows sabe de algo. */
@@ -178,6 +181,8 @@ export interface UpdateState {
   told: boolean;
   /** La persona dijo «Ahora no»: solo se ofrece en Ajustes. */
   later: boolean;
+  /** Lo de `news` en inglés. Vacío si esa versión solo lo trae en español. */
+  news_en: string[];
 }
 
 export type ServiceStatus = "connecting" | "ready" | "missing";
@@ -189,6 +194,8 @@ export interface FileProgress {
   sent: number;
   size: number;
   failed: boolean;
+  /** Viene del celular. */
+  incoming: boolean;
 }
 
 export interface Countdown {
@@ -236,6 +243,8 @@ export interface Viewing {
 }
 
 export type AppEvent =
+  /** En qué idioma se habla. Llega antes que nada al abrir la página, y en cada cambio. `chosen`: el que eligió la persona; `null`, el de Windows. */
+  | { t: "language"; chosen: Language | null; now: Language }
   /** `standard`: esta cuenta de Windows no es de administrador, y con ella no se une ninguno. */
   | { t: "snapshot"; service: ServiceStatus; state: UiState | null; standard?: true }
   /** El código que vale ahora. Llega solo cada vez que cambia. Con `ended`, además terminó sin unirse el celular al que se atendía. */
@@ -244,7 +253,8 @@ export type AppEvent =
   | { t: "pairing_ended"; paired: string | null; reason?: PairingProblem }
   | ({ t: "file" } & FileProgress)
   | { t: "power"; countdown: Countdown | null }
-  | { t: "diagnostics"; lines: [string, string][] }
+  /** `testing`: la prueba de video está en marcha. */
+  | { t: "diagnostics"; lines: [string, string][]; testing: boolean }
   | { t: "error"; text: string }
   | ({ t: "cable" } & CableStatus)
   /** Un celular cercano quiere unirse: pedir las seis cifras que enseña. Si no eran esas, llega otra vez con un intento menos (`left`: 3, 2 y 1). */
@@ -256,8 +266,8 @@ export type AppEvent =
   /** Ir a donde se une el primer celular, esté donde esté la persona: así abre la app el instalador. */
   | { t: "show_pairing" }
   /**
-   * El celular que se ve, o ninguno. Llega al abrir la página, antes que nada, y en cada cambio. `room`: ancho y alto por
-   * dentro, en píxeles físicos, que está tomando la ventana. Sin él ya los tiene, y no hay nada que animar.
+   * El celular que se ve, o ninguno. Llega al abrir la página, justo detrás del idioma, y en cada cambio. `room`: ancho y
+   * alto por dentro, en píxeles físicos, que está tomando la ventana. Sin él ya los tiene, y no hay nada que animar.
    */
   | { t: "viewing"; phone: Viewing | null; room: [number, number] | null }
   /** Cómo va lo de la versión nueva. Llega al abrir la página y en cada cambio. */
@@ -271,6 +281,8 @@ export type AppRequest =
   | { t: "forget"; id: DeviceId }
   | { t: "rename"; id: DeviceId; name: string }
   | { t: "set_settings"; settings: Settings }
+  /** `null`: el de Windows. Contesta `language`. */
+  | { t: "set_language"; language: Language | null }
   | { t: "open_phone"; id: DeviceId }
   | { t: "close_phone"; id: DeviceId }
   | { t: "end_session"; id: DeviceId }
@@ -340,7 +352,11 @@ export type ToViewer =
   /** Si el sonido del celular llega. Uno con una versión anterior no dice nada. */
   | { t: "sound"; state: PhoneSound }
   /** La captura quedó en Imágenes con ese nombre. */
-  | { t: "saved"; name: string };
+  | { t: "saved"; name: string }
+  /** Los segundos que lleva la grabación, o nada si no se está grabando. La cuenta la sigue la página. */
+  | { t: "recording"; seconds: number | null }
+  /** El video quedó en Videos con ese nombre. Si el celular giró son varios archivos, y este es el primero. */
+  | { t: "video_saved"; name: string; parts: number };
 
 /** Las capturas van aparte, en binario: un PNG cada una. */
 export type FromViewer =
@@ -352,8 +368,10 @@ export type FromViewer =
   | { t: "retry" }
   /** Oír el celular en este PC, y a qué volumen, de 0 a 100. Al abrir y en cada cambio. */
   | { t: "sound"; volume: number }
-  /** Abrir la carpeta de la última captura. */
-  | { t: "show_saved" };
+  /** Abrir la carpeta de lo último que se guardó: una captura o un video. */
+  | { t: "show_saved" }
+  /** Empezar a grabar en video lo que se ve, o terminar y guardarlo. */
+  | { t: "record"; on: boolean };
 
 /** Delante de cada cuadro: indicadores, tres bytes libres y el número en u32 LE. */
 export const FRAME_HEADER_LEN = 8;

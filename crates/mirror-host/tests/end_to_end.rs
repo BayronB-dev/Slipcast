@@ -9,7 +9,7 @@ use mirror_core::DisconnectReason;
 use mirror_proto::ipc::*;
 use mirror_proto::pairing::PairInvite;
 use mirror_proto::session::*;
-use mirror_proto::DeviceKind;
+use mirror_proto::{DeviceKind, Language};
 use mirror_sim::{script, Phone, Plan, Report};
 use service_util::{free_port, Console, Joining, Place, LONG};
 use std::time::Duration;
@@ -177,29 +177,33 @@ fn el_informe_cuenta_lo_que_paso_sin_decir_quien_es_nadie() {
     helper.pair(&ui.invite()).unwrap();
     ui.until(|state| state.devices.iter().any(|device| device.id == helper.id()).then_some(()));
     ui.ask(UiRequest::Forget { id: helper.id() });
-    ui.ask(UiRequest::Report {
-        window: "2026-12-23 15:42:01 INFO  app: la ventana de El de Ximena\n".into(),
-    });
-    let text = ui.find(|event| match event {
-        UiEvent::Report { text } => Some(text),
-        _ => None,
-    });
-    for expected in [
-        "Informe de Slipcast",
-        "Versión: ",
-        "Windows: 10.0.",
-        "«Celular 1» conectado",
-        "«[nombre]» quiere unirse",
-        // Del registro del agente, que es otro proceso.
-        "soltar todo",
-        "la ventana de Celular 1",
-    ] {
-        assert!(text.contains(expected), "falta «{expected}» en:\n{text}");
-    }
+    let report = || {
+        ui.ask(UiRequest::Report {
+            window: "2026-12-23 15:42:01 INFO  app: la ventana de El de Ximena\n".into(),
+        });
+        ui.find(|event| match event {
+            UiEvent::Report { text } => Some(text),
+            _ => None,
+        })
+    };
+    let spanish = report();
+    // Los registros son los mismos: a quien los lee en inglés solo le cambia lo que escribe el servicio.
+    ui.ask(UiRequest::Language(Language::En));
+    let english = report();
     let computer = std::env::var("COMPUTERNAME").unwrap();
     let account = std::env::var("USERNAME").unwrap();
-    for private in ["simulado", "Ximena", &computer, &account] {
-        assert!(!text.to_lowercase().contains(&private.to_lowercase()), "«{private}» sigue en:\n{text}");
+    for (text, expected) in [
+        (&spanish, ["Informe de Slipcast", "Versión: ", "«Celular 1» conectado", "la ventana de Celular 1"]),
+        (&english, ["Slipcast report", "Version: ", "«Phone 1» conectado", "la ventana de Phone 1"]),
+    ] {
+        // Lo último es del registro del agente, que es otro proceso.
+        let always = ["Windows: 10.0.", "«[nombre]» quiere unirse", "soltar todo"];
+        for expected in expected.into_iter().chain(always) {
+            assert!(text.contains(expected), "falta «{expected}» en:\n{text}");
+        }
+        for private in ["simulado", "Ximena", &computer, &account] {
+            assert!(!text.to_lowercase().contains(&private.to_lowercase()), "«{private}» sigue en:\n{text}");
+        }
     }
 }
 

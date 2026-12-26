@@ -94,6 +94,9 @@ class CoreHost(config: CoreConfig, seed: ByteArray, records: List<JsonObject>) :
 
     override fun acceptFile(peer: String, id: Long, file: ParcelFileDescriptor) =
         NativeCore.acceptFile(handle, peer, id, file.detachFd())
+
+    override fun sendFile(peer: String, id: Long, name: String, size: Long, file: ParcelFileDescriptor) =
+        NativeCore.sendFile(handle, peer, id, name, size, file.detachFd())
 }
 
 /** Reparte lo que llega del núcleo. Un fallo de quien escucha no debe detener a los demás. */

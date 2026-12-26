@@ -4,12 +4,15 @@
   import type {
     AppRequest, DeviceId, FileProgress, FromViewer, InputEvent as RemoteInput, PathKind, PhoneSound, PhoneState, StreamEndReason, ToViewer, TouchPoint, ViewerLink,
   } from "./lib/contract";
+  import { clockText } from "./lib/clock";
+  import { fileHelp, fileTitle } from "./lib/files";
   import { KeyboardMapper, readKey, REPEAT_MS } from "./lib/keyboard";
+  import { say } from "./lib/language.svelte";
   import { Latest } from "./lib/latest";
   import { isOver } from "./lib/model";
   import { Player } from "./lib/player";
   import type { ViewerPort } from "./lib/port";
-  import { endedText, noAnswerText, PERMISSIONS, sizeText, soundProblem } from "./lib/texts";
+  import { endedText, noAnswerText, permissionsText, soundProblem } from "./lib/texts";
   import { TouchMapper, toPoint, toWheel } from "./lib/touch";
   import { keep, louder, loudness, quieter, recall, toggled, type Volume } from "./lib/volume";
   import { rememberWarned, wasWarned } from "./lib/warned";
@@ -18,6 +21,7 @@
   import Icon from "./parts/Icon.svelte";
   import type { IconName } from "./parts/icons";
   import Notice from "./parts/Notice.svelte";
+  import { atOnce } from "./parts/press";
   import Stage, { type Picture } from "./parts/Stage.svelte";
 
   interface Props {
@@ -29,7 +33,7 @@
     path: PathKind | null;
     /** La versión de Slipcast que lleva, si se sabe. */
     version: string | null;
-    /** El último archivo que se le envía. */
+    /** El archivo que se le envía, o que envía él. */
     file: FileProgress | undefined;
     error: string | null;
     /** Con otro, la escena y las palabras se ponen de nuevo: su sitio es otro. */
@@ -43,7 +47,7 @@
     request: (request: AppRequest) => void;
     /** Algo salió mal aquí, o ya se leyó. */
     complain: (error: string | null) => void;
-    /** Quita los archivos que ya terminaron. */
+    /** Quita los suyos que ya terminaron. */
     dismiss: () => void;
   }
   let { port, id, called, path, version, file, error, seat, settled, turning, behind, request, complain, dismiss }: Props = $props();
@@ -60,7 +64,7 @@
   /** Si la ventana deja de dibujar a medio camino, la imagen no se queda a medias. */
   const ENTER_MS = 900;
   const WITHHELD_MS = 6_000;
-  /** Lo que se deja ver que la captura se guardó. */
+  /** Lo que se deja ver que la captura o el video se guardó. */
   const SAVED_MS = 5_000;
 
   /** El de esta vez. Al pasar a otro celular, `port` ya es el del otro cuando este se desmonta, y no se cerraría nunca. */
@@ -98,8 +102,10 @@
   let warnedSound = $state(wasWarned());
   /** Suena algo que la app del celular no deja traer. Se cuenta un momento, cada vez que pasa. */
   let withheld = $state(false);
-  /** Cómo se llama la captura que se acaba de guardar. */
-  let saved = $state<string | null>(null);
+  /** Lo que se acaba de guardar. `parts` lo lleva un video: en cuántos archivos quedó. */
+  let saved = $state.raw<{ name: string; parts?: number } | null>(null);
+  /** Lo que lleva la grabación, en segundos. Sin ninguna, `null`. */
+  let recorded = $state<number | null>(null);
   /** La pantalla del celular de arcilla está creciendo hasta ser la imagen. Ya se puede tocar. */
   let entering = $state(false);
 
@@ -117,31 +123,48 @@
   const sending = $derived(!!file && !isOver(file));
   /** Solo el número: cada avance del envío llega como un archivo nuevo. */
   const transfer = $derived(file?.transfer);
+  const PERMISSIONS = $derived(permissionsText());
   const deaf = $derived(soundProblem(sound, version));
   const asking = $derived(!!phone && !phone.can_capture);
   const stopped = $derived(!!ended || unsupported || link === "no_service");
+  /** Sin imagen, la tira va arriba, y la escena le hace sitio: abajo taparía lo que hay que leer y pulsar. */
+  const above = $derived(stopped && !dropping);
+  /** Lo que ocupa la tira, en píxeles. Vacía, nada. */
+  let tall = $state(0);
   /** En lugar de la imagen, o alrededor de ella mientras crece, se ve la escena. */
   const covered = $derived((!playing || stopped || entering) && !behind);
   const face = $derived(dropping ? "asombrado" : ended === "requested" ? "despierto" : ended || unsupported ? "preocupado" : late ? "ausente" : "despierto");
   const message = $derived.by(() => {
-    if (link === "no_service") return { title: "Slipcast no está funcionando en este PC", help: "Se sigue intentando. Si no vuelve, reinicia el PC." };
+    if (link === "no_service") return {
+      title: say("Slipcast no está funcionando en este PC", "Slipcast isn't running on this PC"),
+      help: say("Se sigue intentando. Si no vuelve, reinicia el PC.", "Still trying. If it doesn't come back, restart the PC."),
+    };
     // Haberlo visto antes de volver a llamarlo no cuenta: puede ser que ya no conteste.
     if (ended) return endedText(ended, name, !!size && !old, asking);
-    if (unsupported) return { title: "Este PC no puede mostrar el video", help: "Actualiza el controlador de la tarjeta gráfica y vuelve a intentarlo." };
-    if (size) return { title: `Llamando a ${name}`, help: "Ya contestó. Falta la primera imagen." };
-    if (asking) return { title: `Llamando a ${name}`, help: "Acepta en el celular el aviso para compartir la pantalla." };
-    if (late) return noAnswerText(name);
-    return { title: `Llamando a ${name}`, help: "Si está en reposo puede tardar unos segundos." };
+    if (unsupported) return {
+      title: say("Este PC no puede mostrar el video", "This PC can't show the video"),
+      help: say("Actualiza el controlador de la tarjeta gráfica y vuelve a intentarlo.", "Update the graphics card driver and try again."),
+    };
+    if (late && !size && !asking) return noAnswerText(name);
+    return {
+      title: say(`Llamando a ${name}`, `Calling ${name}`),
+      help: size ? say("Ya contestó. Falta la primera imagen.", "It answered. Waiting for the first image.")
+        : asking ? say("Acepta en el celular el aviso para compartir la pantalla.", "On the phone, accept the request to share its screen.")
+        : say("Si está en reposo puede tardar unos segundos.", "If it's asleep, this can take a few seconds."),
+    };
   });
 
-  const buttons: { icon: IconName; label: string; press: () => void; open?: boolean }[] = $derived([
-    { icon: "back", label: "Atrás", press: () => input([{ Global: "back" }]) },
-    { icon: "home", label: "Inicio", press: () => input([{ Global: "home" }]) },
-    { icon: "recents", label: "Recientes", press: () => input([{ Global: "recents" }]) },
-    { icon: "keyboard", label: "Teclado", press: () => ([writing, tuning] = [!writing, false]), open: writing },
-    { icon: volume.on ? "volume" : "muted", label: "Sonido", press: () => ([writing, tuning] = [false, !tuning]), open: tuning },
-    { icon: "camera", label: "Captura de pantalla", press: () => { [writing, tuning] = [false, false]; takePicture(); } },
-    { icon: "file", label: "Enviar archivo", press: () => request({ t: "send_files", id }) },
+  /** `hint` es lo que hace, si no basta con su nombre. `time`, lo que enseña junto al icono. */
+  const buttons: { icon: IconName; label: string; press: () => void; open?: boolean; hint?: string; time?: string }[] = $derived([
+    { icon: "back", label: say("Atrás", "Back"), press: () => input([{ Global: "back" }]) },
+    { icon: "home", label: say("Inicio", "Home"), press: () => input([{ Global: "home" }]) },
+    { icon: "recents", label: say("Recientes", "Recents"), press: () => input([{ Global: "recents" }]) },
+    { icon: "keyboard", label: say("Teclado", "Keyboard"), press: () => ([writing, tuning] = [!writing, false]), open: writing },
+    { icon: volume.on ? "volume" : "muted", label: say("Sonido", "Sound"), press: () => ([writing, tuning] = [false, !tuning]), open: tuning },
+    { icon: "camera", label: say("Captura de pantalla", "Screenshot"), press: () => { [writing, tuning] = [false, false]; takePicture(); } },
+    { icon: recorded === null ? "video" : "stop", label: say("Grabar video", "Record video"), press: record, open: recorded !== null,
+      ...(recorded !== null && { hint: say("Detener la grabación", "Stop recording"), time: clockText(recorded) }) },
+    { icon: "file", label: say("Enviar archivo", "Send file"), press: () => request({ t: "send_files", id }) },
   ]);
 
   const send = (what: FromViewer) => channel.send(what);
@@ -159,8 +182,21 @@
   /** Del lienzo, que tiene la imagen tal como llegó: sin nada de esta ventana encima. */
   function takePicture() {
     canvas.toBlob((png) => {
-      if (!png || !channel.picture(png)) complain("No se pudo hacer la captura. Vuelve a intentarlo.");
+      if (!png || !channel.picture(png)) complain(say("No se pudo hacer la captura. Vuelve a intentarlo.", "Couldn't take the screenshot. Try again."));
     });
+  }
+
+  /** Lo que se graba es lo que llega del celular, y lo guarda la app: aquí solo se dice cuándo. */
+  function record() {
+    tuning = false;
+    send({ t: "record", on: recorded === null });
+  }
+
+  let since = 0;
+  /** La app dice cuánto lleva, y desde ahí se sigue contando. */
+  function count(seconds: number | null) {
+    recorded = seconds;
+    since = performance.now() - (seconds ?? 0) * 1000;
   }
 
   const touch = new TouchMapper();
@@ -212,7 +248,13 @@
         sound = m.state;
         return;
       case "saved":
-        saved = m.name;
+        saved = { name: m.name };
+        return;
+      case "recording":
+        count(m.seconds);
+        return;
+      case "video_saved":
+        saved = { name: m.name, parts: m.parts };
         return;
     }
   }
@@ -376,7 +418,8 @@
   });
 
   $effect(() => {
-    if (!file || !isOver(file)) return;
+    // Con algo delante, espera a que se vea.
+    if (!file || !isOver(file) || error || saved || (live && (tuning || writing))) return;
     const timer = setTimeout(dismiss, file.failed ? 8000 : 3000);
     return () => clearTimeout(timer);
   });
@@ -388,9 +431,18 @@
   });
 
   $effect(() => {
-    if (!saved) return;
+    // Con algo que leer antes, espera a que se vea.
+    if (!saved || error) return;
     const timer = setTimeout(() => (saved = null), SAVED_MS);
     return () => clearTimeout(timer);
+  });
+
+  const recording = $derived(recorded !== null);
+  $effect(() => {
+    if (!recording) return;
+    // Con la ventana minimizada, los avisos llegan tarde: se mira la hora en vez de sumar.
+    const timer = setInterval(() => (recorded = Math.round((performance.now() - since) / 1000)), 1000);
+    return () => clearInterval(timer);
   });
 
   // --- Ratón ---
@@ -480,7 +532,7 @@
     e.preventDefault();
     const pasted = e.clipboardData?.getData("text/plain").replace(/\r\n?/g, "\n");
     if (!pasted || !live) return;
-    if (pasted.length > MAX_PASTE) complain("Ese texto es demasiado largo para pegarlo. Guárdalo en un archivo y envíalo.");
+    if (pasted.length > MAX_PASTE) complain(say("Ese texto es demasiado largo para pegarlo. Guárdalo en un archivo y envíalo.", "That text is too long to paste. Save it in a file and send it."));
     else input([{ Text: pasted }]);
   }
 
@@ -500,7 +552,7 @@
 
 {#snippet silent()}
   <Notice who="celular" face="preocupado" title={deaf?.title ?? ""} help={deaf?.help}>
-    {#snippet actions()}<button class="accion" onclick={() => { if (sound) { warnedSound = true; rememberWarned(); } tuning = false; takeKeyboard(); }}>Entendido</button>{/snippet}
+    {#snippet actions()}<button class="accion" onclick={() => { if (sound) { warnedSound = true; rememberWarned(); } tuning = false; takeKeyboard(); }}>{say("Entendido", "Got it")}</button>{/snippet}
   </Notice>
 {/snippet}
 
@@ -517,7 +569,7 @@
 
     {#if covered}
       {#key seat}
-        <div class={["cover", { entering }]} bind:this={cover}>
+        <div class={["cover", { entering, told: above && tall }]} style:--told="{tall}px" bind:this={cover}>
           <Stage bind:this={stage} phone={face} pc={link === "no_service" ? "preocupado" : "despierto"}
             link={stopped ? "none" : path ?? (size ? "direct" : "searching")} />
           <div class="message" aria-live="polite">
@@ -526,9 +578,9 @@
             {#if stopped || late}
               <div class="ways">
                 {#if (ended || unsupported) && link !== "no_service"}
-                  <button class="boton arcilla calido" {@attach focus} onclick={retry}>{ended === "requested" || ended === "stopped_locally" ? "Ver otra vez" : "Reintentar"}</button>
+                  <button class="boton arcilla calido" {@attach focus} onclick={retry}>{ended === "requested" || ended === "stopped_locally" ? say("Ver otra vez", "View again") : say("Reintentar", "Try again")}</button>
                 {/if}
-                <button class="accion" onclick={leave}>Volver</button>
+                <button class="accion" onclick={leave}>{say("Volver", "Back")}</button>
               </div>
             {/if}
           </div>
@@ -536,71 +588,74 @@
       {/key}
     {/if}
 
-    <div class="strips">
+    <div class={["strips", { above }]} bind:offsetHeight={tall}>
       {#if dropping}
         <DropHint {name} peek={!covered} />
+      {:else if saved && !error}
+        <Notice who="pc" face="feliz" title={saved.parts ? say("Video guardado", "Video saved") : say("Captura guardada", "Screenshot saved")}
+          help={(saved.parts ?? 1) > 1 ? say(`En ${saved.parts} partes, porque el celular giró. La primera es ${saved.name}`, `In ${saved.parts} parts, because the phone rotated. The first one is ${saved.name}`) : saved.name}>
+          {#snippet actions()}<button class="accion" onclick={() => { send({ t: "show_saved" }); saved = null; takeKeyboard(); }}>{say("Ver", "Show")}</button>{/snippet}
+        </Notice>
       {:else if playing && !ended && stale && link !== "no_service"}
-        <Notice who="celular" face="ausente" title={link === "interrupted" ? "Se cortó. Volviendo a conectar" : "Volviendo a conectar"} />
+        <Notice who="celular" face="ausente" title={link === "interrupted" ? say("Se cortó. Volviendo a conectar", "Connection lost. Reconnecting") : say("Volviendo a conectar", "Reconnecting")} />
       {:else if error}
         <Notice who="pc" face="preocupado" title={error} urgent>
-          {#snippet actions()}<button class="accion" onclick={() => { complain(null); takeKeyboard(); }}>Entendido</button>{/snippet}
-        </Notice>
-      {:else if saved}
-        <Notice who="pc" face="feliz" title="Captura guardada" help={saved}>
-          {#snippet actions()}<button class="accion" onclick={() => { send({ t: "show_saved" }); saved = null; takeKeyboard(); }}>Ver</button>{/snippet}
+          {#snippet actions()}<button class="accion" onclick={() => { complain(null); takeKeyboard(); }}>{say("Entendido", "Got it")}</button>{/snippet}
         </Notice>
       {:else if live && tuning && deaf}
         {@render silent()}
       {:else if live && tuning}
-        <div class="tune" role="group" aria-label="Volumen en este PC" {@attach stopTuning}>
-          {@render key(volume.on ? "volume" : "muted", volume.on ? "Silenciar" : "Quitar el silencio", toggled)}
-          {@render key("minus", "Bajar volumen", quieter)}
-          <output class="level" style:--part={volume.on ? volume.volume / 100 : 0}>{volume.on ? `${volume.volume}\u00a0%` : "En silencio"}</output>
-          {@render key("plus", "Subir volumen", louder, true)}
+        <div class="tune" role="group" aria-label={say("Volumen en este PC", "Volume on this PC")} {@attach stopTuning}>
+          {@render key(volume.on ? "volume" : "muted", volume.on ? say("Silenciar", "Mute") : say("Quitar el silencio", "Unmute"), toggled)}
+          {@render key("minus", say("Bajar volumen", "Volume down"), quieter)}
+          <output class="level" style:--part={volume.on ? volume.volume / 100 : 0}>{volume.on ? say(`${volume.volume}\u00a0%`, `${volume.volume}%`) : say("En silencio", "Muted")}</output>
+          {@render key("plus", say("Subir volumen", "Volume up"), louder, true)}
         </div>
       {:else if file && !(live && writing) && !(sending && aside)}
-        <Notice who="celular" face={file.failed ? "preocupado" : sending ? "despierto" : "feliz"}
-          title={file.failed ? `No se pudo enviar ${file.name}` : sending ? `Enviando ${file.name}` : `${file.name} ya está en el celular`}
-          help={sending ? `${sizeText(file.sent)} de ${sizeText(file.size)}` : undefined} counting={sending}>
+        <Notice who={file.incoming ? "pc" : "celular"} face={file.failed ? "preocupado" : sending ? "despierto" : "feliz"}
+          title={fileTitle(file)} help={sending ? fileHelp(file) : undefined} counting={sending}>
           {#snippet actions()}
             {#if file && sending}
-              <button class="accion" onclick={() => { request({ t: "cancel_file", transfer: file.transfer }); takeKeyboard(); }}>Cancelar</button>
+              <button class="accion" {...atOnce(() => { request({ t: "cancel_file", transfer: file.transfer }); takeKeyboard(); })}>{say("Cancelar", "Cancel")}</button>
             {/if}
           {/snippet}
         </Notice>
       {:else if live && phone && !phone.screen_on}
-        <Notice who="celular" face="dormido" title="Pantalla apagada">
-          {#snippet actions()}<button class="accion" onclick={() => { input([{ Global: "wake_screen" }]); takeKeyboard(); }}>Encender</button>{/snippet}
+        <Notice who="celular" face="dormido" title={say("Pantalla apagada", "Screen off")}>
+          {#snippet actions()}<button class="accion" onclick={() => { input([{ Global: "wake_screen" }]); takeKeyboard(); }}>{say("Encender", "Turn on")}</button>{/snippet}
         </Notice>
       {:else if live && phone && !phone.can_control && !warned}
-        <Notice who="celular" face="preocupado" title="Para manejarlo desde aquí falta un permiso" help={PERMISSIONS}>
-          {#snippet actions()}<button class="accion" onclick={() => { warned = true; takeKeyboard(); }}>Entendido</button>{/snippet}
+        <Notice who="celular" face="preocupado" title={say("Para manejarlo desde aquí falta un permiso", "To control it from here, a permission is missing")} help={PERMISSIONS}>
+          {#snippet actions()}<button class="accion" onclick={() => { warned = true; takeKeyboard(); }}>{say("Entendido", "Got it")}</button>{/snippet}
         </Notice>
       {:else if live && writing && phone && !phone.can_type}
-        <Notice who="celular" face="preocupado" title="Para escribir desde aquí falta un permiso" help={PERMISSIONS} />
+        <Notice who="celular" face="preocupado" title={say("Para escribir desde aquí falta un permiso", "To type from here, a permission is missing")} help={PERMISSIONS} />
       {:else if live && writing}
         <form class="write" onsubmit={sendText} {@attach stopWriting}>
-          <input class="campo" bind:this={field} bind:value={text} placeholder="Escribe para el celular" aria-label="Texto para el celular"
+          <input class="campo" bind:this={field} bind:value={text} placeholder={say("Escribe para el celular", "Type for the phone")} aria-label={say("Texto para el celular", "Text for the phone")}
             autocomplete="off" spellcheck="false" />
-          <button class="accion">Enviar</button>
+          <button class="accion">{say("Enviar", "Send")}</button>
         </form>
       {:else if live && sound && deaf && !warnedSound}
         {@render silent()}
       {:else if live && withheld}
-        <Notice who="celular" face="despierto" title="Esta aplicación no comparte su sonido" help="Se oye en el celular." />
+        <Notice who="celular" face="despierto" title={say("Esta aplicación no comparte su sonido", "This app doesn't share its sound")} help={say("Se oye en el celular.", "You can hear it on the phone.")} />
       {/if}
     </div>
   </main>
 
-  <div class="column" role="toolbar" aria-label="Celular" aria-orientation="vertical" bind:this={column}>
-    {#each buttons as { icon, label, press, open } (label)}
-      <button class="tile arcilla" title={label} aria-label={label} disabled={!live} aria-pressed={open}
-        onclick={(e) => { saved = null; byKey = !e.detail; if (open === undefined) tuning = false; press(); takeKeyboard(); }}><Icon name={icon} /></button>
+  <div class="column" role="toolbar" aria-label={say("Celular", "Phone")} aria-orientation="vertical" bind:this={column}>
+    {#each buttons as { icon, label, press, open, hint, time } (label)}
+      <!-- Lo que se graba se puede parar siempre, también durante un corte. -->
+      <button class={["tile arcilla", { recording: time }]} title={hint ?? label} aria-label={label} disabled={!live && !time} aria-pressed={open}
+        onclick={(e) => { saved = null; byKey = !e.detail; if (open === undefined) tuning = false; press(); takeKeyboard(); }}><Icon name={icon} />{#if time}<span class={["time", { long: time.length > 5 }]}>{time}</span>{/if}</button>
     {/each}
-    <button class="tile arcilla back" title="Volver" aria-label="Volver" onclick={leave}><Icon name="leave" /></button>
+    <!-- «Atrás» es del celular, y en inglés las dos se dirían igual. -->
+    <button class="tile arcilla back" title={say("Volver", "Back to Slipcast")} aria-label={say("Volver", "Back to Slipcast")} onclick={leave}><Icon name="leave" /></button>
   </div>
+  <p class="oculto" role="status">{recording ? say("Grabando", "Recording") : ""}</p>
 
-  <textarea class="capture" bind:this={capture} aria-label="Lo que escribas va al celular. Con F6 pasas a los botones, y con F6 vuelves" tabindex="-1"
+  <textarea class="capture" bind:this={capture} aria-label={say("Lo que escribas va al celular. Con F6 pasas a los botones, y con F6 vuelves", "What you type goes to the phone. Press F6 to go to the buttons, and F6 to come back")} tabindex="-1"
     autocomplete="off" autocapitalize="off" spellcheck="false" {onkeydown} {onkeyup} {onpaste}
     oninput={(e) => { if (!(e as unknown as InputEvent).isComposing) flush(); }} oncompositionend={flush}></textarea>
 </div>
@@ -644,6 +699,12 @@
     align-content: center;
     padding-bottom: var(--e3);
   }
+  /* Con la tira arriba encogen las figuras, y solo si hace falta. Las palabras no se mueven: hay un botón que pulsar. */
+  @container (min-width: 161px) and (min-height: 361px) {
+    .told { grid-template-rows: minmax(calc(var(--told) + 2 * var(--e2)), 1fr) minmax(0, 330px) auto minmax(0, 1fr); }
+    .told > :global(.stage) { grid-row: 2; }
+    .told > .message { grid-row: 3; }
+  }
   /* Al crecer, el celular pasa por delante de las palabras. */
   .cover > :global(.stage) { z-index: 1; }
   .cover.entering { pointer-events: none; }
@@ -657,9 +718,10 @@
     .message { padding: 0 var(--e1) 0 var(--e3); }
     .message .boton { height: auto; min-height: 50px; padding: 5px var(--e4); }
   }
-  /* Con el celular tumbado, las palabras van al lado de las figuras. */
+  /* Con el celular tumbado, las palabras van al lado de las figuras, o de lo que cuente la tira. */
   @container (max-height: 360px) {
     .cover { grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr)); align-content: normal; padding: 0; }
+    .told > :global(.stage) { visibility: hidden; }
     .message { align-content: safe center; padding: var(--e1) var(--e4); overflow-y: auto; scrollbar-width: none; }
   }
   /* Y si además la letra es muy grande, mandan las palabras. */
@@ -671,6 +733,12 @@
   .strips { position: absolute; z-index: 3; inset: auto var(--e2) var(--e2); }
   .strips > :global(*) { max-width: 560px; margin-inline: auto; }
   .strips :global(.notice) { background: var(--mesa); }
+  .above { inset: var(--e2) var(--e2) auto; }
+  /* Si es más alta que la ventana, se desplaza. */
+  @container (max-height: 360px) { .above { right: 50%; max-height: 100%; overflow-y: auto; scrollbar-width: none; } }
+  @container (max-height: 210px) { .strips { right: var(--e2); max-height: 100%; overflow-y: auto; scrollbar-width: none; } }
+  /* En la más estrecha caben justas las palabras largas. */
+  @container (max-width: 160px) { .strips { inset-inline: var(--e1); } }
   .write { display: flex; gap: var(--e1); padding: var(--e2); border-radius: var(--r-fila); background: var(--mesa); }
   .write .campo { flex: 1; min-width: 0; }
   /* Con el celular tumbado no hace falta que cruce toda la imagen. */
@@ -712,18 +780,33 @@
   .tile:enabled:active, .tile[aria-pressed="true"] { --d: 2px; transform: translateY(2px) scale(0.95); transition: transform var(--pulsar), box-shadow var(--pulsar); }
   .tile[aria-pressed="true"] { --c: var(--encendido); }
   .tile:disabled { opacity: 0.45; cursor: default; }
+  /* Grabando: de qué color, lo sabe todo el mundo. El tiempo va debajo del icono y, si la ficha es baja, a su lado. */
+  .tile.recording { --c: var(--error); align-content: center; gap: 1px; }
+  .recording > :global(svg) { width: 18px; height: 18px; fill: currentColor; }
+  .time { font: 640 11px/12px var(--fuente); font-variant-numeric: tabular-nums; }
+  .time.long { font-size: 10px; letter-spacing: -0.02em; }
   @media (forced-colors: active) {
     .tile[aria-pressed="true"] { background: Highlight; color: HighlightText; }
     .level::after { border: 1px solid; background: linear-gradient(90deg, Highlight calc(var(--part) * 100%), Canvas 0); forced-color-adjust: none; }
   }
   .back { margin-top: auto; }
+  @container (max-height: 380px) {
+    .recording { grid-auto-flow: column; justify-content: center; gap: 2px; width: 56px; }
+    .recording > :global(svg) { width: 13px; height: 13px; }
+  }
   /* Tumbado en la ventana más pequeña, el sitio es para los botones. */
-  @container (max-height: 260px) { .column { gap: 2px; } }
-  /* Con la letra muy grande, de dos en dos. */
-  @container (max-height: 225px) {
-    .column { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; padding: 0 var(--e1); }
+  @container (max-height: 280px) { .column { gap: 2px; } }
+  /* Más baja aún, de dos en dos. El de grabar ocupa una fila mientras cuenta: así llenan las mismas. */
+  @container (max-height: 260px) {
+    .column { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); align-items: stretch; padding: 0 var(--e1); }
     .column .tile { width: auto; }
+    .recording { grid-column: span 2; grid-auto-flow: row; }
     .back { margin-top: 0; }
+  }
+  /* Con la letra muy grande en una pantalla pequeña, hasta el borde de la ventana. */
+  @container (max-height: 140px) {
+    .column { gap: 0 2px; margin-block: calc(2px - var(--margin)); }
+    .recording { grid-auto-flow: column; }
   }
   /* Existe para recibir el teclado; se ve a través de lo que aparece en el celular. */
   .capture {

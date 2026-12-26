@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Recién unidos sin cable, en el inicio. Se contesta con «Ahora no» o con esto -->
+    <string name="ofrecer_manejar">¿Manejar también este celular desde %s?</string>
+    <string name="ofrecer_manejar_si">Prepararlo</string>
+
+    <!-- Permisos: los pasos, uno a uno. Los dos primeros los dice el lector de pantalla junto a cada paso -->
+    <string name="paso_hecho">Hecho</string>
+    <string name="paso_actual">El paso que toca</string>
+    <string name="tres_puntos">los tres puntos</string>
+    <string name="permisos_con_cable">Con el cable USB se hace solo: en el PC, Preparar por cable.</string>
+    <!-- Verlo se aceptó a mano, y Android volverá a preguntar -->
+    <string name="permiso_por_ahora">Listo por ahora</string>
+
+    <!-- Las notificaciones de este celular en el PC -->
+    <string name="permiso_notificaciones">Leer las notificaciones</string>
+    <string name="permiso_notificaciones_detalle">Para enseñar en tu PC las notificaciones de este celular.</string>
+    <string name="notificaciones">Notificaciones en el PC</string>
+    <string name="notificaciones_detalle">Lo que avise este celular se verá también en el PC.</string>
+    <string name="notificaciones_version">Actualiza Slipcast en %s para verlas allí.</string>
+    <string name="notificaciones_permiso">Falta un permiso de Android</string>
+    <string name="notificaciones_permiso_detalle">Toca aquí para dejar que Slipcast lea las notificaciones.</string>
+    <string name="notificaciones_pregunta">¿Ver en tu PC las notificaciones de este celular?</string>
+    <string name="notificaciones_aviso">En el PC se leerá lo que digan, como los mensajes que te lleguen. Viajan cifradas de un equipo al otro: nadie más puede leerlas.</string>
+    <string name="notificaciones_apps">Qué apps avisan</string>
+    <string name="notificaciones_todas">Todas</string>
+    <plurals name="notificaciones_menos">
+        <item quantity="one">Todas menos una</item>
+        <item quantity="other">Todas menos %d</item>
+    </plurals>
+    <string name="notificaciones_ninguna_aun">Todas. Cuando una avise en el PC, aquí podrás quitarla.</string>
+    <string name="notificaciones_apps_texto">Son las que ya avisaron en el PC. Apaga las que no quieras ver allí.</string>
+</resources>

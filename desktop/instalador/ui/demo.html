@@ -9,11 +9,12 @@
   iframe { width: 440px; height: 560px; border: 0; border-radius: 8px; }
 </style>
 <script>
+  const language = new URLSearchParams(location.search).get("idioma") ?? "es";
   const states = `instalar instalar-permiso instalar-55 instalar-hecho instalar-sin-permiso actualizar
     actualizar-40 actualizar-hecho actualizar-fallo reparar reparar-hecho desinstalar desinstalar-60 desinstalar-hecho
-    desinstalar-hecho&queda=resto desinstalar-hecho&queda=datos mas-nueva no-esta`.split(/\s+/);
+    desinstalar-hecho&queda=resto desinstalar-hecho&queda=datos desinstalar-fallo mas-nueva no-esta`.split(/\s+/);
   for (const state of states) {
-    document.write(`<figure><iframe src="index.html?estado=${state}"></iframe><figcaption>${state}</figcaption></figure>`);
+    document.write(`<figure><iframe src="index.html?estado=${state}&idioma=${language}"></iframe><figcaption>${state}</figcaption></figure>`);
   }
 </script>
 </html>

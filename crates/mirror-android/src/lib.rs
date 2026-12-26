@@ -8,7 +8,6 @@ pub mod contract;
 pub mod decoder;
 pub mod device;
 pub mod encoder;
-pub mod files;
 pub mod format;
 pub mod host;
 pub mod settings;

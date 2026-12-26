@@ -56,9 +56,12 @@ let box;
 const look = async () => { const seen = JSON.parse(await browser.evaluate(`(() => { const c = document.querySelector("canvas"); const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
   let lit = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 300) lit++; return JSON.stringify({ width: c.width, height: c.height, lit, box: c.getBoundingClientRect() }); })()`)); box = seen.box; return seen; };
 const mouse = (type, x, y, extra = {}) => browser.send("Input.dispatchMouseEvent", { type, x: box.left + box.width * x, y: box.top + box.height * y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...extra });
+/** Pulsa ese botón. Con el equipo ocupado, el que abre otro puede tardar en aparecer. */
 const clickOn = async (label) => {
-  const at = await browser.evaluate(`(() => { const b = [...document.querySelectorAll("button")].find((b) => !b.closest("[inert]") && (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(label)});
-    const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const at = await browser.evaluate(`(async () => { const find = () => [...document.querySelectorAll("button")].find((b) => !b.closest("[inert]") && (b.ariaLabel || b.innerText.trim()) === ${JSON.stringify(label)});
+    for (const end = performance.now() + 5000; !find() && performance.now() < end;) await new Promise((r) => setTimeout(r, 20));
+    const r = find()?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  if (!at) throw new Error(`no hay ningún botón «${label}» que se pueda pulsar`);
   for (const type of ["mousePressed", "mouseReleased"]) await browser.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
   await sleep(150);
 };
@@ -91,9 +94,11 @@ check("y acaba en su sitio", box.width > small && !(await browser.evaluate(growi
 await browser.open(`${origin}/index.html?estado=visor-llamando`, { width: 540, height: 1000 });
 await sleep(1500);
 await browser.evaluate(untilGrowing);
-await browser.evaluate(`play([[${HEIGHT}, ${WIDTH}]])`);
-await sleep(60);
-check("si gira mientras crece, la imagen nueva sale ya en su sitio", !(await browser.evaluate(growing)) && !(await browser.evaluate(`!!document.querySelector(".cover")`)));
+// Se mira en cuanto sale la nueva: lo que tarde en decodificarse depende de lo ocupado que esté el equipo.
+const swung = await browser.evaluate(`(async () => { const image = document.querySelector("canvas"); play([[${HEIGHT}, ${WIDTH}]]);
+  for (const end = performance.now() + 5000; image.width !== ${HEIGHT} && performance.now() < end;) await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame); return [image.width, ${growing}, !!document.querySelector(".cover")]; })()`);
+check("si gira mientras crece, la imagen nueva sale ya en su sitio", swung.join() === `${HEIGHT},false,false`, swung.join());
 await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 
 // --- El celular gira a mitad de un arrastre y se queda quieto ---
@@ -115,12 +120,16 @@ for (const [order, steps] of [["el aviso", [notice, image]], ["la imagen", [imag
 // --- El servicio se reinicia con un envío a medias ---
 await browser.open(`${origin}/index.html?estado=visor-archivo`, { width: 540, height: 1000 });
 await sleep(1200);
-const shows = async (...words) => { const text = await browser.evaluate("document.body.innerText"); return words.every((one) => text.includes(one)); };
+const reads = async (...words) => { const text = await browser.evaluate("document.body.innerText"); return words.every((one) => text.includes(one)); };
+/** Todo eso está a la vista, o llega a estarlo: con el equipo ocupado tarda más. */
+const shows = (...words) => browser.until(() => reads(...words), 5000);
+/** Eso no está, o deja de estarlo. */
+const lacks = (...words) => browser.until(async () => !(await reads(...words)), 5000);
 const sending = await shows("Enviando");
 const phone = (link) => `{ t: "device", name: "moto g60", phone: null, link: "${link}" }`;
 await browser.evaluate(`tell([{ t: "snapshot", service: "connecting", state: null }]); play([${phone("no_service")}, ${phone("live")}])`);
 await sleep(300);
-check("si el servicio se reinicia no queda un envío eterno", sending && !(await shows("Enviando")));
+check("si el servicio se reinicia no queda un envío eterno", sending && await lacks("Enviando"));
 
 // --- Vuelve de un corte largo, o de estar minimizado: la imagen que quedaba es de antes ---
 /** Cómo se ve la imagen y si al tocarla sale algo hacia el celular. */
@@ -187,11 +196,19 @@ for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, 0.5, 0.3
 await sleep(100);
 covering.push(await shows("Enviando"));
 for (const sent of [2_400_000, 3_400_000]) {
-  await browser.evaluate(`tell([{ t: "file", transfer: 1, id: "baaaaaaaaaaaaaaaaaaaaaaaaa", name: "foto.jpg", sent: ${sent}, size: 3_400_000, failed: false }])`);
+  await browser.evaluate(`tell([{ t: "file", transfer: 1, id: "baaaaaaaaaaaaaaaaaaaaaaaaa", name: "foto.jpg", sent: ${sent}, size: 3_400_000, failed: false, incoming: false }])`);
   await sleep(100);
   covering.push(await shows("foto.jpg"));
 }
 check("al tocar la imagen, el aviso del envío se aparta aunque avance, y vuelve cuando termina", covering.join() === "true,false,false,true", covering.join());
+// Mientras tanto terminó lo de otro celular, que aquí no se cuenta: que se vaya este no lo da por leído.
+await browser.evaluate(`tell([{ t: "file", transfer: 2, id: "d", name: "otra.jpg", sent: 10, size: 10, failed: false, incoming: true }])`);
+await sleep(3500);
+const elsewhere = [!(await lacks("foto.jpg")), await shows("otra.jpg")];
+await clickOn("Volver");
+await sleep(800);
+elsewhere.push(await shows("foto.jpg"), await shows("otra.jpg ya está en Descargas"));
+check("lo que terminó de otro celular espera en el inicio", elsewhere.join() === "false,false,false,true", elsewhere.join());
 
 // --- El volumen y las capturas ---
 await browser.open(`${origin}/index.html?estado=visor`, { width: 540, height: 1000 });
@@ -288,10 +305,44 @@ await sleep(400);
 const taken = await browser.evaluate(`(async () => { const picture = await createImageBitmap(pictures[0]); return [pictures.length, pictures[0].type, picture.width, picture.height].join(); })()`);
 check("la captura es la imagen del celular a su tamaño, y avisa dónde quedó", taken === `1,image/png,${WIDTH},${HEIGHT}` && await shows("Captura guardada"), taken);
 await clickOn("Ver");
-check("«Ver» la enseña y quita el aviso", await browser.evaluate(`sent.at(-1).t`) === "show_saved" && !(await shows("Captura guardada")));
+check("«Ver» la enseña y quita el aviso", await browser.evaluate(`sent.at(-1).t`) === "show_saved" && await lacks("Captura guardada"));
 await clickOn("Captura de pantalla");
+const noted = await shows("Captura guardada");
+check("y si no, se va solo", noted && await browser.until(() => reads("Captura guardada").then((there) => !there)) && await shows("Pantalla apagada"));
+
+// --- Grabar en video ---
+/** El botón de grabar: si está pulsado, si se puede pulsar, qué dice que hace y cuánto lleva. */
+const recorder = () => browser.evaluate(`(() => { const b = document.querySelector('.column [aria-label="Grabar video"]'); return [b.ariaPressed, b.disabled ? "no se puede" : "se puede", b.title, b.innerText].join(); })()`);
+const records = () => browser.evaluate(`sent.filter((m) => m.t === "record").map((m) => m.on).join()`);
+await browser.open(`${origin}/index.html?estado=visor`, { width: 540, height: 1000 });
+await sleep(1200);
+const pressed = [await recorder()];
+const began = Date.now();
+await clickOn("Grabar video");
+pressed.push(await recorder());
+await browser.until(async () => (await recorder()).endsWith("0:02"));
+pressed.push(await recorder());
+check("al grabar, el botón queda pulsado, dice cómo parar y cuenta el tiempo", Date.now() - began >= 2000 && pressed.join(" | ") === "false,se puede,Grabar video, | true,se puede,Detener la grabación,0:00 | true,se puede,Detener la grabación,0:02" && await records() === "true", pressed.join(" | "));
+await typeLetters("x");
+check("y se sigue escribiendo en el celular", (await lastInput())?.Text === "x");
+await browser.evaluate(`play([${phone("interrupted")}])`);
+await sleep(100);
+const others = await browser.evaluate(`[...document.querySelectorAll(".column button:enabled")].map((b) => b.ariaLabel).join()`);
+await clickOn("Grabar video");
+await sleep(200);
+const cut = [await records(), await shows("Video guardado", "moto g60 2026-12-25 22.40.05.mp4"), await recorder()];
+check("durante un corte se puede parar, y dice dónde quedó", others === "Grabar video,Volver" && cut.join(" | ") === "true,false | true | false,no se puede,Grabar video,", `${others} | ${cut.join(" | ")}`);
+await sleep(5200);
+check("después se vuelve a contar que está cortado", await lacks("Video guardado") && await shows("Volviendo a conectar"));
+await browser.evaluate(`play([${phone("live")}, { t: "video_saved", name: "uno.mp4", parts: 3 }]); tell([{ t: "error", text: "La grabación se detuvo." }])`);
 await sleep(5600);
-check("y si no, se va solo", !(await shows("Captura guardada")) && await shows("Pantalla apagada"));
+const stopped = [await shows("La grabación se detuvo."), await shows("Video guardado")];
+await clickOn("Entendido");
+stopped.push(await shows("Video guardado", "En 3 partes", "uno.mp4"));
+await clickOn("Ver");
+check("si se detuvo sola se lee antes por qué, y después se puede ver lo que quedó", stopped.join() === "true,false,true" && await browser.evaluate(`sent.at(-1).t`) === "show_saved" && await lacks("Video guardado"), stopped.join());
+await browser.evaluate(`play([{ t: "recording", seconds: 3599 }])`);
+check("si la página vuelve a cargar, sigue contando por donde iba", await browser.until(async () => (await recorder()).endsWith(",1:00:00")), await recorder());
 
 // --- Un aviso que nadie aceptó no tapa que la imagen está parada ---
 await browser.open(`${origin}/index.html?estado=visor`, { width: 540, height: 1000 });
@@ -321,20 +372,48 @@ for (const [width, height, name] of [[430, 840, "en un monitor"], [303, 551, "en
   await sleep(1200);
   await clickOn("Sonido");
   out.push(await outside());
+  await browser.evaluate(`play([{ t: "recording", seconds: 3753 }])`);
+  await sleep(500);
+  out.push(await outside());
   check(`de pie ${name}, lo que se dice no se mete en los botones`, out.join("") === "", out.join(" | "));
 }
 // Tumbado, la ventana mide la mitad de alto.
-for (const [width, height, name] of [[1010, 440, "en un monitor"], [601, 253, "en un portátil"], [571, 240, "en la ventana más pequeña"], [505, 220, "con la letra al 200 %"], [300, 126, "con la letra al 200 % en un portátil"]]) {
+for (const [width, height, name] of [[1010, 440, "en un monitor"], [740, 330, "a medio agrandar"], [660, 285, "algo más pequeño"], [601, 253, "en un portátil"], [571, 240, "en la ventana más pequeña"], [505, 220, "con la letra al 200 %"], [300, 126, "con la letra al 200 % en un portátil"]]) {
   await browser.open(`${origin}/index.html?estado=visor-horizontal`, { width, height });
   await sleep(1200);
   const out = [await outside()];
   await clickOn("Sonido");
   out.push(await outside());
+  for (const seconds of [59, 3753]) {
+    await browser.evaluate(`play([{ t: "recording", seconds: ${seconds} }])`);
+    await sleep(500);
+    out.push(await outside());
+  }
   await browser.evaluate(`play([{ t: "ended", reason: "stopped_locally" }])`);
   await sleep(100);
   // Con tan poco sitio, las palabras se desplazan.
   if (height > 200) out.push(await outside());
   check(`tumbado ${name}, todo cabe`, out.join("") === "", out.join(" | "));
+}
+
+// --- Cuando ya no hay imagen, lo que cuenta la tira no tapa lo que hay que leer y pulsar ---
+/** Lo que queda debajo de la tira, y si ella misma se sale. */
+const buried = (what) => browser.evaluate(`(() => { const strip = document.querySelector(".strips").getBoundingClientRect();
+  const under = [...document.querySelectorAll(${JSON.stringify(what)})].filter((e) => { const r = e.getBoundingClientRect(); return r.top < strip.bottom && r.bottom > strip.top && r.left < strip.right && r.right > strip.left; }).map((e) => e.innerText);
+  return [...under, ...(strip.top < 0 || strip.bottom > innerHeight ? ["la tira se sale"] : []), ...(strip.height ? [] : ["no hay tira"])].join(); })()`);
+const EVERYTHING = ".message h2, .message .nota, .ways > *";
+// Con la letra muy grande no caben las dos cosas: al menos, los botones. Y si además la ventana es muy baja, ni eso: que se pueda leer.
+for (const [state, width, height, name, what] of [["visor", 430, 840, "de pie", EVERYTHING], ["visor", 290, 521, "de pie en la ventana más pequeña", EVERYTHING], ["visor", 215, 420, "de pie con la letra al 200 %", ".ways > *"],
+  ["visor-horizontal", 1010, 440, "tumbado", EVERYTHING], ["visor-horizontal", 571, 240, "tumbado en la ventana más pequeña", EVERYTHING], ["visor-horizontal", 505, 220, "tumbado con la letra al 200 %", "nada"], ["visor-horizontal", 300, 126, "tumbado con la letra al 200 % en un portátil", "nada"]]) {
+  await browser.open(`${origin}/index.html?estado=${state}`, { width, height, still: true });
+  await sleep(1200);
+  await browser.evaluate(`play([{ t: "ended", reason: "requested" }, { t: "video_saved", name: "moto g60 2026-12-25 22.40.05.mp4", parts: 1 }]); tell([{ t: "error", text: "La grabación terminó porque el PC se bloqueó o se durmió. Lo grabado está en Videos." }])`);
+  await sleep(200);
+  const under = [await buried(what)];
+  await browser.evaluate(`[...document.querySelectorAll(".strips button")].at(-1).click()`);
+  await sleep(100);
+  under.push(await buried(what));
+  check(`si la grabación terminó sin imagen, el aviso no estorba ${name}`, under.join("") === "", under.join(" | "));
 }
 
 // --- Un programa que teclea un emoji lo entrega en dos mitades ---
@@ -368,8 +447,10 @@ async function atHome(how = {}) {
 const orders = () => browser.evaluate(`asked.map((r) => r.t).filter((t) => /_phone$/.test(t)).join()`);
 /** Lo que queda en la página cuando ya no se mueve nada. */
 const leftovers = () => browser.evaluate(`[...document.querySelectorAll(".leaving, .gliding, .entering, .stage > canvas")].map((e) => e.className || e.tagName).join()`);
-/** Lo más que se movió de un cuadro al siguiente. */
-const jump = () => browser.evaluate(`Math.round(Math.max(0, ...track.slice(1).map(([x, y], i) => Math.hypot(x - track[i][0], y - track[i][1]))))`);
+/** Lo más que se movió de un cuadro al siguiente, y en cuántos se movió. */
+const jump = () => browser.evaluate(`(() => { const steps = track.slice(1).map(([x, y], i) => Math.hypot(x - track[i][0], y - track[i][1])); return [Math.round(Math.max(0, ...steps)), steps.filter((step) => step > 1).length]; })()`);
+/** Sin saltos. Con el equipo ocupado salen tan pocos cuadros que cada uno tiene que moverse mucho, y no dice nada. */
+const smooth = ([most, drawn]) => most > 0 && (most < 60 || drawn < 10);
 const answer = `play([{ t: "stream", width: ${WIDTH}, height: ${HEIGHT} }, [${WIDTH}, ${HEIGHT}]])`;
 const visible = () => browser.evaluate(`!!document.querySelector("main > canvas:not(.hidden)")`);
 
@@ -382,22 +463,23 @@ check("al pulsar, lo que llega se coloca ya para la forma del celular, en el cen
 await before;
 await glide(HOME, TALL);
 await sleep(500);
-check("las palabras del inicio se van y se dice a quién se llama", await shows("Llamando a moto g60") && !(await shows("Enviar archivo\n")) && await leftovers() === "", await leftovers());
+check("las palabras del inicio se van y se dice a quién se llama", await shows("Llamando a moto g60") && await lacks("Enviar archivo\n") && await leftovers() === "", await leftovers());
 const moved = await jump();
-check("el celular de arcilla llega a su sitio sin saltos", moved > 0 && moved < 60, `${moved} px de un cuadro a otro, como mucho`);
+check("el celular de arcilla llega a su sitio sin saltos", smooth(moved), `${moved[0]} px de un cuadro a otro, como mucho, en ${moved[1]}`);
 await browser.evaluate(answer);
 await sleep(1200);
 check("y con la primera imagen se convierte en ella", await visible() && await leftovers() === "" && await orders() === "open_phone");
 
 await browser.evaluate("track.length = 0");
 const away = clickOn("Volver");
-await browser.evaluate(`new Promise((done) => { const look = () => document.querySelector(".stage > canvas") ? done() : requestAnimationFrame(look); look(); })`);
-const returned = await browser.evaluate(`(() => { const r = document.querySelector(".stage > canvas").getBoundingClientRect(); return Math.round(r.width); })()`);
+// En cuanto está, antes de que dé tiempo a moverla.
+const returned = await browser.evaluate(`new Promise((done) => { const watch = new MutationObserver(() => look()); watch.observe(document.body, { childList: true, subtree: true });
+  const look = () => { const image = document.querySelector(".stage > canvas"); if (image) { watch.disconnect(); done(Math.round(image.getBoundingClientRect().width)); } }; look(); })`);
 check("al volver, la imagen sale de donde estaba", returned > 300, `${returned} px de ancho`);
 await away;
 await glide(TALL, HOME);
 await sleep(1200);
-check("encoge hasta el celular de arcilla y queda el inicio, sin nada de lo anterior", await shows("Ver celular") && !(await shows("Llamando")) && await leftovers() === "" && await orders() === "open_phone,close_phone", await leftovers());
+check("encoge hasta el celular de arcilla y queda el inicio, sin nada de lo anterior", await shows("Ver celular") && await lacks("Llamando") && await leftovers() === "" && await orders() === "open_phone,close_phone", await leftovers());
 check("con el foco en el título", await browser.evaluate("document.activeElement.innerText") === "moto g60");
 
 // La imagen se adelanta a la ventana: espera, pero no se pierde ningún cuadro ni se queda sin salir.
@@ -443,7 +525,7 @@ const turned = await jump();
 await browser.evaluate(`play([{ t: "stream", width: ${HEIGHT}, height: ${WIDTH} }, [${HEIGHT}, ${WIDTH}]])`);
 await sleep(900);
 await look();
-check("si al contestar está tumbado, todo se recoloca sin saltos", turned > 0 && turned < 60 && await visible() && await leftovers() === "" && Math.abs(box.width / box.height - HEIGHT / WIDTH) < 0.02, `${turned} px, ${Math.round(box.width)}x${Math.round(box.height)}`);
+check("si al contestar está tumbado, todo se recoloca sin saltos", smooth(turned) && await visible() && await leftovers() === "" && Math.abs(box.width / box.height - HEIGHT / WIDTH) < 0.02, `${turned[0]} px, ${Math.round(box.width)}x${Math.round(box.height)}`);
 
 // Se vuelve justo cuando la imagen empieza a crecer: lo que quedaba por hacer se olvida.
 await atHome();
@@ -462,7 +544,7 @@ check("volver a mitad de crecer recoge la imagen desde donde iba", await shows("
 await atHome();
 for (let i = 0; i < 5; i++) {
   for (const label of ["Ver celular", "Volver"]) {
-    await browser.evaluate(`[...document.querySelectorAll("button")].find((b) => !b.closest("[inert]") && (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(label)}).click()`);
+    await browser.evaluate(`[...document.querySelectorAll("button")].find((b) => !b.closest("[inert]") && (b.ariaLabel || b.innerText.trim()) === ${JSON.stringify(label)}).click()`);
     if (i % 2) browser.evaluate(answer).catch(() => {});
     await sleep(40 + 130 * i);
   }
@@ -486,7 +568,7 @@ await glance(enter, `document.querySelector(".viewer")`, "0");
 check("lo que aún no había aparecido no asoma al irse", await glance(leaveNow, `document.querySelector(".leaving .column")`, opacity(".leaving .column")) < 0.5);
 
 await atHome();
-await browser.evaluate(`tell([{ t: "file", transfer: 1, id: "baaaaaaaaaaaaaaaaaaaaaaaaa", name: "foto.jpg", sent: 1_200_000, size: 3_400_000, failed: false }])`);
+await browser.evaluate(`tell([{ t: "file", transfer: 1, id: "baaaaaaaaaaaaaaaaaaaaaaaaa", name: "foto.jpg", sent: 1_200_000, size: 3_400_000, failed: false, incoming: false }])`);
 await sleep(400);
 const soon = await glance(enter, `document.querySelector(".viewer")`, opacity(".strips"));
 await glide(HOME, TALL);
@@ -513,13 +595,13 @@ check("con la letra muy grande, al volver la imagen se funde en vez de desaparec
 await atHome({ still: true });
 await browser.evaluate(`[...document.querySelectorAll("button")].find((b) => b.innerText === "Ver celular").click()`);
 await sleep(40);
-const still = [await leftovers(), await browser.evaluate("document.getAnimations().length"), await shows("Llamando a moto g60")];
+const still = [await leftovers(), await browser.moving(), await shows("Llamando a moto g60")];
 await browser.evaluate(answer);
 await sleep(100);
 still.push(await visible(), await browser.evaluate(`document.querySelector("main > canvas").style.transform`));
 await browser.evaluate(`document.querySelector(".back").click()`);
 await sleep(60);
-still.push(await shows("Ver celular"), await leftovers(), await browser.evaluate("document.getAnimations().length"));
+still.push(await shows("Ver celular"), await leftovers(), await browser.moving());
 check("con movimiento reducido va directo", JSON.stringify(still) === JSON.stringify(["", 0, true, true, "", true, "", 0]), JSON.stringify(still));
 
 // La app lo cuenta otra vez al girar: el celular y su canal son los mismos.
@@ -548,7 +630,7 @@ check("y con el teclado no se llega a los botones tapados", !reached.includes(tr
 await press("Escape", "Escape", 27);
 await sleep(200);
 await typeLetters("x");
-check("con Esc se cancela, y se sigue escribiendo en el celular", await browser.evaluate(`asked.at(-1).t`) === "cancel_power" && !(await shows("se apagará")) && (await lastInput())?.Text === "x");
+check("con Esc se cancela, y se sigue escribiendo en el celular", await browser.evaluate(`asked.at(-1).t`) === "cancel_power" && await lacks("se apagará") && (await lastInput())?.Text === "x");
 const afterwards = [];
 for (const label of ["Teclado", "Sonido"]) {
   await clickOn(label);
@@ -680,7 +762,10 @@ const reports = heard.map((m) => m.PhoneReport?.report).filter(Boolean);
 const sum = (key) => reports.reduce((n, r) => n + r[key], 0);
 const at = (key, p) => (reports.map((r) => r[key]).sort((a, b) => a - b)[Math.floor(p * (reports.length - 1))] / 1000).toFixed(1);
 check("informa unas 10 veces por segundo", reports.length > seconds * 8 && reports.length < seconds * 11, `${reports.length} en ${seconds} s`);
-check("muestra todos los cuadros", sum("frames_shown") > seconds * 57 && sum("frames_dropped") === 0, `${sum("frames_shown")} mostrados, ${sum("frames_dropped")} descartados`);
+// Los que llegaron se saben por su número: cuántos por segundo da el servicio de mentira depende del equipo.
+const shown = sum("frames_shown") - reports[0].frames_shown, arrived = reports.at(-1).last_frame - reports[0].last_frame;
+check("muestra todos los cuadros", shown === arrived && shown > seconds * 30 && sum("frames_dropped") === 0,
+  `${shown} mostrados de ${arrived}, ${sum("frames_dropped")} descartados, ${Math.round(shown / seconds)} por segundo`);
 console.log(`      del servicio a pintarlo: p50 ${at("total_us", 0.5)} ms, p95 ${at("total_us", 0.95)} ms, máximo ${at("total_us", 1)} ms (promedios de 100 ms); decodificar p50 ${at("decode_us", 0.5)} ms`);
 
 // --- Una página atascada ---

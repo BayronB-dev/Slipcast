@@ -3,7 +3,7 @@
 use crate::app::{App, Job};
 use crate::contract::AppRequest;
 use crate::state::{Tray, TrayIcon as Face};
-use mirror_proto::DeviceId;
+use mirror_proto::{say, DeviceId, Language};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use tauri::image::Image;
@@ -115,14 +115,17 @@ fn menu<R: Runtime>(handle: &AppHandle<R>, tray: &Tray) -> tauri::Result<Menu<R>
     // En un menú, «&» subraya la letra siguiente.
     let plain = |text: String| text.replace('&', "&&");
     let status = MenuItemBuilder::new(plain(tray.status.clone())).enabled(false).build(handle)?;
-    let mut menu = MenuBuilder::new(handle).item(&status).separator().text(OPEN, "Abrir Slipcast");
+    let language = Language::current();
+    let open = language.pick("Abrir Slipcast", "Open Slipcast");
+    let mut menu = MenuBuilder::new(handle).item(&status).separator().text(OPEN, open);
     for (id, name) in &tray.phones {
-        menu = menu.text(format!("{VIEW}{id}"), plain(format!("Ver {name}")));
+        menu = menu.text(format!("{VIEW}{id}"), plain(say!(language, "Ver {name}", "View {name}")));
     }
     for (id, name) in &tray.using {
-        menu = menu.text(format!("{CUT}{id}"), plain(format!("Cortar la sesión de {name}")));
+        let cut = say!(language, "Cortar la sesión de {name}", "End {name}'s session");
+        menu = menu.text(format!("{CUT}{id}"), plain(cut));
     }
-    menu.separator().text(QUIT, "Salir").build()
+    menu.separator().text(QUIT, language.pick("Salir", "Quit")).build()
 }
 
 #[cfg(test)]

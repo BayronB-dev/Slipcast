@@ -9,6 +9,7 @@ use mirror_cable::{
     Step, Television,
 };
 use mirror_proto::ipc::PairingProblem;
+use mirror_proto::Language;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -98,7 +99,10 @@ impl Door for ServiceDoor<'_> {
                 self.news = Some(news);
                 Ok(text)
             }
-            _ => Err("El servicio de Slipcast no contestó. Reinicia el PC y repite.".into()),
+            _ => Err(said(
+                "El servicio de Slipcast no contestó. Reinicia el PC y repite.",
+                "The Slipcast service didn't respond. Restart the PC and try again.",
+            )),
         }
     }
 
@@ -106,14 +110,24 @@ impl Door for ServiceDoor<'_> {
         match self.news.as_ref()?.recv_timeout(limit) {
             Ok(Joining::Asking) => Some(News::Asking),
             Ok(Joining::Joined) => Some(News::Joined),
-            Ok(Joining::Refused(why)) => Some(News::Refused(why.to_string())),
+            Ok(Joining::Refused(why)) => {
+                use mirror_proto::DeviceKind::{Phone, Watcher};
+                let who = if self.context.target.is_television() { Watcher } else { Phone };
+                Some(News::Refused(why.text(Language::current(), who).into()))
+            }
             // Cambió la red de este PC, y con ella el código: el celular ya tiene el suyo.
             Ok(Joining::Invited(_)) | Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => {
-                Some(News::Refused("Se perdió la conexión con el servicio de Slipcast. Repite.".into()))
-            }
+            Err(RecvTimeoutError::Disconnected) => Some(News::Refused(said(
+                "Se perdió la conexión con el servicio de Slipcast. Repite.",
+                "The connection to the Slipcast service was lost. Try again.",
+            ))),
         }
     }
+}
+
+/// Lo que se le dice a la persona, en el idioma de este proceso.
+fn said(es: &str, en: &str) -> String {
+    Language::current().pick(es, en).into()
 }
 
 /// Lo que impide unir ninguno desde esta cuenta de Windows, si algo lo impide. Lo sabe el servicio, y se le pregunta
@@ -211,7 +225,7 @@ fn prepare(
             Err(why @ CableError::SignatureMismatch) if !order.replace => {
                 let why = if role == Role::Helper { why.on_television() } else { why.to_string() };
                 let question = CableStatus {
-                    confirm: Some("Borrar la otra copia".into()),
+                    confirm: Some(said("Borrar la otra copia", "Delete the other copy")),
                     accepted: accepted.get(),
                     ..status(CableStep::Install, StepState::Active, Some(&why), &[])
                 };
@@ -262,12 +276,19 @@ fn waiting(found: &Detection, guide: &mut Option<Help>) -> Option<Help> {
         Detection::None(Absent::NoData) => guide.or(help),
         Detection::None(Absent::DebuggingOff(_)) => {
             let steps = help.map_or(&[] as &[String], |help| help.steps);
-            let text = "Haz esto en el celular y vuelve a conectarlo. Si algo no aparece, búscalo con la lupa de Ajustes:";
+            let text = Language::current().pick(
+                "Haz esto en el celular y vuelve a conectarlo. Si algo no aparece, búscalo con la lupa de Ajustes:",
+                "Do this on the phone and connect it again. If you can't find something, use the search in Settings:",
+            );
             *guide = (!steps.is_empty()).then_some(Help { text, steps });
             help
         }
         _ => {
-            *guide = Some("Vuelve a conectar el celular con el cable USB y desbloquéalo.".into());
+            let text = Language::current().pick(
+                "Vuelve a conectar el celular con el cable USB y desbloquéalo.",
+                "Connect the phone again with the USB cable and unlock it.",
+            );
+            *guide = Some(text.into());
             help
         }
     }
@@ -312,19 +333,26 @@ fn outcome(report: &Report, television: bool, guided: bool) -> CableStatus {
     let guide = if television { &[] } else { report.blocked() };
     let help = match (granted, paired) {
         (true, true) => farewell(report, guided && !television),
-        _ if !guide.is_empty() && paired => {
-            Some("Ya está unido a este PC, pero el celular no dejó dar los permisos. Haz esto en él:".into())
-        }
-        _ if !guide.is_empty() => {
-            Some("El celular no dejó dar los permisos por cable. Haz esto en él:".into())
-        }
-        (_, true) if television => {
-            Some("Ya está unido a este PC, pero falta algo que hay que hacer a mano en el televisor.".into())
-        }
-        (_, true) => {
-            Some("Ya está unido a este PC, pero falta algo que hay que hacer a mano en el celular.".into())
-        }
-        _ => Some("Esto es lo que falta. Arréglalo y repite.".into()),
+        _ if !guide.is_empty() && paired => Some(said(
+            "Ya está unido a este PC, pero el celular no dejó dar los permisos. Haz esto en él:",
+            "It's paired with this PC, but the phone didn't allow granting the permissions. Do this on it:",
+        )),
+        _ if !guide.is_empty() => Some(said(
+            "El celular no dejó dar los permisos por cable. Haz esto en él:",
+            "The phone didn't allow granting the permissions over the cable. Do this on it:",
+        )),
+        (_, true) if television => Some(said(
+            "Ya está unido a este PC, pero falta algo que hay que hacer a mano en el televisor.",
+            "It's paired with this PC, but something still has to be done by hand on the TV.",
+        )),
+        (_, true) => Some(said(
+            "Ya está unido a este PC, pero falta algo que hay que hacer a mano en el celular.",
+            "It's paired with this PC, but something still has to be done by hand on the phone.",
+        )),
+        _ => Some(said(
+            "Esto es lo que falta. Arréglalo y repite.",
+            "This is what's missing. Fix it and try again.",
+        )),
     };
     // Lo que negó el celular ya lo explica su guía.
     let apart = checks().filter(|check| guide.is_empty() || !check.refused);
@@ -351,7 +379,10 @@ fn outcome(report: &Report, television: bool, guided: bool) -> CableStatus {
 fn farewell(report: &Report, guided: bool) -> Option<String> {
     let after = report.phone.brand.after().filter(|_| guided);
     let more: Vec<&str> = after.into_iter().chain(report.limit).collect();
-    (!more.is_empty()).then(|| format!("Ya puedes desconectar el cable. {}", more.join(" ")))
+    (!more.is_empty()).then(|| {
+        let done = said("Ya puedes desconectar el cable.", "You can unplug the cable now.");
+        format!("{done} {}", more.join(" "))
+    })
 }
 
 #[cfg(test)]

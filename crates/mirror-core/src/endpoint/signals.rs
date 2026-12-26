@@ -32,6 +32,14 @@ pub(super) fn tries_every_port(sent: u32) -> bool {
     sent % 3 == 2
 }
 
+/// Por dónde va cada copia de una notificación. `near`: alguna de sus direcciones es de esta red, y ahí es más rápido y
+/// no cuesta; la nube queda para si calla. Por ella van tres como mucho: la segunda y la tercera, por si al despertar
+/// el celular su conexión con ella ya no valía. Más llenarían el cupo que da la nube, y con él el de los demás mensajes.
+pub(super) fn alert_reach(sent: u32, near: bool) -> Reach {
+    let first_by_cloud = if near { 2 } else { 0 };
+    Reach { cloud: sent == first_by_cloud || matches!(sent, 6 | 10), every_port: tries_every_port(sent) }
+}
+
 /// Algo que se repite con el mismo número hasta que el otro equipo lo confirme. Así,
 /// quien lo recibe varias veces lo atiende una sola.
 pub(super) struct Request {
@@ -138,6 +146,12 @@ mod tests {
         let t = Instant::now();
         let times: Vec<_> = (0..7).map(|n| (repeat_at(t, n) - t).as_millis()).collect();
         assert_eq!(times, [0, 100, 300, 700, 1_700, 2_700, 3_700]);
+    }
+
+    #[test]
+    fn una_notificacion_va_primero_por_casa_y_pocas_veces_por_la_nube() {
+        let by_cloud = |near| (0..13).filter(|n| alert_reach(*n, near).cloud).collect::<Vec<_>>();
+        assert_eq!((by_cloud(true), by_cloud(false)), (vec![2, 6, 10], vec![0, 6, 10]));
     }
 
     #[test]

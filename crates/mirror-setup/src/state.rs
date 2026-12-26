@@ -10,6 +10,7 @@
 use crate::notice::{Key, Notice, Refused};
 use crate::windows::files;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use mirror_proto::language::{Both, Language};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -95,12 +96,14 @@ impl State {
 
     /// El cambio no salió y en su sitio está la versión de antes. La que falló no se vuelve a ofrecer; la que
     /// no llegó a probarse, sí.
-    pub(crate) fn give_up(&mut self, how: How, why: &str) {
+    pub(crate) fn give_up(&mut self, how: How, why: &Both) {
         let Some(change) = self.change.take() else { return };
         if how == How::Undone && !self.rejected.contains(&change.to) {
             self.rejected.push(change.to.clone());
         }
-        self.outcome = Some(Outcome { version: change.to, how, detail: Some(why.into()), told: false });
+        let [detail, detail_en] =
+            [Language::Es, Language::En].map(|language| Some(why.text(language).into()));
+        self.outcome = Some(Outcome { version: change.to, how, detail, told: false, detail_en });
     }
 }
 
@@ -165,12 +168,15 @@ pub struct Outcome {
     /// La que se intentó poner.
     pub version: String,
     pub how: How,
-    /// Por qué, para el registro y el informe.
+    /// Por qué, para el registro y el informe. En español.
     #[serde(default)]
     pub detail: Option<String>,
     /// La persona ya lo sabe.
     #[serde(default)]
     pub told: bool,
+    /// Lo mismo que `detail`, en inglés. Una versión anterior a la 0.5.0 solo escribe el otro.
+    #[serde(default)]
+    pub detail_en: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +192,7 @@ pub enum How {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mirror_proto::language::both;
     use serde_json::json;
 
     #[test]
@@ -217,6 +224,7 @@ mod tests {
                 how: How::Undone,
                 detail: Some("no dio señales de vida".into()),
                 told: true,
+                detail_en: Some("it gave no signs of life".into()),
             }),
         };
         let json = json!({
@@ -234,7 +242,8 @@ mod tests {
             },
             "reopen": [1, 3],
             "outcome": {
-                "version": "0.4.9", "how": "undone", "detail": "no dio señales de vida", "told": true
+                "version": "0.4.9", "how": "undone", "detail": "no dio señales de vida", "told": true,
+                "detail_en": "it gave no signs of life"
             }
         });
         assert_eq!(serde_json::to_value(&state).unwrap(), json);
@@ -377,16 +386,19 @@ mod tests {
     #[test]
     fn la_que_fallo_no_se_vuelve_a_ofrecer_y_la_que_no_se_probo_si() {
         let mut state = State { change: Some(on_trial(&[])), ..State::default() };
-        state.give_up(How::NotStarted, "se fue la luz");
+        state.give_up(How::NotStarted, &both("se fue la luz", "the power went out"));
         assert!(state.rejected.is_empty() && state.change.is_none());
-        assert_eq!(state.outcome.as_ref().unwrap().how, How::NotStarted);
+        let outcome = state.outcome.clone().unwrap();
+        assert_eq!(outcome.how, How::NotStarted);
+        let told = (outcome.detail.as_deref(), outcome.detail_en.as_deref());
+        assert_eq!(told, (Some("se fue la luz"), Some("the power went out")));
         for _ in 0..2 {
             state.change = Some(on_trial(&[]));
-            state.give_up(How::Undone, "se caía");
+            state.give_up(How::Undone, &both("se caía", "it crashed"));
             assert_eq!(state.rejected, ["0.5.0"]);
         }
         let before = state.clone();
-        state.give_up(How::Undone, "sin ningún cambio en marcha");
+        state.give_up(How::Undone, &both("sin ningún cambio en marcha", "with no change under way"));
         assert_eq!(state, before);
     }
 

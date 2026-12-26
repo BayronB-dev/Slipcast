@@ -6,17 +6,18 @@
 use crate::contract::*;
 use crate::decoder::{self, Action, Control, Frame, Opener, Pipeline, VideoSink};
 use crate::encoder::{self, Emitted, Encoder, EncoderEvent, EncoderOrder};
-use crate::files::{Effect, Files, Target};
 use crate::settings::{self, Settings};
 use crate::sound::Sounds;
 use crate::stats::VideoMeter;
 use crate::upcalls::{Cursor, Upcall, Upcalls};
 use crossbeam_channel::{bounded, unbounded, Sender};
+use mirror_core::files::{Effect, FileEvent, Files, Target};
+use mirror_core::sending::{self, Outgoing, SendEvent, Sending};
 use mirror_core::{Command, Endpoint, EndpointConfig, Event, LinkStats, PeerRecord};
 use mirror_proto::cloud::Why;
 use mirror_proto::pairing::PairInvite;
 use mirror_proto::session::*;
-use mirror_proto::signal::{PowerResult, SessionWant, SignalBody};
+use mirror_proto::signal::{Alert, PowerResult, SessionWant, SignalBody};
 use mirror_proto::{DeviceId, DeviceKind};
 use mirror_sound::playout::{self, AudioSink, Notice, Speaker};
 use parking_lot::Mutex;
@@ -173,6 +174,7 @@ pub struct Host<P: Platform> {
     frames: VideoSink,
     audio: AudioSink,
     files: Files,
+    sending: Sending,
     captures: Arc<Captures>,
     sounds: Sounds,
     upcalls: Upcalls,
@@ -230,9 +232,17 @@ impl<P: Platform> Host<P> {
 
         let files = {
             let (link, upcalls) = (link.clone(), upcalls.clone());
-            Files::spawn(move |effect| match effect {
+            Files::spawn(DeviceKind::Phone, move |effect| match effect {
                 Effect::Send(peer, msg) => link.send(Command::Bulk { peer, msg }),
-                Effect::Event(event) => upcalls.event(event),
+                Effect::Event(event) => upcalls.event(event.into()),
+            })?
+        };
+
+        let sending = {
+            let (link, upcalls) = (link.clone(), upcalls.clone());
+            Sending::spawn(move |effect| match effect {
+                sending::Effect::Send(peer, msg) => link.send(Command::Bulk { peer, msg }),
+                sending::Effect::Event(event) => upcalls.event(event.into()),
             })?
         };
 
@@ -245,6 +255,7 @@ impl<P: Platform> Host<P> {
             meter,
             audio: audio.clone(),
             files: files.clone(),
+            sending: sending.clone(),
             captures: captures.clone(),
             upcalls: upcalls.clone(),
         };
@@ -261,6 +272,7 @@ impl<P: Platform> Host<P> {
             frames: video,
             audio,
             files,
+            sending,
             captures,
             sounds,
             upcalls,
@@ -272,6 +284,8 @@ impl<P: Platform> Host<P> {
         match command {
             CommandJson::RefuseFile { peer, id } => self.files.refuse(peer, id),
             CommandJson::CancelFile { peer, id } => self.files.cancel(peer, id),
+            CommandJson::SendText { peer, id, text } => self.sending.text(peer, id, text),
+            CommandJson::CancelSend { id } => self.sending.cancel(id),
             CommandJson::Farewell { reason } => {
                 // Es la única que espera, y la app no puede esperar.
                 let (link, wait) = (self.link.clone(), FAREWELL_TIME);
@@ -422,6 +436,11 @@ impl<P: Platform> Host<P> {
 
     pub fn accept_file(&self, peer: DeviceId, id: u32, target: Target) {
         self.files.accept(peer, id, target);
+    }
+
+    /// Termina con un `send_ended`, llegue o no.
+    pub fn send_file(&self, peer: DeviceId, id: u32, file: Outgoing) {
+        self.sending.file(peer, id, file);
     }
 
     pub fn upcalls(&self) -> &Upcalls {
@@ -614,6 +633,7 @@ struct Router {
     meter: Arc<VideoMeter>,
     audio: AudioSink,
     files: Files,
+    sending: Sending,
     captures: Arc<Captures>,
     upcalls: Upcalls,
 }
@@ -635,6 +655,7 @@ impl Router {
             }
             Event::PeerGone { peer, via } => {
                 self.pointing.lock().forget(peer);
+                self.sending.gone(peer);
                 J::PeerGone { peer, via }
             }
             Event::Connecting { peer, want, .. } => J::Connecting { peer, want },
@@ -643,6 +664,7 @@ impl Router {
                     self.video.expect_image();
                 }
                 self.captures.introduce(peer);
+                self.sending.connected(peer);
                 J::Connected { peer, path }
             }
             Event::PathChanged { peer, path } => J::PathChanged { peer, path },
@@ -654,10 +676,12 @@ impl Router {
                 self.captures.forget(peer);
                 self.upcalls.event(J::Disconnected { peer, reason });
                 // Después: así la app ya sabe por qué no llegó lo que estaba a medias.
+                self.sending.gone(peer);
                 return self.files.gone(peer);
             }
             Event::Presence { peer, reachable, state } => J::Presence { peer, reachable, state },
             Event::Outdated { peer, which } => J::Outdated { peer, which },
+            Event::Alerted { peer, key, ok } => J::AlertEnded { peer, key: key.to_string(), ok },
             Event::Cloud { online, members } => J::Cloud { online, members },
             Event::CloudRefused { group, why: Why::Revoked } => J::Forgotten { peer: group },
             Event::Signal { peer, msg_id, body } => match self.signal(peer, msg_id, body) {
@@ -697,7 +721,12 @@ impl Router {
             Event::TouchMove { peer, touches } if self.captures.is_viewer(peer) => {
                 return self.upcalls.push(Upcall::TouchMove(touches));
             }
-            Event::Bulk { peer, msg } => return self.files.receive(peer, msg),
+            Event::Bulk { peer, msg } => {
+                if let Some(msg) = self.sending.answer(peer, msg) {
+                    self.files.receive(peer, msg);
+                }
+                return;
+            }
             Event::KeyframeNeeded { peer, stream: StreamKind::PhoneScreen } => {
                 return self.captures.order(peer, EncoderOrder::Key);
             }
@@ -814,6 +843,29 @@ fn is_drawable(shape: &CursorShape) -> bool {
         && shape.rgba.len() == shape.width as usize * shape.height as usize * 4
 }
 
+/// Lo que cuenta de los archivos que llegan el código que se comparte con el PC, como lo entiende la app.
+impl From<FileEvent> for EventJson {
+    fn from(event: FileEvent) -> Self {
+        match event {
+            FileEvent::Offered { peer, id, name, size } => Self::FileOffer { peer, id, name, size },
+            FileEvent::AppOffered { peer, id, version, size } => Self::AppOffer { peer, id, version, size },
+            FileEvent::Progress { peer, id, received, size } => {
+                Self::FileProgress { peer, id, received, size }
+            }
+            FileEvent::Ended { peer, id, ok } => Self::FileEnded { peer, id, ok },
+        }
+    }
+}
+
+impl From<SendEvent> for EventJson {
+    fn from(event: SendEvent) -> Self {
+        match event {
+            SendEvent::Progress { peer, id, sent, size } => Self::SendProgress { peer, id, sent, size },
+            SendEvent::Ended { peer, id, how } => Self::SendEnded { peer, id, how },
+        }
+    }
+}
+
 fn peer_json(peer: PeerRecord) -> PeerJson {
     let PeerRecord { id, kind, name, macs, via, .. } = peer;
     PeerJson { id, kind, name, macs, via }
@@ -849,6 +901,11 @@ fn to_core(command: CommandJson) -> Option<Command> {
                 return None;
             }
         },
+        J::Alert { peer, key, package, app, title, text } => {
+            let alert = Alert { key: key.parse().ok()?, package, app, title, text };
+            signal(peer, SignalBody::Alert(alert.fitting()))
+        }
+        J::AlertGone { peer, key } => signal(peer, SignalBody::AlertGone { key: key.parse().ok()? }),
         J::StartView { peer, view } => ctl(peer, CtlMsg::StartView(view)),
         J::StopView { peer, stream } => ctl(peer, CtlMsg::StopView { stream }),
         J::StreamEnded { peer, stream, reason } => ctl(peer, CtlMsg::StreamEnded { stream, reason }),
@@ -863,7 +920,11 @@ fn to_core(command: CommandJson) -> Option<Command> {
         }
         J::BitrateLimits { peer, min_bps, max_bps } => Command::BitrateLimits { peer, min_bps, max_bps },
         J::WantApp { peer } => Command::Bulk { peer, msg: BulkMsg::WantApp },
-        J::Farewell { .. } | J::RefuseFile { .. } | J::CancelFile { .. } => return None,
+        J::Farewell { .. }
+        | J::RefuseFile { .. }
+        | J::CancelFile { .. }
+        | J::SendText { .. }
+        | J::CancelSend { .. } => return None,
     })
 }
 

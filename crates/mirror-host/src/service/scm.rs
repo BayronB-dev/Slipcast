@@ -5,6 +5,7 @@
 //! recoge lo que quedara de un cambio, a los pocos segundos de arrancar ([`super::updates`]).
 
 use super::consent::Consent;
+use super::landing::Landing;
 use super::updater::Kit;
 use super::{development, run, start_endpoint, store::Store, supervisor::Launch, ui::Trust};
 use super::{Notice, Options, APK, LOGS, VERSION};
@@ -114,6 +115,7 @@ fn installed(exe: PathBuf, data: PathBuf, logs: &Path, updates: Option<Kit>) -> 
         consent: Consent::Windows,
         development,
         version: VERSION.into(),
+        landing: Landing::Person,
         updates,
     }
 }
@@ -222,6 +224,7 @@ mod tests {
         assert!(options.closed_data && options.real_power && !options.loopback_only);
         assert!(options.agent.privileged && options.port == PC_PORT && options.ui_pipe == UI_PIPE);
         assert_eq!(options.app, folder.join("Slipcast.apk"), "la que se instaló con él");
+        assert!(matches!(options.landing, Landing::Person));
     }
 
     /// Así se ensaya un cambio de versión en este PC, sin publicar nada.

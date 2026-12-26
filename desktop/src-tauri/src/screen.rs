@@ -2,12 +2,14 @@
 
 use crate::app::{self, App, Job, MAIN};
 use crate::state::Tray;
+use crate::toast::{self, Toast, Toaster};
 use crate::window::{self, Frame, Settled, HOME_LEAST};
-use crate::{report, shell, tray};
-use mirror_proto::DeviceId;
+use crate::{picture, report, shell, tray};
+use mirror_proto::signal::Alert;
+use mirror_proto::{say, DeviceId, Language};
 use std::ffi::OsStr;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -16,7 +18,6 @@ use tauri::webview::{PageLoadEvent, PermissionKind, PermissionResponse};
 use tauri::{
     AppHandle, DragDropEvent, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_notification::NotificationExt;
 
 const TITLE: &str = "Slipcast";
 /// Dónde se recuerda el sitio de la ventana, en la carpeta de ajustes de la app.
@@ -36,6 +37,21 @@ pub trait Screen: Send {
     fn announce_update(&mut self);
     /// Aviso de Windows: la versión `failed` no funcionó, y sigue puesta la `current`.
     fn announce_failure(&mut self, failed: &str, current: &str);
+    /// Aviso de Windows: ese celular envió archivos, que están en Descargas. `path`: el último.
+    fn files_received(&mut self, from: &str, count: u32, path: &str);
+    /// Aviso de Windows: ese celular envió un texto, que ya está en el portapapeles.
+    fn text_received(&mut self, from: &str);
+    /// Aviso de Windows: una notificación de ese celular, que se llama `from`. Otra con la misma clave la sustituye. Con
+    /// `quiet` va al centro de notificaciones, sin cartel ni sonido.
+    fn phone_alert(&mut self, id: DeviceId, from: &str, alert: &Alert, quiet: bool);
+    /// Esa ya no está en el celular.
+    fn phone_alert_gone(&mut self, id: DeviceId, key: u64);
+    /// Retira las notificaciones de los celulares que no estén aquí.
+    fn keep_alerts(&mut self, phones: &[DeviceId]);
+    /// Abre la carpeta de lo que llegó de un celular, desde su aviso.
+    fn show_received(&mut self, which: u32);
+    /// Y la de lo que se grabó, desde el suyo.
+    fn show_filmed(&mut self, which: u32);
     /// La ventana está delante: lo que diga, la persona ya lo está viendo.
     fn is_watched(&self) -> bool;
     /// Abre la ventana o la trae al frente.
@@ -59,6 +75,8 @@ pub trait Screen: Send {
     fn open(&mut self, what: &OsStr) -> io::Result<()>;
     /// Abre la carpeta de un archivo, con él elegido.
     fn show_file(&mut self, path: &Path) -> io::Result<()>;
+    /// Aviso de Windows: se guardó el video que se estaba grabando, o qué pasó. `path`: lo que quedó, si quedó algo.
+    fn announce_video(&mut self, problem: Option<&str>, path: Option<&Path>);
     /// Lado largo, en píxeles, y cuadros por segundo que conviene pedirle al celular.
     fn wanted(&self) -> (u16, u8);
     /// La ventana se cerró.
@@ -71,6 +89,7 @@ pub struct TauriScreen<R: Runtime> {
     app: App,
     handle: AppHandle<R>,
     frame: Frame,
+    toaster: Toaster,
     on_top: bool,
     choosing: Arc<AtomicBool>,
     /// Con qué dibujar las ventanas. Tauri lo mira una sola vez, al arrancar.
@@ -82,7 +101,9 @@ impl<R: Runtime> TauriScreen<R> {
         tray::start(handle, app.clone(), first)?;
         let webview = tauri::webview_version().is_ok();
         let frame = Frame::new(handle.path().app_config_dir()?.join(PLACES));
-        Ok(Self { app, handle: handle.clone(), frame, on_top: false, choosing: Arc::default(), webview })
+        let toaster = Toaster::new(&handle.config().identifier);
+        let handle = handle.clone();
+        Ok(Self { app, handle, frame, toaster, on_top: false, choosing: Arc::default(), webview })
     }
 
     /// Antes de cada ventana. Si falta WebView2, Tauri lo diría en inglés y aquí ya no se abriría ninguna, tampoco
@@ -96,9 +117,18 @@ impl<R: Runtime> TauriScreen<R> {
         self.webview
     }
 
-    fn notify(&self, title: &str, body: &str) {
-        if let Err(e) = self.handle.notification().builder().title(title).body(body).show() {
-            log::warn!("no se pudo mostrar el aviso: {e}");
+    fn notify(&mut self, title: &str, body: &str) {
+        self.toaster.show(&Toast::own(title, body));
+    }
+
+    /// Abre la carpeta de aquello de lo que habla un aviso. `folder`: donde quedan todos los que son como él.
+    fn show_place(&self, which: u32, folder: fn() -> io::Result<PathBuf>) {
+        if self.toaster.place(which).is_some_and(|path| shell::show_file(path).is_ok()) {
+            return;
+        }
+        // Lo movieron, o el aviso es de antes de abrir la app.
+        if let Err(e) = folder().and_then(|folder| shell::open(shell::nearest(&folder).as_os_str())) {
+            log::warn!("no se pudo abrir la carpeta de un aviso: {e}");
         }
     }
 
@@ -197,20 +227,74 @@ impl<R: Runtime> Screen for TauriScreen<R> {
     }
 
     fn announce(&mut self, name: &str) {
-        self.notify(&format!("{name} está usando este PC"), "Abre Slipcast si quieres cortar la sesión.");
+        let language = Language::current();
+        self.notify(
+            &say!(language, "{name} está usando este PC", "{name} is using this PC"),
+            language.pick(
+                "Abre Slipcast si quieres cortar la sesión.",
+                "Open Slipcast if you want to end the session.",
+            ),
+        );
     }
 
     fn announce_update(&mut self) {
-        let body = "Ábrelo para ver qué trae e instalarla cuando quieras.";
-        self.notify("Hay una versión nueva de Slipcast", body);
+        let language = Language::current();
+        self.notify(
+            language.pick("Hay una versión nueva de Slipcast", "A new version of Slipcast is available"),
+            language.pick(
+                "Ábrelo para ver qué trae e instalarla cuando quieras.",
+                "Open it to see what's new and install it whenever you want.",
+            ),
+        );
     }
 
     /// Lo mismo que dice la ventana: `updateCard`, en `update.ts`.
     fn announce_failure(&mut self, failed: &str, current: &str) {
+        let language = Language::current();
         self.notify(
-            &format!("La versión {failed} no funcionó en este PC"),
-            &format!("Se volvió sola a la {current} y todo sigue como antes."),
+            &say!(
+                language,
+                "La versión {failed} no funcionó en este PC",
+                "Version {failed} didn't work on this PC"
+            ),
+            &say!(
+                language,
+                "Se volvió sola a la {current} y todo sigue como antes.",
+                "It went back to {current} on its own, and everything is as it was."
+            ),
         );
+    }
+
+    fn files_received(&mut self, from: &str, count: u32, path: &str) {
+        let which = self.toaster.remember(path.into());
+        self.toaster.show(&Toast::files_received(from, count, which));
+    }
+
+    fn text_received(&mut self, from: &str) {
+        self.toaster.show(&Toast::text_received(from));
+    }
+
+    fn phone_alert(&mut self, id: DeviceId, from: &str, alert: &Alert, quiet: bool) {
+        // Lo último antes de enseñarla: con Windows bloqueado no se ve nada, ni en la pantalla de bloqueo.
+        if toast::is_on_view() {
+            self.toaster.show(&Toast::phone_alert(id, from, alert, quiet));
+        }
+    }
+
+    fn phone_alert_gone(&mut self, id: DeviceId, key: u64) {
+        self.toaster.remove_alert(id, key);
+    }
+
+    fn keep_alerts(&mut self, phones: &[DeviceId]) {
+        self.toaster.keep_alerts(phones);
+    }
+
+    fn show_received(&mut self, which: u32) {
+        self.show_place(which, picture::downloads);
+    }
+
+    fn show_filmed(&mut self, which: u32) {
+        self.show_place(which, picture::videos);
     }
 
     fn is_watched(&self) -> bool {
@@ -266,14 +350,18 @@ impl<R: Runtime> Screen for TauriScreen<R> {
     }
 
     fn choose_files(&mut self, id: DeviceId, name: &str) {
-        self.ask(format!("Elige qué enviar a {name}"), move |dialog| {
-            dialog.pick_files().map(|paths| Job::SendFiles(id, paths))
-        });
+        self.ask(
+            say!(Language::current(), "Elige qué enviar a {name}", "Choose what to send to {name}"),
+            move |dialog| dialog.pick_files().map(|paths| Job::SendFiles(id, paths)),
+        );
     }
 
     fn choose_report(&mut self) {
-        self.ask("Guardar informe".into(), |dialog| {
-            let dialog = dialog.set_file_name(report::file_name()).add_filter("Texto", &["txt"]);
+        let language = Language::current();
+        self.ask(language.pick("Guardar informe", "Save report").into(), move |dialog| {
+            let dialog = dialog
+                .set_file_name(report::file_name())
+                .add_filter(language.pick("Texto", "Text"), &["txt"]);
             dialog.save_file().map(Job::SaveReport)
         });
     }
@@ -284,6 +372,11 @@ impl<R: Runtime> Screen for TauriScreen<R> {
 
     fn show_file(&mut self, path: &Path) -> io::Result<()> {
         shell::show_file(path)
+    }
+
+    fn announce_video(&mut self, problem: Option<&str>, path: Option<&Path>) {
+        let which = path.map(|path| self.toaster.remember(path.into()));
+        self.toaster.show(&Toast::video(problem, which));
     }
 
     fn wanted(&self) -> (u16, u8) {

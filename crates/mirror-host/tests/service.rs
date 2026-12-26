@@ -7,11 +7,12 @@
 mod service_util;
 
 use crossbeam_channel::{unbounded, Receiver, Sender};
+use mirror_core::sending::SendEnd;
 use mirror_core::{Command, DisconnectReason, Event, PathInfo, PeerRecord};
 use mirror_host::service::orders::Input;
 use mirror_host::service::store::Store;
 use mirror_host::service::supervisor::Supervisor;
-use mirror_host::service::{run, Core, Events, Notice};
+use mirror_host::service::{run, Core, Events, Notice, RECEIVED};
 use mirror_proto::ipc::*;
 use mirror_proto::session::*;
 use mirror_proto::signal::*;
@@ -397,6 +398,68 @@ fn la_interfaz_ve_el_estado_y_el_celular_y_envia_archivos() {
         _ => None,
     });
     assert_eq!(ended, StreamEndReason::StoppedLocally);
+}
+
+/// Con los núcleos de verdad en los dos lados. El celular conecta solo para enviar, sin ver nada, y se va.
+#[test]
+fn un_celular_deja_archivos_y_un_texto_en_el_pc() {
+    let pc = Pc::start();
+    let ui = pc.place.ui();
+    let mut phone = mirror_sim::Phone::open(None, true).unwrap();
+    let id = phone.pair(&ui.invite()).unwrap();
+    let mine = pc.place.folder.join("celular");
+    std::fs::create_dir_all(&mine).unwrap();
+    let content: Vec<u8> = (0..5_000_001u32).map(|i| (i * 7 % 253) as u8).collect();
+    let [video, note, empty] = ["viaje ñ.mp4", "nota.txt", "vacio.txt"].map(|name| mine.join(name));
+    std::fs::write(&video, &content).unwrap();
+    std::fs::write(&note, "x").unwrap();
+    std::fs::write(&empty, "").unwrap();
+
+    ui.ask(UiRequest::Subscribe);
+    phone.visit(id).unwrap();
+    let started = Instant::now();
+    for file in [&video, &note, &video] {
+        assert_eq!(phone.send_file(id, file).unwrap(), SendEnd::Sent);
+    }
+    println!("10 MB en {:?}", started.elapsed());
+    // El agente que pone el texto puede estar todavía arrancando.
+    let deadline = Instant::now() + LONG;
+    while phone.send_text(id, "texto-secreto").unwrap() != SendEnd::Sent {
+        assert!(Instant::now() < deadline, "el texto no entra");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Y cuelga en cuanto se lo aceptan.
+    assert_eq!(phone.send_file(id, &empty).unwrap(), SendEnd::Sent);
+    phone.leave(id);
+
+    // En cuanto el celular lo da por enviado, ya está entero y se puede abrir.
+    let received = pc.place.folder.join(RECEIVED);
+    for name in ["viaje ñ.mp4", "viaje ñ (2).mp4"] {
+        assert!(std::fs::read(received.join(name)).unwrap() == content, "{name}");
+    }
+    let (mut seen, mut texts, mut told) = (Vec::new(), 0, None);
+    ui.find(|event| {
+        match event {
+            UiEvent::FileProgress { transfer, name, sent, size, failed, incoming, .. } => {
+                assert!(!failed && incoming, "{name}");
+                if sent == size {
+                    seen.push((transfer, name));
+                }
+            }
+            UiEvent::TextReceived { .. } => texts += 1,
+            UiEvent::FilesReceived { count, path, .. } => told = Some((count, path)),
+            _ => {}
+        }
+        (told.is_some() && texts > 0).then_some(())
+    });
+    let names = [(1, "viaje ñ.mp4"), (2, "nota.txt"), (3, "viaje ñ.mp4"), (4, "vacio.txt")];
+    let names = names.map(|(n, name)| (n, name.to_owned()));
+    assert_eq!((seen, texts), (names.to_vec(), 1));
+    let last = received.join("vacio.txt");
+    assert!(std::fs::read(&last).unwrap().is_empty());
+    assert_eq!(told, Some((4, last.to_string_lossy().into_owned())), "un solo aviso por todos");
+    let log = pc.place.wait_log("agente", "portapapeles solo anotado");
+    assert!(!log.contains("secreto"), "{log}");
 }
 
 /// Con los núcleos de verdad en los dos lados. El tono del celular simulado no suena en ningún sitio.

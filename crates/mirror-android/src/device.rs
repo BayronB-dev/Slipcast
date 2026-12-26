@@ -13,13 +13,14 @@ pub use pc::*;
 mod pc {
     use crate::decoder::{CodecEvent, Decoder, Opener, Plan};
     use crate::encoder::{Encoder, EncoderEvent, Output};
-    use crate::files::Target;
     use crate::format::StreamFormat;
     use crate::host::Platform;
     use crate::settings::Settings;
     use crossbeam_channel::Sender;
     use jni::objects::JObject;
     use jni::Env;
+    use mirror_core::files::Target;
+    use mirror_core::sending::Source;
     use mirror_proto::session::Codec;
     use mirror_sound::playout::{Notice, Playout, Speaker};
     use parking_lot::Mutex;
@@ -110,6 +111,10 @@ mod pc {
     }
 
     pub fn file_from(_: i32) -> anyhow::Result<Target> {
+        anyhow::bail!(NOT_HERE)
+    }
+
+    pub fn source_from(_: i32) -> anyhow::Result<Source> {
         anyhow::bail!(NOT_HERE)
     }
 

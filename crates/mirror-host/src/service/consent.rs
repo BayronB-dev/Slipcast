@@ -5,7 +5,7 @@
 
 use super::launch::{active_session, is_active, is_admin, user_and_lock};
 use crate::win::os_error;
-use mirror_proto::DeviceKind;
+use mirror_proto::{say, DeviceKind, Language};
 use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -48,6 +48,8 @@ pub struct Newcomer {
     pub kind: DeviceKind,
     /// Se está preparando desde este PC, con el cable.
     pub by_cable: bool,
+    /// El de la ventana desde la que se le abrió la puerta: es la persona a la que se le pregunta.
+    pub language: Language,
 }
 
 /// Quién le pregunta a la persona si un celular puede unirse.
@@ -81,6 +83,27 @@ impl Consent {
         match self {
             Self::Windows => is_admin(session),
             Self::Always(answer) => *answer != Answer::NotAdmin,
+            Self::Someone(_) => true,
+        }
+    }
+
+    /// Si en esa sesión se puede enseñar lo que dice una notificación de un celular. Ahora mismo: con Windows bloqueado
+    /// la leería cualquiera que pase por delante. Y solo a quien podría unir ese celular, que es quien ya puede verlo
+    /// todo en él: en un PC con varias cuentas, los mensajes de uno no son para los demás.
+    pub fn may_show(&self, session: u32) -> bool {
+        match self {
+            Self::Windows => objection(is_attended(session), || is_admin(session)).is_none(),
+            Self::Always(answer) => !matches!(answer, Answer::Nobody | Answer::NotAdmin),
+            Self::Someone(_) => true,
+        }
+    }
+
+    /// Si esa sesión es la que alguien tiene delante, aunque esté bloqueada o su cuenta sea corriente. Basta para
+    /// contarle que llegó algo suyo de un celular, que no dice qué.
+    pub fn is_in_front(&self, session: u32) -> bool {
+        match self {
+            Self::Windows => is_active(session),
+            Self::Always(answer) => *answer != Answer::Nobody,
             Self::Someone(_) => true,
         }
     }
@@ -126,17 +149,35 @@ fn ask(
     Answer::No
 }
 
-fn question(Newcomer { name, kind, by_cable }: &Newcomer) -> String {
+fn question(newcomer: &Newcomer) -> String {
+    let Newcomer { name, kind, by_cable, language } = newcomer;
     let helper = *kind == DeviceKind::Watcher;
     let gets = if helper {
-        "Podrá encenderlo cuando se lo pida uno de tus celulares."
+        language.pick(
+            "Podrá encenderlo cuando se lo pida uno de tus celulares.",
+            "It will be able to turn the PC on when one of your phones asks.",
+        )
     } else {
-        "Podrá ver la pantalla y manejarlo, también desde fuera de casa."
+        language.pick(
+            "Podrá ver la pantalla y manejarlo, también desde fuera de casa.",
+            "It will be able to see the screen and control the PC, even away from home.",
+        )
     };
     // Quien fotografíe el código puede adelantarse con el mismo nombre, y entonces el de la persona sigue
     // esperando. Por cable no hay nada que mirar en él.
-    let check = if helper || *by_cable { "" } else { " Ese celular debe decir ahora que falta aceptar." };
-    format!("“{name}” quiere unirse a este PC.\n\n{gets}\n\nAcepta solo si lo acabas de pedir tú.{check}")
+    let check = if helper || *by_cable {
+        ""
+    } else {
+        language.pick(
+            " Ese celular debe decir ahora que falta aceptar.",
+            " That phone should now say it's waiting for you to accept.",
+        )
+    };
+    say!(
+        language,
+        "“{name}” quiere unirse a este PC.\n\n{gets}\n\nAcepta solo si lo acabas de pedir tú.{check}",
+        "“{name}” wants to pair with this PC.\n\n{gets}\n\nAccept only if you just asked for this.{check}"
+    )
 }
 
 /// Muestra el aviso y espera. Quien no conteste a tiempo lo ve desaparecer.
@@ -175,12 +216,12 @@ fn show(session: u32, text: &str, patience: Duration) -> io::Result<(Answer, Dur
 /// El nombre de un celular, listo para citarlo entre comillas. Lo escribe el otro equipo: no debe poder
 /// cerrarlas, seguir la frase en otra línea ni empujar el resto fuera de la vista. Lo que no se ve ya lo quitó
 /// el núcleo.
-pub fn shown_name(name: &str) -> String {
+pub fn shown_name(name: &str, language: Language) -> String {
     let plain = |c: &char| c.is_alphanumeric() || c.is_whitespace() || ".,-_+()&'’/#".contains(*c);
     let clean: String = name.chars().filter(plain).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     if clean.is_empty() {
-        return "Celular".into();
+        return language.pick("Celular", "Phone").into();
     }
     if clean.chars().count() <= MAX_NAME {
         return clean;
@@ -212,18 +253,23 @@ mod tests {
             ("📱", "Celular"),
             ("", "Celular"),
         ] {
-            assert_eq!(shown_name(given), shown, "{given:?}");
+            assert_eq!(shown_name(given, Language::Es), shown, "{given:?}");
         }
-        let long = shown_name(&"Samsung Galaxy ".repeat(20));
+        assert_eq!(shown_name("📱", Language::En), "Phone");
+        let long = shown_name(&"Samsung Galaxy ".repeat(20), Language::Es);
         assert_eq!(long.chars().count(), MAX_NAME);
         assert!(long.starts_with("Samsung Galaxy Samsung") && long.ends_with('…'), "{long}");
         // Acortarlo no deja un espacio colgando delante de los puntos.
-        assert!(shown_name(&format!("{} bcd", "a".repeat(MAX_NAME - 2))).ends_with("a…"));
+        let tight = format!("{} bcd", "a".repeat(MAX_NAME - 2));
+        assert!(shown_name(&tight, Language::Es).ends_with("a…"));
     }
 
     #[test]
     fn la_pregunta_dice_quien_y_a_que_da_permiso() {
-        let asked = |kind, by_cable| question(&Newcomer { name: "moto g(60)".into(), kind, by_cable });
+        let asked = |kind, by_cable| {
+            let language = Language::Es;
+            question(&Newcomer { name: "moto g(60)".into(), kind, by_cable, language })
+        };
         let cable = asked(DeviceKind::Phone, true);
         assert_eq!(
             cable.replace("\n\n", " "),
@@ -237,6 +283,24 @@ mod tests {
         let helper = asked(DeviceKind::Watcher, false);
         assert!(helper.contains("encenderlo") && !helper.contains("pantalla"), "{helper}");
         assert!(helper.ends_with("Acepta solo si lo acabas de pedir tú."));
+    }
+
+    /// Quien lee inglés tiene que saber igual de bien qué está aceptando.
+    #[test]
+    fn la_pregunta_se_hace_en_el_idioma_de_la_ventana() {
+        let asked = |kind, by_cable| {
+            let language = Language::En;
+            question(&Newcomer { name: "moto g(60)".into(), kind, by_cable, language }).replace("\n\n", " ")
+        };
+        let cable =
+            "“moto g(60)” wants to pair with this PC. It will be able to see the screen and control the PC, \
+                     even away from home. Accept only if you just asked for this.";
+        assert_eq!(asked(DeviceKind::Phone, true), cable);
+        let code = asked(DeviceKind::Phone, false);
+        assert_eq!(code, format!("{cable} That phone should now say it's waiting for you to accept."));
+        let helper = asked(DeviceKind::Watcher, false);
+        assert!(helper.contains("turn the PC on") && !helper.contains("screen"), "{helper}");
+        assert!(helper.ends_with("Accept only if you just asked for this."));
     }
 
     /// Pregunta a alguien que contesta lo siguiente de la lista tras esos milisegundos. Devuelve también
@@ -292,6 +356,18 @@ mod tests {
         assert!(Consent::Always(Answer::No).may_begin(9_999));
         assert!(Consent::Someone(Arc::new(|_| Answer::NotAdmin)).may_begin(9_999));
         assert!(!Consent::Always(Answer::NotAdmin).may_begin(9_999), "hace de cuenta corriente");
+    }
+
+    #[test]
+    fn lo_que_dice_una_notificacion_solo_lo_ve_un_administrador_que_este_delante() {
+        assert!(!Consent::Windows.may_show(9_999), "en esa sesión no hay nadie");
+        // La cero es la de los servicios: siempre está, y nunca hay una persona en ella.
+        assert!(!Consent::Windows.may_show(0));
+        for (answer, shown) in
+            [(Answer::Yes, true), (Answer::No, true), (Answer::Nobody, false), (Answer::NotAdmin, false)]
+        {
+            assert_eq!(Consent::Always(answer).may_show(9_999), shown, "{answer:?}");
+        }
     }
 
     /// La pregunta puede aparecer mientras alguien escribe: esa tecla no es una respuesta.
